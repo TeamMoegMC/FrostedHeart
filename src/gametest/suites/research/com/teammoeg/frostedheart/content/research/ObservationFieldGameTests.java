@@ -23,6 +23,7 @@ import blusunrize.immersiveengineering.api.multiblocks.TemplateMultiblock;
 import blusunrize.immersiveengineering.api.multiblocks.blocks.env.IMultiblockBEHelper;
 import blusunrize.immersiveengineering.common.blocks.multiblocks.IEMultiblocks;
 import blusunrize.immersiveengineering.common.blocks.multiblocks.logic.MetalPressLogic;
+import blusunrize.immersiveengineering.common.blocks.multiblocks.logic.sawmill.SawmillLogic;
 import blusunrize.immersiveengineering.common.register.IEItems;
 import com.teammoeg.chorda.multiblock.CMultiblockHelper;
 import com.teammoeg.frostedheart.bootstrap.common.FHMultiblocks;
@@ -62,7 +63,7 @@ import java.util.UUID;
 
 /**
  * 成形多方块与城镇建筑核心的观察字段：真实成形的一级能量塔任何部位都记下多方块名、运行状态与半径，
- * 金属冲压机记下由哪个队伍搭成、做完过几件，
+ * 金属冲压机记下由哪个队伍搭成、做完过几件，锯木机按锯完的件数计数，
  * 住宅核心记下建筑类型、归属、容量与住户营养；采样到的字段能直接满足 TWR 营养研究的开题条件。
  * <p>
  * Observation fields of formed multiblocks and town building cores, sampled from real blocks.
@@ -132,11 +133,7 @@ public final class ObservationFieldGameTests {
         MetalPressLogic.State state = (MetalPressLogic.State) press.getState();
         state.mold = new ItemStack(IEItems.Molds.MOLD_PLATE.get());
         state.getEnergy().receiveEnergy(16000, false);
-        IItemHandler input = null;
-        for (BlockPos part : BlockPos.betweenClosed(origin, origin.offset(2, 2, 2))) for (Direction side : Direction.values())
-            if (input == null && level.getBlockEntity(part) != null)
-                input = level.getBlockEntity(part).getCapability(ForgeCapabilities.ITEM_HANDLER, side).orElse(null);
-        helper.assertTrue(input != null && input.insertItem(0, new ItemStack(Items.COPPER_INGOT), false).isEmpty(), "the press takes an ingot");
+        helper.assertTrue(input(level, origin).insertItem(0, new ItemStack(Items.COPPER_INGOT), false).isEmpty(), "the press takes an ingot");
         helper.runAfterDelay(5, () -> helper.assertTrue(number(ObservationSampling.block(owner.player, origin).values(), "field.machine_runs") == 0,
                 "a piece on the belt is not a finished one"));
         helper.succeedWhen(() -> {
@@ -151,6 +148,42 @@ public final class ObservationFieldGameTests {
             Map<String, ObservationValue> loaded = ObservationSampling.block(owner.player, master).values();
             helper.assertTrue("own".equals(text(loaded, "context.multiblock_owner")) && number(loaded, "field.machine_runs") == 1,
                     "team and count come back: " + loaded);
+            owner.close();
+        });
+    }
+
+    /** The first side of a formed machine that takes items. */
+    private static IItemHandler input(ServerLevel level, BlockPos origin) {
+        for (BlockPos part : BlockPos.betweenClosed(origin, origin.offset(4, 2, 2))) {
+            if (level.getBlockEntity(part) == null) continue;
+            for (Direction side : Direction.values()) {
+                IItemHandler found = level.getBlockEntity(part).getCapability(ForgeCapabilities.ITEM_HANDLER, side).orElse(null);
+                if (found != null) return found;
+            }
+        }
+        throw new IllegalStateException("no item input at " + origin);
+    }
+
+    /** A sawmill keeps its own queue, so its runs are counted apart: one per piece that leaves it, none without a blade. */
+    @GameTest(template = "phase0a_empty", batch = "kv_observation_sawmill", timeoutTicks = 400)
+    public static void sawmillCountsEveryPieceThatLeavesIt(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        TrialKilnGameTests.PlayerFixture owner = new TrialKilnGameTests.PlayerFixture(helper);
+        TemplateMultiblock structure = IEMultiblocks.SAWMILL;
+        BlockPos origin = helper.absolutePos(new BlockPos(8, 1, 8));
+        for (var block : structure.getStructure(level)) level.setBlockAndUpdate(origin.offset(block.pos()), block.state());
+        helper.assertTrue(structure.createStructure(level, origin.offset(structure.getTriggerOffset()), Direction.SOUTH, owner.player), "the sawmill forms");
+        BlockPos master = origin.offset(structure.getMasterFromOriginOffset());
+        SawmillLogic.State state = (SawmillLogic.State) CMultiblockHelper.getBEHelper(level, master).getState();
+        state.sawblade = new ItemStack(IEItems.Tools.SAWBLADE.get());
+        state.getEnergy().receiveEnergy(32000, false);
+        helper.assertTrue(number(ObservationSampling.block(owner.player, origin).values(), "field.machine_runs") == 0, "a new sawmill has sawn nothing");
+        helper.assertTrue(input(level, origin).insertItem(0, new ItemStack(Items.OAK_LOG), false).isEmpty(), "the sawmill takes a log");
+        helper.runAfterDelay(5, () -> helper.assertTrue(number(ObservationSampling.block(owner.player, origin).values(), "field.machine_runs") == 0,
+                "a log on the belt is not sawn yet"));
+        helper.succeedWhen(() -> {
+            Map<String, ObservationValue> done = ObservationSampling.block(owner.player, origin).values();
+            helper.assertTrue(number(done, "field.machine_runs") == 1 && "own".equals(text(done, "context.multiblock_owner")), "one log, one run: " + done);
             owner.close();
         });
     }

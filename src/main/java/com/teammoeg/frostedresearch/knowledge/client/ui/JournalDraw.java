@@ -20,14 +20,18 @@
 package com.teammoeg.frostedresearch.knowledge.client.ui;
 
 import com.teammoeg.chorda.client.icon.CIcons.CTextureIcon;
+import net.minecraft.client.StringSplitter;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FormattedText;
+import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
 
 import javax.annotation.Nullable;
+import java.util.List;
 
 /**
  * 学者手账与实验台的共用绘制工具：标本框、倾斜印章、状态签、带刻度进度条、稿纸横线、黄铜分隔线与滚动条。
@@ -36,6 +40,9 @@ import javax.annotation.Nullable;
  * status chips, textured gauges, ruled notebook lines, brass dividers, and scrollbars.
  */
 public final class JournalDraw {
+    /** Marks that close a phrase; Chinese typesetting never starts a line with one. */
+    private static final String CLOSING = "，。、；：！？）」』”’》】…";
+
     private JournalDraw() {
     }
 
@@ -44,6 +51,26 @@ public final class JournalDraw {
      */
     public static FormattedCharSequence clip(Font font, Component text, int maxWidth) {
         return Language.getInstance().getVisualOrder(Clip.fit(font, text, Math.max(1, maxWidth)));
+    }
+
+    /**
+     * Wraps text to {@code maxWidth} pixels. A closing mark that no longer fits hangs past the end of its line instead of
+     * starting the next one.
+     */
+    public static List<FormattedCharSequence> wrap(Font font, FormattedText text, int maxWidth) {
+        float[] held = {0};
+        var splitter = new StringSplitter((code, style) -> {
+            float own = font.getSplitter().stringWidth(FormattedCharSequence.codepoint(code, style));
+            // The mark itself takes no room, so it never breaks the line; the character after it pays for both.
+            if (CLOSING.indexOf(code) >= 0) {
+                held[0] += own;
+                return 0;
+            }
+            own += held[0];
+            held[0] = 0;
+            return own;
+        });
+        return Language.getInstance().getVisualOrder(splitter.splitLines(text, Math.max(1, maxWidth), Style.EMPTY));
     }
 
     /**

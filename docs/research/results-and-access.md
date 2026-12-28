@@ -1,7 +1,7 @@
 # Research Results And Technology Access
 
 - Status: `Current`
-- Last verified: `2026-12-08` (base forecast view `days_1`, scenario `completeResearchResult`, forecast broadcast horizon, and food-nutrition lock on Town Hall/work boards/tips added on top of the 2026-12-07 Finding views and `/knowledge info_locks`)
+- Last verified: `2026-12-28` for the tip on a refused multiblock, `2026-12-08` for the rest (base forecast view `days_1`, scenario `completeResearchResult`, forecast broadcast horizon, and food-nutrition lock on Town Hall/work boards/tips added on top of the 2026-12-07 Finding views and `/knowledge info_locks`)
 - Scope: Result payloads, compatibility topic catalogue, active knowledge projections, Finding informational views & info-lock bypass, legacy entitlement provenance,
   physical prototype shell, and existing result commands
 - Code anchors: [`ResearchResult`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/ResearchResult.java), [`ResearchResultCatalogLoader`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/ResearchResultCatalogLoader.java), [`ResearchResultCatalog`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/ResearchResultCatalog.java), [`TeamKnowledgeData`](../../src/main/java/com/teammoeg/frostedresearch/data/TeamKnowledgeData.java), [`KnowledgeProjection`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeProjection.java), [`KnowledgeInfoLocks`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeInfoLocks.java), [`TechnologyAccessResolver`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/TechnologyAccessResolver.java), [`TeamResearchService`](../../src/main/java/com/teammoeg/frostedresearch/api/TeamResearchService.java), [`UpgradePrototypeItem`](../../src/main/java/com/teammoeg/frostedresearch/item/UpgradePrototypeItem.java), [`KnowledgeViews`](../../src/main/java/com/teammoeg/frostedheart/content/research/KnowledgeViews.java)
@@ -187,8 +187,10 @@ A refused action sends `LockedAccessTipPacket` from the server, and the client s
 | Procedure: right-click use | `ResearchCommonEvents.canUseBlock`, main hand only | 「还不会使用%s」 with the block name                | the block         |
 | Procedure: tool action     | `ProspectorPick.doProspect`                        | 「还不会使用%s」 with the tool's item name          | the tool          |
 
-IE gives no feedback of its own for a cancelled formation, and it posts the event before it checks the structure, so
-the tip appears whenever a locked multiblock's trigger block is hit with a hammer. The tip id is
+IE gives no feedback of its own for a cancelled formation. It also posts the event before it checks the structure, once
+for every multiblock whose trigger block was hit, and several machines share one: a cauldron starts both the fermenter
+and the arc furnace. So the tip is sent only when `LockedAccessHints.stands` finds at least two thirds of that
+multiblock's blocks around the clicked one, facing any way. A part turned the wrong way still counts. The tip id is
 `/research/locked/<action>/<target>`; the tip system skips a tip whose id is already queued, so repeated attempts do not
 stack. Tips are temporary and respect the client's tip setting. The prospector pick still grants the prospecting idea on
 its first refused use, before the tip names what is missing.

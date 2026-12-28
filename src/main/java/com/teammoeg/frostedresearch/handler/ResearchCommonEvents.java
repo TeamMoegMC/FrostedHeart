@@ -30,6 +30,7 @@ import com.teammoeg.frostedresearch.FRMain;
 import com.teammoeg.frostedresearch.FRNetwork;
 import com.teammoeg.frostedresearch.FRSpecialDataTypes;
 import com.teammoeg.frostedresearch.Lang;
+import com.teammoeg.frostedresearch.knowledge.LockedAccessHints;
 import com.teammoeg.frostedresearch.knowledge.network.LockedAccessTipPacket;
 import com.teammoeg.frostedresearch.ResearchHooks;
 import com.teammoeg.frostedresearch.ResearchHooks.BlockUnlockList;
@@ -117,8 +118,9 @@ public class ResearchCommonEvents {
         }
         if (!ResearchHooks.canFormMultiblock(event.getEntity(), event.getMultiblock())) {
             event.setCanceled(true);
-            // IE gives no feedback for a cancelled formation, so say what is missing.
-            if (event.getEntity() instanceof ServerPlayer player)
+            // IE gives no feedback for a cancelled formation, so say what is missing once the machine really stands there.
+            if (event.getEntity() instanceof ServerPlayer player
+                    && LockedAccessHints.stands(event.getMultiblock(), player.level(), event.getClickedBlock()))
                 LockedAccessTipPacket.buildRefused(player, event.getMultiblock(), event.getClickedBlock());
         }
     }

@@ -5,6 +5,7 @@ import com.google.gson.JsonParser;
 import com.teammoeg.chorda.client.RenderingHint;
 import com.teammoeg.chorda.client.cui.base.MouseButton;
 import com.teammoeg.frostedresearch.FRNetwork;
+import com.teammoeg.frostedresearch.knowledge.client.ui.JournalDraw;
 import com.teammoeg.frostedresearch.knowledge.game.DraftingSheet;
 import com.teammoeg.frostedresearch.knowledge.network.KnowledgeWorkbenchActionPacket;
 import com.teammoeg.frostedresearch.knowledge.network.KnowledgeWorkbenchActionPacket.Action;
@@ -127,6 +128,9 @@ public final class DraftingDeskPanel extends TimedDeskPanel {
             p=nearest(raw,sheet.hints().get(hint).points(),pointRadius);
             if(p!=null) return p;
         }
+        // A stroke must not hide the corners of the outline that it already runs through.
+        p=nearest(raw,targetSnapPoints.stream().filter(corner->ink.stream().anyMatch(c->c.contains(corner))).toList(),targetRadius);
+        if(p!=null) return p;
         p=nearestProjection(raw,ink,projectionRadius);
         if(p!=null) return p;
         p=nearest(raw,targetSnapPoints,targetRadius);
@@ -364,7 +368,11 @@ public final class DraftingDeskPanel extends TimedDeskPanel {
         String note=done?tr("won"):!feedback.isEmpty()?feedback:checked && !gaps.isEmpty()?tr("gaps"):
             tool==Tool.CIRCLE && !anchors.isEmpty()?tr("rim"):
             hint>=0?Component.translatable(sheet.hints().get(hint).text()).getString():tr("controls");
-        g.drawWordWrap(getFont(),Component.literal(note),x+LEFT,y+NOTE_TOP,2*COLUMN_STEP+BUTTON_WIDTH,0xff514332);
+        int line=y+NOTE_TOP;
+        for(var part:JournalDraw.wrap(getFont(),Component.literal(note),2*COLUMN_STEP+BUTTON_WIDTH)) {
+            g.drawString(getFont(),part,x+LEFT,line,0xff514332,false);
+            line+=getFont().lineHeight;
+        }
     }
     private void mark(GuiGraphics g,int x,int y,P p,int color) {
         int xx=x+px(p.x()),yy=y+py(p.y());

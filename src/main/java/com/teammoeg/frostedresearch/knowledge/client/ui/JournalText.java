@@ -70,7 +70,7 @@ public final class JournalText extends UIElement {
         language = Language.getInstance();
         lines.clear();
         for (Component p : paragraphs) {
-            lines.addAll(getFont().split(p, Math.max(1, getWidth() - 9)));
+            lines.addAll(JournalDraw.wrap(getFont(), p, getWidth() - 9));
             lines.add(FormattedCharSequence.EMPTY);
         }
         if (!lines.isEmpty()) lines.remove(lines.size() - 1);

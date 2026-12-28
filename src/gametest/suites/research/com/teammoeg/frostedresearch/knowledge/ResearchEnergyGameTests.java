@@ -270,7 +270,9 @@ public final class ResearchEnergyGameTests {
             h.assertTrue(energy.points() == 25_000 && !desk.getGame().isEmpty(), "old timer cannot buy the new board");
             cards.autoComplete(player, service, run, "cards", Action.AUTO_FINISH, new CompoundTag());
             h.assertTrue(energy.points() == 0 && desk.getGame().isEmpty() && desk.hasCalculation()
-                    && inventory.getStackInSlot(DrawingDeskTileEntity.PAPER_SLOT).getCount() == 1, "one paid board only");
+                    && inventory.getStackInSlot(DrawingDeskTileEntity.PAPER_SLOT).getCount() == 1, "one paid board only: energy "
+                    + energy.points() + ", board open " + !desk.getGame().isEmpty() + ", " + desk.calculationRun() + ", "
+                    + inventory.getStackInSlot(DrawingDeskTileEntity.PAPER_SLOT));
             set(energy, 25_000);
             cards.autoComplete(player, service, run, "cards", Action.AUTO_FINISH, new CompoundTag());
             var history = service.state().research().get(run);

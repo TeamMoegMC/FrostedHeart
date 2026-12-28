@@ -325,7 +325,7 @@ public final class ResearchDossierPage extends UIElement {
         void wrap(Font font, int w) {
             if (wrapped == w) return;
             wrapped = w;
-            lines = font.split(text, Math.max(10, w - indent));
+            lines = JournalDraw.wrap(font, text, Math.max(10, w - indent));
         }
 
         @Override
@@ -548,7 +548,7 @@ public final class ResearchDossierPage extends UIElement {
         void wrap(Font font, int w) {
             if (wrapped == w) return;
             wrapped = w;
-            lines = font.split(text, Math.max(10, w - INDENT - 25));
+            lines = JournalDraw.wrap(font, text, Math.max(10, w - INDENT - 25));
         }
 
         @Override

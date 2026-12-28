@@ -42,6 +42,8 @@
     "immersiveengineering.MachineRunStateMixin",
     "immersiveengineering.MultiblockProcessMixin",
     "immersiveengineering.OwnerableStateMixin",
+    "immersiveengineering.RotaryKilnRunMixin",
+    "immersiveengineering.SawmillRunMixin",
     "immersiveengineering.ToolboxItemMixin",
     "minecraft.accessors.BiomeManagerAccessor",
     "minecraft.accessors.BlockBehaviourAccessor_LightPillars",

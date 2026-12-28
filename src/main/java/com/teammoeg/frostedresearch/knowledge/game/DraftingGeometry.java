@@ -83,7 +83,10 @@ public final class DraftingGeometry {
         }
         return points.stream().filter(p->s.contains(p)&&t.contains(p)).distinct().toList();
     }
-    /** Split wherever coverage can change, and optionally at crossing construction strokes. */
+    /**
+     * Split wherever coverage can change, and optionally at crossing construction strokes. A cut closer than {@link #EPS} to
+     * the one before it or to the end comes from rounding, so it leaves no sliver that nobody can draw.
+     */
     public static List<Curve> split(Curve s,List<Curve> others,boolean crossings) {
         TreeSet<Double> cuts=new TreeSet<>(List.of(0d,1d));
         for(Curve c:others) {
@@ -97,7 +100,7 @@ public final class DraftingGeometry {
         List<Curve> out=new ArrayList<>();
         double prev=0;
         for(double t:cuts) {
-            if((t-prev)*s.length()<1e-7) continue;
+            if((t-prev)*s.length()<EPS || t<1 && (1-t)*s.length()<EPS) continue;
             out.add(s.piece(prev,t)); prev=t;
         }
         return out;

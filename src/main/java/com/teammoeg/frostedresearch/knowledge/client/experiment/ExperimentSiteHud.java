@@ -21,6 +21,7 @@
 package com.teammoeg.frostedresearch.knowledge.client.experiment;
 
 import com.teammoeg.frostedresearch.knowledge.client.KnowledgePresentation;
+import com.teammoeg.frostedresearch.knowledge.client.ui.JournalDraw;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentBenches;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentSite;
@@ -61,10 +62,10 @@ public final class ExperimentSiteHud {
         Font font = minecraft.font;
         int inner = WIDTH - PAD * 2;
         List<Row> rows = new ArrayList<>();
-        rows.add(new Row(font.split(KnowledgePresentation.text(ExperimentSitePreview.previewTitle()), inner), INK, 1));
+        rows.add(new Row(JournalDraw.wrap(font, KnowledgePresentation.text(ExperimentSitePreview.previewTitle()), inner), INK, 1));
         var scan = preview.scan();
-        if (preview.received() < 0) rows.add(new Row(font.split(t("preview.checking"), inner), MUTED, 2));
-        else if (scan.box().isEmpty()) rows.add(new Row(font.split(t("preview.no_site"), inner), MUTED, 2));
+        if (preview.received() < 0) rows.add(new Row(JournalDraw.wrap(font, t("preview.checking"), inner), MUTED, 2));
+        else if (scan.box().isEmpty()) rows.add(new Row(JournalDraw.wrap(font, t("preview.no_site"), inner), MUTED, 2));
         else {
             var tone = scan.tone();
             int color = switch (tone) {
@@ -72,17 +73,17 @@ public final class ExperimentSiteHud {
                 case WARN -> WARN;
                 case BAD -> BAD;
             };
-            rows.add(new Row(font.split(Component.literal("■ ").append(t("tone." + tone.name().toLowerCase(java.util.Locale.ROOT))), inner), color, 4));
+            rows.add(new Row(JournalDraw.wrap(font, Component.literal("■ ").append(t("tone." + tone.name().toLowerCase(java.util.Locale.ROOT))), inner), color, 4));
             for (ExperimentReport.Tier tier : List.of(ExperimentReport.Tier.BASE, ExperimentReport.Tier.SPECIAL, ExperimentReport.Tier.CREW)) {
                 var lines = scan.lines().stream().filter(line -> line.tier() == tier).toList();
                 if (lines.isEmpty()) continue;
-                rows.add(new Row(font.split(t("tier." + tier.name().toLowerCase(java.util.Locale.ROOT)), inner), MUTED, 1));
+                rows.add(new Row(JournalDraw.wrap(font, t("tier." + tier.name().toLowerCase(java.util.Locale.ROOT)), inner), MUTED, 1));
                 for (ExperimentReport.Line line : lines) {
                     int mark = line.ok() ? OK : tier == ExperimentReport.Tier.BASE ? BAD : WARN;
                     // The mark hangs on the left; a wrapped line continues under the text, not under the mark.
                     String sign = line.ok() ? "✓ " : "✗ ";
                     int indent = font.width(sign);
-                    rows.add(new Row(font.split(line.component(), inner - indent), mark, 1, sign, indent));
+                    rows.add(new Row(JournalDraw.wrap(font, line.component(), inner - indent), mark, 1, sign, indent));
                 }
                 rows.add(new Row(List.of(), INK, 2));
             }
@@ -93,21 +94,21 @@ public final class ExperimentSiteHud {
                 boolean headed = benches.get(0).key().startsWith("bench.need") || benches.get(0).key().equals("bench.locked");
                 Component heading = headed ? Component.translatable("gui.frostedresearch.experiment.group.benches", benches.get(0).component(step))
                         : t("group.benches.plain");
-                rows.add(new Row(font.split(heading, inner), MUTED, 1));
+                rows.add(new Row(JournalDraw.wrap(font, heading, inner), MUTED, 1));
                 for (ExperimentReport.Line line : headed ? benches.subList(1, benches.size()) : benches) {
                     boolean hint = line.key().startsWith("bench.hint.");
                     int mark = hint ? WARN : line.ok() ? OK : BAD;
                     String sign = hint ? "! " : line.ok() ? "✓ " : "✗ ";
                     int indent = font.width(sign);
-                    rows.add(new Row(font.split(line.component(step), inner - indent), mark, 1, sign, indent));
+                    rows.add(new Row(JournalDraw.wrap(font, line.component(step), inner - indent), mark, 1, sign, indent));
                 }
                 rows.add(legend(font, scan, inner));
                 rows.add(new Row(List.of(), INK, 2));
             }
         }
         // One line per gesture, so neither breaks in the middle.
-        rows.add(new Row(font.split(t("preview.hint.back"), inner), MUTED, 0));
-        rows.add(new Row(font.split(t("preview.hint.end"), inner), MUTED, 0));
+        rows.add(new Row(JournalDraw.wrap(font, t("preview.hint.back"), inner), MUTED, 0));
+        rows.add(new Row(JournalDraw.wrap(font, t("preview.hint.end"), inner), MUTED, 0));
         int height = PAD * 2;
         for (Row row : rows) height += row.lines().size() * (font.lineHeight + 1) + row.gap();
         int x = 6, y = 6;

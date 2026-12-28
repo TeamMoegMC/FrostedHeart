@@ -96,7 +96,7 @@ ID。
 | `context.multiblock_owner` | 有归属的多方块：`own`（观察者所在队伍）、`other` 或 `none`（无人成形，如假玩家）。本模组的结构和 16 种工业机器都记得由哪个队伍搭成，机器的名单见 `OwnerableStateMixin`。加入这项记录以前搭好的机器是 `none` |
 | `context.generator` | 能量塔：`burning`、`idle`、`broken`（损坏）或 `overdrive`（过载） |
 | `context.heating` | 能量塔以外的供暖结构，目前是蒸汽加热器：`active`（正在散热）或 `idle`。断汽后 2 秒内仍算 `active`。摘要写成「当时有蒸汽供暖。」或「当时没有蒸汽供暖。」 |
-| `field.machine_runs` | 加工机器搭成以来跑完配方的次数，拆掉重搭从零算起。计数的机器见 `MachineRunStateMixin`。摘要写成「它还没开过工。」或「它已经干完3回活了。」 |
+| `field.machine_runs` | 加工机器搭成以来跑完配方的次数，拆掉重搭从零算起。16 种工业机器里有 13 种计数，见 `MachineRunStateMixin`、`IndustryMachineRunMixin`、`SawmillRunMixin` 和 `RotaryKilnRunMixin`；装配机、改良高炉和工业蒸汽轮机没有这一项。摘要写成「它还没开过工。」或「它已经干完3回活了。」 |
 | `field.generator_temperature_level`、`field.generator_range_level`、`field.generator_radius` | 能量塔的温度等级、范围等级和当前供暖半径（格） |
 | `context.town_building` | 城镇建筑核心方块：建筑类型 ID，如 `house`、`warehouse`、`mine`、`huntingBase` |
 | `context.town_owner` | 城镇建筑核心：`own`、`other` 或 `none` |

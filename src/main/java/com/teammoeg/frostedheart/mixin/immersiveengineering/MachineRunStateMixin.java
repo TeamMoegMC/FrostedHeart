@@ -27,6 +27,7 @@ import blusunrize.immersiveengineering.common.blocks.multiblocks.logic.SqueezerL
 import blusunrize.immersiveengineering.common.blocks.multiblocks.logic.arcfurnace.ArcFurnaceLogic;
 import blusunrize.immersiveengineering.common.blocks.multiblocks.logic.bottling_machine.BottlingMachineLogic;
 import blusunrize.immersiveengineering.common.blocks.multiblocks.logic.mixer.MixerLogic;
+import blusunrize.immersiveengineering.common.blocks.multiblocks.logic.sawmill.SawmillLogic;
 import com.teammoeg.frostedheart.content.research.observation.MachineRunCounter;
 import net.minecraft.nbt.CompoundTag;
 import org.spongepowered.asm.mixin.Mixin;
@@ -37,15 +38,18 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Keeps the number of finished recipes in the machines whose finish is reported: {@link MultiblockProcessMixin} for
- * Immersive Engineering, {@link IndustryMachineRunMixin} for Immersive Industry.
+ * Keeps the number of finished recipes in the machines whose finish is reported: {@link MultiblockProcessMixin} and
+ * {@link SawmillRunMixin} for Immersive Engineering, {@link IndustryMachineRunMixin} and {@link RotaryKilnRunMixin} for
+ * Immersive Industry.
  */
 @Pseudo // Immersive Industry is optional.
 @Mixin(value = {MetalPressLogic.State.class, SqueezerLogic.State.class, FermenterLogic.State.class, CrusherLogic.State.class,
-        AutoWorkbenchLogic.State.class, ArcFurnaceLogic.State.class, BottlingMachineLogic.State.class, MixerLogic.State.class},
+        AutoWorkbenchLogic.State.class, ArcFurnaceLogic.State.class, BottlingMachineLogic.State.class, MixerLogic.State.class,
+        SawmillLogic.State.class},
         targets = {"com.teammoeg.immersiveindustry.content.carkiln.CarKilnState",
         "com.teammoeg.immersiveindustry.content.chemical_reactor.ChemicalState",
-        "com.teammoeg.immersiveindustry.content.electrolyzer.IndustrialElectrolyzerState"}, remap = false)
+        "com.teammoeg.immersiveindustry.content.electrolyzer.IndustrialElectrolyzerState",
+        "com.teammoeg.immersiveindustry.content.rotarykiln.RotaryKilnState"}, remap = false)
 public abstract class MachineRunStateMixin implements MachineRunCounter {
     @Unique
     private int frost$runs;

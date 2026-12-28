@@ -612,7 +612,7 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
                     boolean icon = !check.icon().isEmpty();
                     int indent = icon ? ICON_INDENT : 11;
                     boolean first = true;
-                    for (FormattedCharSequence part : font.split(check.text(), Math.max(10, width - indent - 4))) {
+                    for (FormattedCharSequence part : JournalDraw.wrap(font, check.text(), Math.max(10, width - indent - 4))) {
                         lines.add(new Painted(part, color, indent, check.help(), first ? mark : -1, symbol,
                                 first ? check.icon() : ItemStack.EMPTY, check.choices(), first && icon ? ICON_LINE : LINE, false));
                         first = false;
@@ -621,7 +621,7 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
                 lines.add(new Painted(FormattedCharSequence.EMPTY, 0, 0, null, -1, "", ItemStack.EMPTY, List.of(), 6, false));
             }
             if (!detail.note().getString().isEmpty()) {
-                for (FormattedCharSequence part : font.split(detail.note(), Math.max(10, width - 4))) {
+                for (FormattedCharSequence part : JournalDraw.wrap(font, detail.note(), Math.max(10, width - 4))) {
                     lines.add(new Painted(part, KnowledgeUiTheme.ACCENT, 2, null, -1, "", ItemStack.EMPTY, List.of(), LINE, false));
                 }
             }
@@ -719,7 +719,7 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
             var detail = view.detail().orElse(null);
             if (detail == null) {
                 Component note = ExperimentTableBlockEntity.reviewMessage(table().message()).orElseGet(() -> t("empty.detail"));
-                int height = Math.max(46, getFont().split(note, w - 20).size() * getFont().lineHeight + 20);
+                int height = Math.max(46, JournalDraw.wrap(getFont(), note, w - 20).size() * getFont().lineHeight + 20);
                 JournalDraw.pinnedCard(g, x, y + 6, w, height, JournalIcons.PIN_BRASS);
                 drawWrapped(g, note, x + 10, y + 16, w - 20, KnowledgeUiTheme.MUTED);
                 return;
@@ -820,7 +820,7 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
 
     private void drawWrapped(GuiGraphics g, Component text, int x, int y, int width, int color) {
         int line = 0;
-        for (FormattedCharSequence part : getFont().split(text, Math.max(10, width))) {
+        for (FormattedCharSequence part : JournalDraw.wrap(getFont(), text, Math.max(10, width))) {
             g.drawString(getFont(), part, x, y + line++ * 11, color, false);
         }
     }

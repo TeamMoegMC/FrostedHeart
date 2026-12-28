@@ -359,7 +359,10 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
         return owner == null || CTeamDataManager.INSTANCE == null ? null : CTeamDataManager.INSTANCE.get(owner);
     }
 
-    /** A completed order may have left the team log while this chunk was absent. Never submit its board twice. */
+    /**
+     * A completed order may have left the team log while this chunk was absent. Never submit its board twice.
+     * For the player's own calculation, take over the task's present level: the pack may have changed it since.
+     */
     private void reconcileCalculation() {
         if (!hasCalculation() || !(level instanceof ServerLevel world)) return;
         var team = ownerTeam();
@@ -373,6 +376,12 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
             boolean won = history != null && history.calculations().getOrDefault(calculationRequirement,
                     java.util.List.of()).size() > townCalculationWins;
             finishTownWork(service, calculationRun, calculationRequirement, won);
+        } else {
+            KnowledgeService.forTeam(team, world.getGameTime()).calculationLevel(calculationRun, calculationRequirement).ifPresent(now -> {
+                if (calculationLevel == now) return;
+                calculationLevel = now;
+                syncData();
+            });
         }
     }
 
@@ -484,6 +493,12 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
     @OnlyIn(Dist.CLIENT)
     private int clientGameLevel() {
         return calculationRun != null ? calculationLevel : ResearchHooks.fetchGameLevel();
+    }
+
+    /** Whether the calculation on this desk is beyond a charcoal pencil and a stone slab. */
+    @OnlyIn(Dist.CLIENT)
+    public boolean needsFineTools() {
+        return GenerateInfo.toolLevel(clientGameLevel()) > 0;
     }
 
     @OnlyIn(Dist.CLIENT)

@@ -19,11 +19,17 @@
 
 package com.teammoeg.frostedresearch.knowledge;
 
+import blusunrize.immersiveengineering.api.multiblocks.MultiblockHandler.IMultiblock;
+import blusunrize.immersiveengineering.api.multiblocks.TemplateMultiblock;
 import com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -92,6 +98,22 @@ public final class LockedAccessHints {
     }
 
     private LockedAccessHints() {
+    }
+
+    /**
+     * Whether most of a multiblock already stands around the clicked block, facing any way. IE asks for permission before
+     * it looks at the structure, and machines share trigger blocks: the cauldron of a fermenter would bring up the arc
+     * furnace too. Parts count by their block alone, so a part turned the wrong way does not hide the hint.
+     */
+    public static boolean stands(IMultiblock multiblock, Level level, BlockPos clicked) {
+        var parts = multiblock.getStructure(level);
+        for (var rotation : Rotation.values()) for (var mirror : new Mirror[]{Mirror.NONE, Mirror.FRONT_BACK}) {
+            var origin = clicked.subtract(TemplateMultiblock.getAbsoluteOffset(multiblock.getTriggerOffset(), mirror, rotation));
+            long found = parts.stream().filter(part -> level.getBlockState(TemplateMultiblock.withSettingsAndOffset(origin, part.pos(),
+                    mirror, rotation)).is(part.state().getBlock())).count();
+            if (found * 3 >= parts.size() * 2L) return true;
+        }
+        return false;
     }
 
     /**

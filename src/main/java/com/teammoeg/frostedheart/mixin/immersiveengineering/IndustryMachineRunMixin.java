@@ -28,8 +28,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Counts a finished recipe on Immersive Industry's machines, which do not use Immersive Engineering's process classes. They
- * all hand out their products through {@code RecipeProcessResult.runOperations}.
+ * Counts a finished recipe on Immersive Industry's machines, which do not use Immersive Engineering's process classes. These
+ * hand out their products through {@code RecipeProcessResult.runOperations}; for the rotary kiln see {@link RotaryKilnRunMixin}.
  */
 @Pseudo
 @Mixin(targets = {"com.teammoeg.immersiveindustry.content.carkiln.CarKilnLogic",

@@ -191,7 +191,7 @@ public final class LegacyResearchBridgeGameTests {
         var server=h.getLevel().getServer(); var manager=server.getRecipeManager();
         var recipes=List.copyOf(manager.getRecipes());
         try {
-            h.assertTrue(server.getPlayerList().getPlayers().isEmpty(),"global refresh fixture has zero online players");
+            h.assertTrue(server.getPlayerList().getPlayers().isEmpty(),"global refresh fixture has zero online players: "+server.getPlayerList().getPlayers());
             install(true,true); long revision=KnowledgeDefinitions.current().revision();
             manager.replaceRecipes(recipes.stream().filter(recipe -> !recipe.getId().equals(RECIPE)).toList());
             LegacyResearchBridge.refreshDefinitions();

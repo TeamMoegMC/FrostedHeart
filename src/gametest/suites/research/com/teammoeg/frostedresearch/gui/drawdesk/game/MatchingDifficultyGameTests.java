@@ -7,14 +7,17 @@ import com.mojang.authlib.GameProfile;
 import com.teammoeg.chorda.dataholders.team.TeamsAPI;
 import com.teammoeg.chorda.dataholders.team.SinglePlayerTeamAPIProvider;
 import com.teammoeg.frostedresearch.FRContents;
+import com.teammoeg.frostedresearch.api.KnowledgeDataAPI;
 import com.teammoeg.frostedresearch.blocks.DrawingDeskTileEntity;
 import com.teammoeg.frostedresearch.research.clues.MinigameClue;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeService;
 import com.teammoeg.frostedresearch.knowledge.definition.*;
 import com.teammoeg.frostedresearch.knowledge.model.KnowledgeElement;
 import com.teammoeg.frostedresearch.knowledge.state.*;
+import com.teammoeg.frostedresearch.mixinutil.IOwnerTile;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
@@ -190,6 +193,13 @@ public final class MatchingDifficultyGameTests {
                             "desk win reaches the correct debug task");
                 }
             }
+            // The desk took this task on when it still asked for seven numbers.
+            IOwnerTile.trySetOwner(desk, KnowledgeDataAPI.getData(player).team().getId());
+            desk.setCalculation(run, "numbers_5", 7);
+            desk.createMenu(0, player.getInventory(), player);
+            var saved = new CompoundTag();
+            desk.writeCustomNBT(saved, false);
+            h.assertTrue(saved.getInt("calculation_numbers") == 5, "opening the desk follows a level the pack has changed");
             h.assertTrue(MinigameClue.CODEC.codec().parse(JsonOps.INSTANCE,
                     JsonParser.parseString("{\"id\":\"invalid\",\"value\":1,\"level\":8}")).error().isPresent(), "unsupported clue remains rejected");
         } finally { KnowledgeDefinitions.install(previous); TeamsAPI.register(previousTeams); }

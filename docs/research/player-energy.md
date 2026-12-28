@@ -1,6 +1,6 @@
 # 个人精力与绘图台
 
-状态　2026-12-26 核对小游戏一键完成、演算与研究员委托的源码。其余内容核对于 2026-12-06。范围包括服务器端个人精力、事件想法、绘图台一键完成、绘图台细想深化和 Tab 健康信息。
+状态　2026-12-28 核对演算等级与纸笔。2026-12-26 核对小游戏一键完成、演算与研究员委托的源码。其余内容核对于 2026-12-06。范围包括服务器端个人精力、事件想法、绘图台一键完成、绘图台细想深化和 Tab 健康信息。
 
 代码入口：[PlayerEnergy](../../src/main/java/com/teammoeg/frostedheart/content/health/energy/PlayerEnergy.java)、[HealthCommonEvents](../../src/main/java/com/teammoeg/frostedheart/content/health/handler/HealthCommonEvents.java)、[IdeaAcquisitionService.chance](../../src/main/java/com/teammoeg/frostedresearch/knowledge/IdeaAcquisitionService.java)、[KnowledgeService.ponderDetailed](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeService.java)、[JournalEnergyMeter](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/ui/JournalEnergyMeter.java)、[FRConfig](../../src/main/java/com/teammoeg/frostedresearch/FRConfig.java)、[DeskCompletion](../../src/main/java/com/teammoeg/frostedresearch/knowledge/game/DeskCompletion.java)、[DrawDeskContainer.autoComplete](../../src/main/java/com/teammoeg/frostedresearch/gui/drawdesk/DrawDeskContainer.java)。
 
@@ -31,7 +31,7 @@
 
 时间按每秒 20 个服务器游戏刻计算。玩家在同一绘图台菜单内等待，取消、退出或断线可以保留手动进度。服务器到期复核当前研究运行、阶段、任务和余额。只有成功新增一次胜利才扣费。任务已满、余额不足或任务变动都不扣费。
 
-演算按罗马数字牌数计价。取消不退还已用的开局纸笔，代做成功不另扣消牌笔耗。重开会使原倒计时失效。`DrawingDeskTileEntity.finishCalculation` 调用 `KnowledgeService.recordCalculation` 增加一局，仍需下一局时自行重开，必需的研究员劳动单独计算。
+演算按罗马数字牌数计价。6 级和 7 级要更好的笔，游戏里还没有，整合包的研究最高用 5 级。取消不退还已用的开局纸笔，代做成功不另扣消牌笔耗。重开会使原倒计时失效。`DrawingDeskTileEntity.finishCalculation` 调用 `KnowledgeService.recordCalculation` 增加一局，仍需下一局时自行重开，必需的研究员劳动单独计算。
 
 ### 城镇代做
 

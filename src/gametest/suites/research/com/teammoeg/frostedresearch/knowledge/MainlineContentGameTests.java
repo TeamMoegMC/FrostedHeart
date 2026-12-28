@@ -3,10 +3,14 @@ package com.teammoeg.frostedresearch.knowledge;
 import blusunrize.immersiveengineering.api.IEProperties;
 import blusunrize.immersiveengineering.common.register.IEBlocks;
 import com.google.gson.JsonParser;
+import com.teammoeg.chorda.util.CUtils;
 import com.teammoeg.frostedheart.content.research.TwrKnowledgeFixtures;
 import com.teammoeg.frostedresearch.FHResearch;
 import com.teammoeg.frostedresearch.api.ResearchDataAPI;
+import com.teammoeg.frostedresearch.blocks.IPen;
+import com.teammoeg.frostedresearch.gui.drawdesk.game.GenerateInfo;
 import com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions;
+import com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement;
 import com.teammoeg.frostedresearch.knowledge.definition.ResultDefinition;
 import com.teammoeg.frostedresearch.knowledge.game.DraftingGeometry.Curve;
 import com.teammoeg.frostedresearch.knowledge.game.DraftingGeometry.P;
@@ -19,6 +23,7 @@ import com.teammoeg.frostedresearch.knowledge.model.KnowledgeKey;
 import com.teammoeg.frostedresearch.knowledge.model.Observation;
 import com.teammoeg.frostedresearch.knowledge.observation.ObservationSampling;
 import com.teammoeg.frostedresearch.knowledge.state.KnowledgeState;
+import com.teammoeg.frostedresearch.recipe.ResearchPaperRecipe;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -35,6 +40,7 @@ import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
+import net.minecraftforge.registries.ForgeRegistries;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -139,9 +145,13 @@ public final class MainlineContentGameTests {
     private static final List<String> LEGACY = List.of("crushing_wheel", "electromagnetics", "crucible", "assembly_line", "electrolyzer",
             "multiblock_structure", "precision_mechanism", "mechanical_crafter", "simple_machines", "steam_powerd", "heating_basin", "blast_furnace", "electron_tube");
 
-    /** Install the pack's studies, and stand in for the KubeJS recipes their designs name. Permissions go by recipe ID alone. */
     private static void withRoute(GameTestHelper h, Runnable check) throws IOException {
-        withContent(h, LEGACY, () -> {
+        withDesigns(h, LEGACY, check);
+    }
+
+    /** Install the pack's studies, and stand in for the KubeJS recipes their designs name. Permissions go by recipe ID alone. */
+    static void withDesigns(GameTestHelper h, List<String> legacy, Runnable check) throws IOException {
+        withContent(h, legacy, () -> {
             var manager = h.getLevel().getRecipeManager();
             var standIns = KnowledgeDefinitions.current().results().values().stream().map(ResultDefinition::result)
                     .filter(ResearchResult.Design.class::isInstance).flatMap(design -> ((ResearchResult.Design) design).recipes().stream())
@@ -219,7 +229,7 @@ public final class MainlineContentGameTests {
         h.assertTrue(service.requirementsMet(run) == counts, name + " counts: " + counts);
     }
 
-    private static ItemStack stack(String name, int count) {
+    static ItemStack stack(String name, int count) {
         return new ItemStack(BuiltInRegistries.ITEM.get(new ResourceLocation(name)), count);
     }
 
@@ -370,13 +380,30 @@ public final class MainlineContentGameTests {
         });
     }
 
+    /** Every calculation in the pack can be written with the best pen on the best paper there is. */
+    @GameTest(template = "empty", batch = "mainline_content")
+    public static void calculationsStayWithinPenAndPaper(GameTestHelper h) throws IOException {
+        withRoute(h, () -> {
+            int pen = ForgeRegistries.ITEMS.getValues().stream().filter(IPen.class::isInstance)
+                    .mapToInt(item -> ((IPen) item).getLevel(new ItemStack(item), null)).max().orElse(-1);
+            int paper = CUtils.filterRecipes(h.getLevel().getRecipeManager(), ResearchPaperRecipe.TYPE).stream()
+                    .mapToInt(recipe -> recipe.maxlevel).max().orElse(-1);
+            KnowledgeDefinitions.current().projects().forEach((project, definition) -> {
+                if (!project.getNamespace().equals(TwrKnowledgeFixtures.NS)) return;
+                for (var task : definition.allRequirements())
+                    h.assertTrue(task.type() != ProjectRequirement.Type.CALCULATION || GenerateInfo.toolLevel(task.level()) <= Math.min(pen, paper),
+                            project + "/" + task.id() + " asks for level " + task.level() + ", best pen " + pen + ", best paper " + paper);
+            });
+        });
+    }
+
     private static DraftingSheet sheet(String name) throws IOException {
         var file = KnowledgeGuidanceGameTests.findCompanionKnowledge().resolve("../../drafting/" + name + ".json").normalize();
         return DraftingSheet.read(JsonParser.parseString(Files.readString(file)).getAsJsonObject());
     }
 
     /** The drawing passes when it is complete, and every single line of it is needed. */
-    private static void complete(GameTestHelper h, String name, List<Curve> ink) throws IOException {
+    static void complete(GameTestHelper h, String name, List<Curve> ink) throws IOException {
         var sheet = sheet(name);
         h.assertTrue(sheet.gaps(ink).isEmpty(), name + " accepts the full construction, missing " + sheet.gaps(ink));
         for (var line : ink)

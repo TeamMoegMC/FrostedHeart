@@ -4,6 +4,7 @@ import com.teammoeg.chorda.client.RenderingHint;
 import com.teammoeg.chorda.client.cui.base.MouseButton;
 import com.teammoeg.chorda.client.cui.base.UILayer;
 import com.teammoeg.frostedresearch.knowledge.client.ui.JournalButton;
+import com.teammoeg.frostedresearch.knowledge.client.ui.JournalDraw;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 
@@ -92,7 +93,7 @@ final class DeskCompletionChoices extends UILayer {
         g.drawString(getFont(), target.townCost(), x + 15, y + 106, INK, false);
         g.drawString(getFont(), target.townStatus(), x + 15, y + 119, ACCENT, false);
         int lineY = y + 132;
-        for (var line : getFont().split(target.townHint(), w - 30)) {
+        for (var line : JournalDraw.wrap(getFont(), target.townHint(), w - 30)) {
             g.drawString(getFont(), line, x + 15, lineY, target.active() ? RED : MUTED, false);
             lineY += 10;
         }

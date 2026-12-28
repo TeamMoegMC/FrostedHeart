@@ -244,7 +244,8 @@ function split(curve, others, crossings) {
   const pieces = [];
   let from = 0;
   for (const to of [...cuts].sort((a, b) => a - b)) {
-    if ((to - from) * span < 1e-7) continue;
+    // A cut this close to the last one or to the end comes from rounding.
+    if ((to - from) * span < EPS || to < 1 && (1 - to) * span < EPS) continue;
     pieces.push(curved(curve)
       ? arc(curve.a, curve.radius, curve.start + curve.sweep * from, curve.sweep * (to - from))
       : line(at(curve, from), at(curve, to)));
@@ -352,6 +353,8 @@ function locate(raw) {
   // Try weak target points before axis projections so target–axis crossings can snap.
   return nearestWithin(raw, snapPoints, pointRadius) ??
     (hint >= 0 ? nearestWithin(raw, sheet.hints[hint].points, pointRadius) : null) ??
+    // A stroke must not hide the corners of the outline that it already runs through.
+    nearestWithin(raw, targetSnapPoints.filter(corner => ink.some(curve => contains(curve, corner))), targetRadius) ??
     nearestWithin(raw, ink.map(curve => nearest(curve, raw)), projectionRadius) ??
     nearestWithin(raw, targetSnapPoints, targetRadius) ??
     nearestWithin(raw, sheet.axes.map(curve => nearest(curve, raw)), projectionRadius) ??

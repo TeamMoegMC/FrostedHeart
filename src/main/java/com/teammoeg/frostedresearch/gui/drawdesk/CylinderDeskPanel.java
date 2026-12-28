@@ -5,6 +5,7 @@ import com.teammoeg.chorda.client.cui.base.MouseButton;
 import com.teammoeg.chorda.client.cui.base.UIElement;
 import com.teammoeg.frostedresearch.FRNetwork;
 import com.teammoeg.frostedresearch.knowledge.client.ui.JournalButton;
+import com.teammoeg.frostedresearch.knowledge.client.ui.JournalDraw;
 import com.teammoeg.frostedresearch.knowledge.game.CylinderGame;
 import com.teammoeg.frostedresearch.knowledge.game.DeskCompletion;
 import com.teammoeg.frostedresearch.knowledge.game.CylinderGame.Phase;
@@ -221,7 +222,7 @@ public final class CylinderDeskPanel extends TimedDeskPanel {
             }
             var message = t(pause > 0 ? board.open() ? "research.cylinder_vent" : "research.cylinder_push" : board.message());
             int lineY = y+116;
-            for (var line : getFont().split(message, 215)) {
+            for (var line : JournalDraw.wrap(getFont(), message, 215)) {
                 g.drawString(getFont(), line, x+1, lineY, board.phase() == Phase.FAILED ? 0xFF912E1A : INK, false);
                 lineY += 10;
             }

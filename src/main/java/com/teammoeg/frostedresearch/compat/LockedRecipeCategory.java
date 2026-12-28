@@ -22,6 +22,7 @@ package com.teammoeg.frostedresearch.compat;
 import com.teammoeg.frostedresearch.FRContents;
 import com.teammoeg.frostedresearch.FRMain;
 import com.teammoeg.frostedresearch.knowledge.client.LockedRecipeIndex;
+import com.teammoeg.frostedresearch.knowledge.client.ui.JournalDraw;
 import mezz.jei.api.gui.builder.IRecipeLayoutBuilder;
 import mezz.jei.api.gui.ingredient.IRecipeSlotsView;
 import mezz.jei.api.helpers.IGuiHelper;
@@ -78,7 +79,7 @@ public final class LockedRecipeCategory extends AbstractRecipeCategory<LockedRec
         LockedRecipeIndex.Entry entry = LockedRecipeIndex.entries().get(notice.key());
         if (entry == null) return;
         Font font = Minecraft.getInstance().font;
-        List<FormattedCharSequence> lines = font.split(
+        List<FormattedCharSequence> lines = JournalDraw.wrap(font,
                 Component.translatable("gui.frostedresearch.locked.recipes.info", entry.lockedRecipes()), WIDTH);
         int y = TEXT_Y;
         for (FormattedCharSequence line : lines.subList(0, Math.min(lines.size(), MAX_LINES))) {

@@ -203,34 +203,19 @@ class MainGamePanel extends UILayer {
 			status.render(matrixStack, x + status.getX(), y + status.getY(), status.getWidth(), status.getHeight(), hint);
 		}
 		if (ResearchHooks.fetchGameLevel() == -1 && !ot.dd.getTile().hasCalculation()) {
-			if (lstatus != 4) {
-				status.setText(Lang.translateGui("minigame.no_clue"));
-				status.setPosAndSize(22, 54, 108, 50);
-				lstatus = 4;
-			}
+			tell(4, "no_clue");
 			return;
 		}
 		DrawingDeskTileEntity tile = ot.dd.getTile();
+		boolean fine = tile.needsFineTools();
 		if (!tile.isInkSatisfied(reset.isMouseOver() ? 5 : 1)) {
-			if (lstatus != 2) {
-				status.setText(Lang.translateGui("minigame.no_ink"));
-				status.setPosAndSize(22, 54, 108, 50);
-				lstatus = 2;
-			}
+			tell(fine ? 6 : 2, fine ? "need_quill" : "no_ink");
 			return;
 		} else if (reset.isMouseOver() && !tile.isPaperSatisfied()) {
-			if (lstatus != 3) {
-				status.setText(Lang.translateGui("minigame.no_paper"));
-				status.setPosAndSize(22, 54, 108, 50);
-				lstatus = 3;
-			}
+			tell(fine ? 7 : 3, fine ? "need_paper" : "no_paper");
 			return;
 		} else if (rg.getLevel() == -1) {
-			if (lstatus != 5) {
-				status.setText(Lang.translateGui("minigame.can_start"));
-				status.setPosAndSize(22, 54, 108, 50);
-				lstatus = 5;
-			}
+			tell(5, "can_start");
 			return;
 		}
 		if (lstatus != 0) {
@@ -238,6 +223,14 @@ class MainGamePanel extends UILayer {
 			lstatus = 0;
 		}
 
+	}
+
+	/** Puts a line on the board; {@code state} tells the lines apart, so an unchanged one is not laid out again. */
+	private void tell(int state, String line) {
+		if (lstatus == state) return;
+		status.setText(Lang.translateGui("minigame." + line));
+		status.setPosAndSize(22, 54, 108, 50);
+		lstatus = state;
 	}
 
 	private boolean townCalculating() {

@@ -233,9 +233,9 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 
 [玫瑰石英与电子管](../../docs/knowledge/electron-tube.md)使用 `frostedresearch_electron_content`（正式包定义、手持砂纸、联络、实验材料、分项承接）和 `frostedresearch_circuits`（玩家实际登记与拨杆、任意初始状态和进度下的拨杆提示、时限、重试、交接和镇仓回收）。两组都需要同级目录中的 TheWinterRescue。运行 `.\gradlew.bat --offline runGameTestServer '-PgameTestNamespaces=frostedresearch_electron_content,frostedresearch_circuits' '-PgameTestDirectory=build/electron-tube/gametest'`。
 
-[粉碎轮、发电与炼钢](../../docs/knowledge/power-and-steel.md)和[电路、电解与工程块](../../docs/knowledge/circuits-and-electrolysis.md)和[精密构件](../../docs/knowledge/precision-and-steam-heating.md#精密构件)使用 `frostedresearch_mainline_content`，逐项检查八项研究的想法来源、临时配方的开放与收回、试制判定、永久配方、旧档的三种进度，以及两张图纸能不能照标注画出来。它读取整合包的正式定义。整合包不在同级目录时，在测试运行目录旁边放一个指向整合包、名为 `TheWinterRescue` 的链接。
+[粉碎轮、发电与炼钢](../../docs/knowledge/power-and-steel.md)和[电路、电解与工程块](../../docs/knowledge/circuits-and-electrolysis.md)和[精密构件](../../docs/knowledge/precision-and-steam-heating.md#精密构件)使用 `frostedresearch_mainline_content`，逐项检查八项研究的想法来源、临时配方的开放与收回、试制判定、永久配方、旧档的三种进度，以及两张图纸能不能照标注画出来。它还检查整合包里每一局数字演算都有够用的笔和纸。它读取整合包的正式定义。整合包不在同级目录时，在测试运行目录旁边放一个指向整合包、名为 `TheWinterRescue` 的链接。
 
-成果是搭建许可的研究使用 `frostedresearch_machine_content`（`MachineContentGameTests`），检查想法来源、研究期间借出的搭建权限、放弃后收回、别的队伍用不到和旧档的三种进度。[蒸汽加热器](../../docs/knowledge/precision-and-steam-heating.md#蒸汽加热器)另搭一台真的，从冷到热检视两次，再让研究判定。权限按多方块唯一名核对，测试服没装的模组也能查。
+成果是搭建许可的研究使用 `frostedresearch_machine_content`（`MachineContentGameTests`），逐项检查蒸汽加热器和 [T3 的十四项研究](../../docs/knowledge/industrial-machines.md)：想法来源、研究期间借出的搭建权限、放弃后收回、别的队伍用不到、试机的判定和旧档的三种进度。它还照标注画完冲压模具和汽轮机转子两张图纸。[蒸汽加热器](../../docs/knowledge/precision-and-steam-heating.md#蒸汽加热器)另搭一台真的，从冷到热检视两次，再让研究判定。权限按多方块唯一名核对，测试服没装的模组也能查。Immersive Industry 的机器只查权限，旧档承接要等它装上才生效，所以在这里跳过。
 
 ```bash
 ./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedresearch_mainline_content,frostedresearch_machine_content,frostedresearch_electron_content,frostedresearch_guidance -PgameTestDirectory=build/mainline-tests/run

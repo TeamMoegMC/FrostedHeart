@@ -1,7 +1,7 @@
 # 旧研究目录与新项目衔接
 
 - Status: `Verified`（目录与现行替换映射）
-- Last verified: `2026-12-28`（粉碎轮至蒸汽加热器）
+- Last verified: `2026-12-28`（粉碎轮至 T3 工业机器）
 - Scope: TWR 旧研究的当前处置、旧存档承接与验证边界。
 - Code anchors: [LegacyResearchBridge](../../src/main/java/com/teammoeg/frostedresearch/knowledge/LegacyResearchBridge.java)、[TeamResearchData](../../src/main/java/com/teammoeg/frostedresearch/data/TeamResearchData.java)、[KnowledgeService](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeService.java)。
 
@@ -39,6 +39,22 @@
 | multiblock_structure | the_winter_rescue:industrial_structure | d16d016f4df84131→light_engineering_design，ee10ccb46fc6449e→redstone_engineering_design |
 | precision_mechanism | the_winter_rescue:precision_mechanism | a342be80757547d6→precision_mechanism_design，d0ec6c32ebb544e0→speed_controller_design |
 | steam_heater | the_winter_rescue:steam_heater | 6931e12b7a594fea→steam_heater_construction。附送的康铜板金属在旧档案领取 |
+| blast_furnace_upgrade | the_winter_rescue:improved_blast_furnace | e0f18345940740b9→improved_blast_furnace_construction，6b44c4c45ae54c3e→reinforced_blast_brick_design |
+| metal_press | the_winter_rescue:metal_press | b8375949ae8044af→metal_press_construction |
+| squeezer、fermenter | the_winter_rescue:squeezing_and_fermenting | 4d8ca58a1d414fb2→squeezer_construction，2c104e5484a04ea7→fermenter_construction |
+| chemical_reactor | the_winter_rescue:chemical_reactor | 705fb6de10d46f6→chemical_reactor_construction |
+| rotary_kiln、car_kiln | the_winter_rescue:industrial_kilns | b51f3e53bee04af0→rotary_kiln_construction，eb4a4d16a7a3400c→car_kiln_construction |
+| industrial_electrolyzer | the_winter_rescue:industrial_electrolyzer | 8eb48e58afd24a02→industrial_electrolyzer_construction |
+| steam_turbine | the_winter_rescue:steam_turbine | 94083d6042b43d2→steam_turbine_construction |
+| heavy_engineering | the_winter_rescue:heavy_engineering | dcd78218d6cd44f6→heavy_engineering_design |
+| big_mixer | the_winter_rescue:industrial_mixer | 447aa475382f4b84→mixer_construction |
+| assembler | the_winter_rescue:assembler | a926e6d9bfeb471e→assembler_construction |
+| better_fluid_transport、bottling_machine | the_winter_rescue:pumping_and_bottling | a9694a53bbab41d6→fluid_pump_design，40400a1bba6d43bd→bottling_machine_construction |
+| crusher、sawmill | the_winter_rescue:crushing_and_sawing | 300abf6dd77f4079→crusher_construction，f18bfec4c4454459→sawmill_construction |
+| arc_furnace | the_winter_rescue:arc_furnace | d98ea7faad0f4a5d→arc_furnace_construction |
+| auto_workbench | the_winter_rescue:auto_workbench | 2942779bc1684ae8→auto_workbench_construction |
+
+两项旧研究合成一个新项目时，两项都完成过才算新项目完成。只完成过一项的队伍得到那一台机器和新项目的想法，例如旧档只做过工业挤压，就直接会搭挤压机，发酵机从「挤压与发酵」取得。
 
 一个旧项目拆成多项研究时，如果旧档已领取主项目映射的全部效果，且主项目的所有成果仍有效，`LegacyResearchBridge.isPrerequisiteCompleted` 允许继续后继研究。这种情况只取得后继资格，仍保留旧项目原有的完成状态。只领取机械手或动力臂的队伍须另行取得电子管设计。伺服控制没有同名旧研究，用 `import_only` 接收 `electromagnetics` 的小型马达和 `assembly_line` 的伺服器控制器。完成过其中一项的队伍直接拥有小型马达设计，跳过伺服控制。
 
@@ -55,29 +71,29 @@
 | `advanced_geological_tools` | 已退役，原两项铜配方公开 | [现行流程](../knowledge/prospecting.md) · [保留定义](../../../TheWinterRescue/config/fhresearches/advanced_geological_tools.json) |
 | `alloy_kiln` | 由土制冶炼炉新项目接替 | [原定义](../../../TheWinterRescue/config/fhresearches/alloy_kiln.json) |
 | `animal_cage` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/animal_cage.json) |
-| `arc_furnace` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/arc_furnace.json) |
-| `assembler` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/assembler.json) |
+| `arc_furnace` | 由电弧炉新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/arc_furnace.json) |
+| `assembler` | 由装配机新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/assembler.json) |
 | `assembly_line` | 由电路底板接替，伺服器控制器归伺服控制 | [现行流程](../knowledge/circuits-and-electrolysis.md) · [原定义](../../../TheWinterRescue/config/fhresearches/assembly_line.json) |
-| `auto_workbench` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/auto_workbench.json) |
+| `auto_workbench` | 由自动化工程师装配台新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/auto_workbench.json) |
 | `banner` | 保持既有隐藏/封锁 | [原定义](../../../TheWinterRescue/config/fhresearches/banner.json) |
-| `better_fluid_transport` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/better_fluid_transport.json) |
-| `big_mixer` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/big_mixer.json) |
+| `better_fluid_transport` | 由流体泵与灌装新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/better_fluid_transport.json) |
+| `big_mixer` | 由搅拌机新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/big_mixer.json) |
 | `blast_furnace` | 由简易高炉新项目接替 | [现行流程](../knowledge/blast-furnace.md) · [原定义](../../../TheWinterRescue/config/fhresearches/blast_furnace.json) |
-| `blast_furnace_upgrade` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/blast_furnace_upgrade.json) |
-| `bottling_machine` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/bottling_machine.json) |
-| `car_kiln` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/car_kiln.json) |
+| `blast_furnace_upgrade` | 由改良高炉新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/blast_furnace_upgrade.json) |
+| `bottling_machine` | 由流体泵与灌装新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/bottling_machine.json) |
+| `car_kiln` | 由工业窑炉新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/car_kiln.json) |
 | `changing_mask` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/changing_mask.json) |
-| `chemical_reactor` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/chemical_reactor.json) |
+| `chemical_reactor` | 由化学反应釜新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/chemical_reactor.json) |
 | `coke_oven` | 由焦炉新项目接替 | [现行流程](../knowledge/coke-oven.md) · [原定义](../../../TheWinterRescue/config/fhresearches/coke_oven.json) |
 | `create_structure` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/create_structure.json) |
 | `crucible` | 由炼钢坩埚新项目接替 | [现行流程](../knowledge/power-and-steel.md#炼钢坩埚) · [原定义](../../../TheWinterRescue/config/fhresearches/crucible.json) |
-| `crusher` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/crusher.json) |
+| `crusher` | 由破碎与锯切新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/crusher.json) |
 | `crushing_wheel` | 由粉碎轮新项目接替 | [现行流程](../knowledge/power-and-steel.md#粉碎轮) · [原定义](../../../TheWinterRescue/config/fhresearches/crushing_wheel.json) |
 | `electrolyzer` | 由电解新项目接替 | [现行流程](../knowledge/circuits-and-electrolysis.md#电解) · [原定义](../../../TheWinterRescue/config/fhresearches/electrolyzer.json) |
 | `electromagnetics` | 由感应发电接替，小型马达归伺服控制 | [现行流程](../knowledge/power-and-steel.md#感应发电) · [原定义](../../../TheWinterRescue/config/fhresearches/electromagnetics.json) |
 | `electron_tube` | [玫瑰石英、电子管和机械手](../knowledge/electron-tube.md) | [原定义](../../../TheWinterRescue/config/fhresearches/electron_tube.json) |
 | `enchantment_table` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/enchantment_table.json) |
-| `fermenter` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/fermenter.json) |
+| `fermenter` | 由挤压与发酵新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/fermenter.json) |
 | `fluid_transport` | 由新流体运输项目接替 | [现行流程](../knowledge/fluid-transport.md) · [旧定义](../../../TheWinterRescue/config/fhresearches/fluid_transport.json) |
 | `gain_experience` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/gain_experience.json) |
 | `generator_efficiency_1` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/generator_efficiency_1.json) |
@@ -91,10 +107,10 @@
 | `heat_incubator` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/heat_incubator.json) |
 | `heating_basin` | 由受热混合新项目接替 | [现行流程](../knowledge/heated-mixing.md) · [旧定义](../../../TheWinterRescue/config/fhresearches/heating_basin.json) |
 | `heating_vest` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/heating_vest.json) |
-| `heavy_engineering` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/heavy_engineering.json) |
+| `heavy_engineering` | 由重型工程块新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/heavy_engineering.json) |
 | `improve_energy` | 已退役 | [个人精力](player-energy.md) |
 | `incubator` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/incubator.json) |
-| `industrial_electrolyzer` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/industrial_electrolyzer.json) |
+| `industrial_electrolyzer` | 由工业电解槽新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/industrial_electrolyzer.json) |
 | `iron` | 由冶铁炉新项目接替 | [原定义](../../../TheWinterRescue/config/fhresearches/iron.json) |
 | `lining_upgrade` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/lining_upgrade.json) |
 | `mechanical_bellows` | 已迁移 | [机械风箱研究](../knowledge/mechanical-bellows.md) |
@@ -104,7 +120,7 @@
 | `mechanical_saw` | 由动力锯装配接替 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanical_saw.json) |
 | `mechanics_measurement` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanics_measurement.json) |
 | `mechanics_tools` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanics_tools.json) |
-| `metal_press` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/metal_press.json) |
+| `metal_press` | 由金属冲压机新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/metal_press.json) |
 | `millstone` | 退役，石磨配方公开 | [工作台配方](../../../TheWinterRescue/kubejs/server_scripts/src/recipes/shaped/new.js) |
 | `mixer` | 由新材料混合项目接替 | [现行流程](../knowledge/material-mixing.md) · [旧定义](../../../TheWinterRescue/config/fhresearches/mixer.json) |
 | `multiblock_structure` | 由工业化结构新项目接替 | [现行流程](../knowledge/circuits-and-electrolysis.md#工业化结构) · [原定义](../../../TheWinterRescue/config/fhresearches/multiblock_structure.json) |
@@ -113,16 +129,16 @@
 | `prospecting_upgrade` | 已退役，原六项铁钢配方公开 | [现行流程](../knowledge/prospecting.md) · [保留定义](../../../TheWinterRescue/config/fhresearches/prospecting_upgrade.json) |
 | `rescue_plan_initiated` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/rescue_plan_initiated.json) |
 | `revolver` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/revolver.json) |
-| `rotary_kiln` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/rotary_kiln.json) |
+| `rotary_kiln` | 由工业窑炉新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/rotary_kiln.json) |
 | `rubbing_tool` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/rubbing_tool.json) |
 | `sauna_vent` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/sauna_vent.json) |
-| `sawmill` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/sawmill.json) |
+| `sawmill` | 由破碎与锯切新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/sawmill.json) |
 | `simple_machines` | 分别由动力石磨装配和鼓风机研究承接 | [原定义](../../../TheWinterRescue/config/fhresearches/simple_machines.json) |
 | `soil_thermometer` | 由植物耐寒谱新项目接替 | [现行流程](../knowledge/crop-temperature-research.md) · [原定义](../../../TheWinterRescue/config/fhresearches/soil_thermometer.json) |
-| `squeezer` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/squeezer.json) |
+| `squeezer` | 由挤压与发酵新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/squeezer.json) |
 | `steam_heater` | 由蒸汽加热器新项目接替 | [现行流程](../knowledge/precision-and-steam-heating.md#蒸汽加热器) · [原定义](../../../TheWinterRescue/config/fhresearches/steam_heater.json) |
 | `steam_powerd` | [蒸汽动力](../knowledge/steam-power.md) | [新项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/steam_powerd.json) |
-| `steam_turbine` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/steam_turbine.json) |
+| `steam_turbine` | 由工业蒸汽轮机新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/steam_turbine.json) |
 | `stering_generator` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/stering_generator.json) |
 | `storage_bucket` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/storage_bucket.json) |
 | `storage_drawers` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/storage_drawers.json) |

@@ -1,6 +1,8 @@
 package com.teammoeg.frostedresearch.knowledge;
 
 import blusunrize.immersiveengineering.api.multiblocks.MultiblockHandler;
+import blusunrize.immersiveengineering.api.multiblocks.TemplateMultiblock;
+import blusunrize.immersiveengineering.common.blocks.multiblocks.IEMultiblocks;
 import com.mojang.authlib.GameProfile;
 import com.teammoeg.chorda.dataholders.team.CTeamDataManager;
 import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
@@ -31,6 +33,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.MinecraftForge;
@@ -200,5 +203,28 @@ public final class LockedAccessHintGameTests {
         } finally {
             KnowledgeDefinitions.install(previous);
         }
+    }
+
+    /**
+     * The hammer asks about every machine that starts at the clicked block. Only the one that stands there is named, also when
+     * a few of its parts are missing or turned, and a lone trigger block names none.
+     */
+    @GameTest(batch = "locked_hints", template = "phase0a_empty")
+    public static void onlyTheMachineThatStandsThereIsNamed(GameTestHelper h) {
+        var level = h.getLevel();
+        TemplateMultiblock[] machines = {IEMultiblocks.FERMENTER, IEMultiblocks.ARC_FURNACE, IEMultiblocks.SAWMILL, IEMultiblocks.MIXER, IEMultiblocks.METAL_PRESS};
+        for (var built : machines) {
+            var origin = h.absolutePos(new BlockPos(7, 1, 7));
+            var trigger = origin.offset(built.getTriggerOffset());
+            var parts = built.getStructure(level);
+            for (var part : parts) if (origin.offset(part.pos()).equals(trigger)) level.setBlockAndUpdate(trigger, part.state());
+            h.assertTrue(!LockedAccessHints.stands(built, level, trigger), "a lone block is not " + built.getUniqueName());
+            for (var part : parts) level.setBlockAndUpdate(origin.offset(part.pos()), part.state().rotate(Rotation.CLOCKWISE_90));
+            level.setBlockAndUpdate(origin.offset(parts.get(0).pos()), Blocks.AIR.defaultBlockState());
+            for (var asked : machines)
+                h.assertTrue(LockedAccessHints.stands(asked, level, trigger) == (asked == built), built.getUniqueName() + " stands, asked for " + asked.getUniqueName());
+            for (var part : parts) level.setBlockAndUpdate(origin.offset(part.pos()), Blocks.AIR.defaultBlockState());
+        }
+        h.succeed();
     }
 }
