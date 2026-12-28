@@ -59,6 +59,15 @@ Keep answers local. Link to the file that owns a rule or detail instead of repea
 - After completing development work, create a new timestamp-prefixed, mnemonic-suffixed Markdown entry in `diary/` using the shared format.
 - Identify yourself in every entry and record decisions, validation, and remaining work so future humans and agents do not repeat completed investigation.
 
+## Playing The Game By Command
+
+Check in-game behavior in a real client that takes commands: click, press keys, run commands, take screenshots, read block data. Read [docs/agent-client.md](docs/agent-client.md) first.
+
+- Full modpack (recipes, quests, texts, KubeJS): `python3 Scripts/pack_client.py start`, then `python3 Scripts/agent_client.py --pack --brief "<command>"`.
+- Mod only: `./gradlew runClient -I Scripts/dev_client_bridge.init.gradle`, then the same script without `--pack`.
+- Run one client at a time and stop it when done. Leave clients you did not start alone.
+- Report which steps were really played, which were set up with commands, and what was not tested.
+
 ## Related repository
 
 The companion modpack repository is attached as a secondary project folder.

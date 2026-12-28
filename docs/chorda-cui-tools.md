@@ -18,6 +18,7 @@
 需要项目可运行的 Java 17 开发环境、Python 3，以及图形显示环境。以下 shell 示例使用 **Bash**，所有命令都在 `FrostedHeart/` 目录执行。
 
 控制桥是开发用入口。普通生产 JAR 不会自动带上这里的 devtools 源集；只把 `frostedheart.agentBridge` 设为 true，不能代替编译和加载 devtools。
+要在完整整合包里用同一套命令，见[让 agent 操作游戏](agent-client.md)。
 
 ### 1.2 终端 A：启动带控制桥的客户端
 
@@ -33,7 +34,7 @@
 
 该 init 脚本负责：
 
-1. 创建只包含 devtools Java 源码的 `agentBridge` 源集。
+1. 创建只包含 devtools Java 源码和一份 mixin 配置的 `agentBridge` 源集。
 2. 把它加入客户端 mod 源，并设置 `frostedheart.agentBridge=true`。
 3. 设置启动窗口尺寸为 1280×720。
 
@@ -100,7 +101,9 @@ python3 Scripts/agent_client.py --dir run/agent --timeout 60 'cui-elements'
 python3 Scripts/agent_client.py 'cui-elements' > cui-elements-result.json
 ```
 
-`--timeout` 超时不会撤回已经提交的命令。客户端未启动或崩溃时，未消费的 `.cmd` 可能留在 inbox，后续启动后仍会执行。
+`--timeout` 超时后，还没被客户端取走的命令会撤回，已经在执行的命令会继续执行完。客户端还没启动好时可以先发命令，它会留在 inbox 里等客户端启动。
+客户端启动后会把进程号写进 `<gameDir>/agent/pid`。等待期间这个进程消失，脚本立刻报告客户端已退出，并撤回没有执行的命令。
+执行命令时和之后一分钟内，窗口忽略真人的按键和鼠标。想自己操作，等最后一条命令过去一分钟。
 出现 `no reply within ...` 时先核对客户端状态和命令队列，再决定是否重试，避免重复添加或重复修改。
 
 ### 2.3 Python 中构造 JSON，避免手动转义

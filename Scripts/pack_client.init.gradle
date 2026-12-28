@@ -1,0 +1,29 @@
+// Builds the two jars Scripts/pack_client.py installs into a full modpack: the ordinary mod jar, unchanged, and the agent
+// command bridge as a small mod of its own. Does not alter build.gradle.
+//   ./gradlew packClientMods -I Scripts/pack_client.init.gradle      -> build/pack-client/*.jar
+allprojects {
+    afterEvaluate {
+        def bridge = "$rootDir/src/gametest/agent-bridge"
+        def agentBridge = sourceSets.create('agentBridge')
+        agentBridge.java.srcDirs = ["$rootDir/src/gametest/suites/tools", "$bridge/java"]
+        agentBridge.java.include 'com/teammoeg/frostedheart/devtools/**'
+        agentBridge.resources.srcDirs = ["$bridge/resources"]
+        agentBridge.compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        tasks.named(agentBridge.compileJavaTaskName) {
+            options.encoding = 'UTF-8'
+        }
+        tasks.register('agentBridgeJar', Jar) {
+            archiveFileName = 'frostedheart-agent-bridge.jar'
+            destinationDirectory = layout.buildDirectory.dir('agent-bridge')
+            from agentBridge.output
+            from("$bridge/mods.toml") { into 'META-INF' }
+            manifest.attributes 'MixinConfigs': 'frostedheart.agent-bridge.mixins.json'
+        }
+        reobf { agentBridgeJar {} }
+        tasks.register('packClientMods', Sync) {
+            dependsOn 'reobfJar', 'reobfAgentBridgeJar'
+            from tasks.named('jar'), tasks.named('agentBridgeJar')
+            into layout.buildDirectory.dir('pack-client')
+        }
+    }
+}
