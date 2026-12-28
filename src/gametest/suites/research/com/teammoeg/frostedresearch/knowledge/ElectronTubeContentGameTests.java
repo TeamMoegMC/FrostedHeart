@@ -45,6 +45,7 @@ import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.AABB;
+import net.minecraftforge.fml.ModList;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
@@ -56,6 +57,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import static com.teammoeg.frostedheart.content.research.TwrKnowledgeFixtures.SOURCE;
 import static com.teammoeg.frostedheart.content.research.TwrKnowledgeFixtures.id;
@@ -90,9 +92,25 @@ public final class ElectronTubeContentGameTests {
     private static final Design BURNER = new Design("687b592d2b5c41df", id("blaze_burner_design"),
             id("mechanical_crafting/blaze_burner"));
     private static final Set<Design> DESIGNS = Set.of(ELECTRON, DEPLOYER, ARM);
+    private static final Pattern CONTENT_ID = Pattern.compile("\"([a-z0-9_]+):[^\"]+\"");
 
-    /** Install the live pack JSON for one synchronous test. Keep the original registry and its numeric IDs intact. */
     private static void withContent(GameTestHelper h, Runnable check) throws IOException {
+        withContent(h, List.of(OLD, CHILDREN.get(0), CHILDREN.get(1), OLD_HEATING), () -> {
+            h.assertTrue(TUBE.equals(LegacyResearchBridge.replacements().get(OLD)), "electron tube is the primary successor");
+            for (var design : DESIGNS) {
+                h.assertTrue(FHResearch.getResearch(OLD).getEffects().stream().anyMatch(e -> design.nonce.equals(e.getNonce())),
+                        "original effect exists " + design.nonce);
+                h.assertTrue(h.getLevel().getRecipeManager().byKey(design.recipe).isPresent(), "real Create recipe " + design.recipe);
+            }
+            check.run();
+        });
+    }
+
+    /**
+     * Install the live pack JSON for one synchronous test, together with the named 0.6 studies it replaces.
+     * Keep the original registry and its numeric IDs intact.
+     */
+    static void withContent(GameTestHelper h, List<String> legacy, Runnable check) throws IOException {
         var previous = KnowledgeDefinitions.current();
         var registry = FHResearch.researches;
         try {
@@ -100,8 +118,11 @@ public final class ElectronTubeContentGameTests {
             copy.deserialize(registry.serialize());
             registry.forEach(copy::register);
             var directory = KnowledgeGuidanceGameTests.findCompanionKnowledge().resolve("../../../../../config/fhresearches").normalize();
-            for (var name : List.of(OLD, CHILDREN.get(0), CHILDREN.get(1), OLD_HEATING)) {
-                var json = JsonParser.parseString(Files.readString(directory.resolve(name + ".json")));
+            for (var name : legacy) {
+                // Old saves are read by progress and effect ID alone, so content of mods missing from this server may be anything.
+                var json = JsonParser.parseString(CONTENT_ID.matcher(Files.readString(directory.resolve(name + ".json")))
+                        .replaceAll(id -> ModList.get().isLoaded(id.group(1)) ? id.group() : id.group().contains(":multiblocks/")
+                                ? "\"immersiveengineering:multiblocks/coke_oven\"" : "\"minecraft:stick\""));
                 var definition = Research.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow(false, h::fail);
                 definition.setId(name);
                 copy.register(definition);
@@ -111,12 +132,6 @@ public final class ElectronTubeContentGameTests {
             SteamPowerGameTests.install();
             LegacyResearchBridge.refreshDefinitions();
             TechnologyAccessResolver.invalidateAll();
-            h.assertTrue(TUBE.equals(LegacyResearchBridge.replacements().get(OLD)), "electron tube is the primary successor");
-            for (var design : DESIGNS) {
-                h.assertTrue(FHResearch.getResearch(OLD).getEffects().stream().anyMatch(e -> design.nonce.equals(e.getNonce())),
-                        "original effect exists " + design.nonce);
-                h.assertTrue(h.getLevel().getRecipeManager().byKey(design.recipe).isPresent(), "real Create recipe " + design.recipe);
-            }
             check.run();
         } finally {
             FHResearch.researches = registry;
@@ -205,8 +220,8 @@ public final class ElectronTubeContentGameTests {
         lab(h, service, run, task, inputs, retained, product, 1);
     }
 
-    private static void lab(GameTestHelper h, KnowledgeService service, UUID run, String task, List<ItemStack> inputs,
-                            Set<Item> retained, Item product, int count) {
+    static void lab(GameTestHelper h, KnowledgeService service, UUID run, String task, List<ItemStack> inputs,
+                    Set<Item> retained, Item product, int count) {
         var experiment = service.experimentRequirement(run, task).orElseThrow();
         h.assertTrue(experiment.duration() == 200 && experiment.space().exposure() == ProjectRequirement.Exposure.ENCLOSED
                 && ExperimentBenches.atLeast(experiment) == inputs.size(), "short enclosed lab " + task);
@@ -219,7 +234,7 @@ public final class ElectronTubeContentGameTests {
         var plan = ExperimentBenches.plan(experiment, found);
         h.assertTrue(plan.ready() && plan.held().size() == inputs.size(), "every listed input has its own bench");
         for (var use : plan.held())
-            h.assertTrue(use.supply() == 1 && use.consumes() != retained.contains(use.stack().getItem()),
+            h.assertTrue(use.supply() == use.stack().getCount() && use.consumes() != retained.contains(use.stack().getItem()),
                     "consume or return the correct material " + use.stack());
         var outputs = plan.held().stream().map(ExperimentBenches.Use::output).filter(s -> !s.isEmpty()).toList();
         h.assertTrue(product == Items.AIR ? outputs.isEmpty() :
@@ -458,22 +473,27 @@ public final class ElectronTubeContentGameTests {
         });
     }
 
-    /** The dedicated GameTest server has no KubeJS. Stand in for the pack's 14-slot Blaze Burner grid. */
+    /** Stand in for the pack's 14-slot Blaze Burner grid. */
     private static void withBurner(GameTestHelper h, Runnable check) {
+        var cells = NonNullList.<Ingredient>create();
+        for (char cell : "BC CBBCDCBBAAAB".toCharArray())
+            cells.add(switch (cell) {
+                case 'A' -> Ingredient.of(BuiltInRegistries.ITEM.get(new ResourceLocation("frostedheart:cast_iron_sheet")));
+                case 'B' -> Ingredient.of(BuiltInRegistries.ITEM.get(new ResourceLocation("frostedheart:cast_iron_rod")));
+                case 'C' -> Ingredient.of(BuiltInRegistries.ITEM.get(new ResourceLocation("immersiveengineering:plate_constantan")));
+                case 'D' -> Ingredient.of(Items.LAVA_BUCKET);
+                default -> Ingredient.EMPTY;
+            });
+        withRecipes(h, List.of(new MechanicalCraftingRecipe(BURNER.recipe, "", 5, 3, cells, AllBlocks.BLAZE_BURNER.asStack(), false)), check);
+    }
+
+    /** The dedicated GameTest server has no KubeJS. Add stand-ins for the recipes its scripts register during one check. */
+    static void withRecipes(GameTestHelper h, List<? extends Recipe<?>> standIns, Runnable check) {
         var manager = h.getLevel().getRecipeManager();
         var original = List.copyOf(manager.getRecipes());
         try {
-            var cells = NonNullList.<Ingredient>create();
-            for (char cell : "BC CBBCDCBBAAAB".toCharArray())
-                cells.add(switch (cell) {
-                    case 'A' -> Ingredient.of(BuiltInRegistries.ITEM.get(new ResourceLocation("frostedheart:cast_iron_sheet")));
-                    case 'B' -> Ingredient.of(BuiltInRegistries.ITEM.get(new ResourceLocation("frostedheart:cast_iron_rod")));
-                    case 'C' -> Ingredient.of(BuiltInRegistries.ITEM.get(new ResourceLocation("immersiveengineering:plate_constantan")));
-                    case 'D' -> Ingredient.of(Items.LAVA_BUCKET);
-                    default -> Ingredient.EMPTY;
-                });
             var recipes = new ArrayList<Recipe<?>>(original);
-            recipes.add(new MechanicalCraftingRecipe(BURNER.recipe, "", 5, 3, cells, AllBlocks.BLAZE_BURNER.asStack(), false));
+            recipes.addAll(standIns);
             manager.replaceRecipes(recipes);
             LegacyResearchBridge.refreshDefinitions();
             check.run();

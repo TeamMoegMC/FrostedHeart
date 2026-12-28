@@ -1,7 +1,7 @@
 # 受热混合
 
 - 状态｜现行定义
-- 最后核对｜2026-12-27
+- 最后核对｜2026-12-28
 - 范围｜《冬季救援》烈焰人燃烧室的想法、试制和旧档承接，以及高耐火砖的原料与用量
 - 代码锚点｜`the_winter_rescue:heated_mixing`、`the_winter_rescue:blaze_burner_design`、`the_winter_rescue:mechanical_crafting/blaze_burner`、`frostedresearch:nesting_pack`、`LegacyResearchBridge`
 
@@ -12,14 +12,14 @@
 3. 把烈焰人燃烧室放在工作盆正下方，手持燃料右键添入。用动力搅拌器混合 4 个耐火黏土球、1 份氧化镁粉和 1 份生石灰，得到 2 块高耐火砖。燃烧室没有燃料时，动力搅拌器不会工作。
 4. 检视一块 `frostedheart:high_refractory_brick`。来源不限，普通耐火砖不算。回绘图台定稿，队伍永久取得「烈焰人燃烧室设计」。
 
-所有需要加热的搅拌配方都靠这台设备，例如树脂、乳胶和硫化橡胶。这些配方本身不设研究门槛。[项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/heated_mixing.json) · [联络](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/links/heated_mixing.json) · [燃烧室配方](../../../TheWinterRescue/kubejs/server_scripts/src/recipes_types/create/mechanical_crafting.js)
+所有需要加热的搅拌配方都靠这台设备，例如树脂、乳胶和硫化橡胶。这些配方本身不设研究门槛。烈焰人燃烧室设计也是[炼钢坩埚](power-and-steel.md#炼钢坩埚)和[电路底板](circuits-and-electrolysis.md#电路底板)的前置。[项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/heated_mixing.json) · [联络](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/links/heated_mixing.json) · [燃烧室配方](../../../TheWinterRescue/kubejs/server_scripts/src/recipes_types/create/mechanical_crafting.js)
 
 ## 氧化镁粉
 
 高耐火砖需要氧化镁粉，因此第一次试制之前要先有粉碎轮和[简易高炉](blast-furnace.md)。
 
 1. 在深板岩里挖深层菱镁矿，得到粗菱镁 `frostedheart:raw_magnesite`。
-2. 用粉碎轮打碎。每份粗菱镁固定得到 1 份粉碎菱镁矿石，另有 50% 机会多得 1 份。一次合成两个粉碎轮，要 21 台动力合成器摆成 5×5、空出四角，材料是 12 个铸铁锭、5 块木板和 4 块石头。粉碎轮目前没有研究门槛。
+2. 用粉碎轮打碎。每份粗菱镁固定得到 1 份粉碎菱镁矿石，另有 50% 机会多得 1 份。粉碎轮要先完成[同名研究](power-and-steel.md#粉碎轮)，第一对由实验室交付。
 3. 把粉碎菱镁矿石放进简易高炉，每份烧 200 游戏刻，得到 1 份氧化镁粉 `frostedheart:magnesia_dust`。
 
 ## 搭塔用量
@@ -37,7 +37,7 @@
 
 ## 旧研究
 
-旧「加热处理」`heating_basin` 的配方效果 `687b592d2b5c41df` 承接为烈焰人燃烧室设计。只投入过材料或点数的队伍获得想法，已完成的队伍保留完成资格。完成新研究也算满足旧「钢铁冶炼」`crucible` 的前置。
+旧「加热处理」`heating_basin` 的配方效果 `687b592d2b5c41df` 承接为烈焰人燃烧室设计。只投入过材料或点数的队伍获得想法，已完成的队伍保留完成资格。旧「钢铁冶炼」`crucible` 已由[炼钢坩埚](power-and-steel.md#旧研究)接替。
 
 ## 自动检查
 

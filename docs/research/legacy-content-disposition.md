@@ -1,7 +1,7 @@
 # 旧研究目录与新项目衔接
 
 - Status: `Verified`（目录与现行替换映射）
-- Last verified: `2026-12-27`（受热混合）
+- Last verified: `2026-12-28`（粉碎轮至工业化结构）
 - Scope: TWR 旧研究的当前处置、旧存档承接与验证边界。
 - Code anchors: [LegacyResearchBridge](../../src/main/java/com/teammoeg/frostedresearch/knowledge/LegacyResearchBridge.java)、[TeamResearchData](../../src/main/java/com/teammoeg/frostedresearch/data/TeamResearchData.java)、[KnowledgeService](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeService.java)。
 
@@ -31,14 +31,20 @@
 | mechanical_saw | the_winter_rescue:mechanical_saw | 68704f366ba4fcd→动力锯设计。工业锯木机读取简单机械与重型工程完成 |
 | coke_oven | the_winter_rescue:coke_oven | 5938110ad0154232→coke_brick_design，6d782276c0774dd4→coke_oven_construction |
 | blast_furnace | the_winter_rescue:blast_furnace | 7a59b074753747e6→blast_brick_design，8a9d01be7d574eaa→blast_furnace_construction |
+| crushing_wheel | the_winter_rescue:crushing_wheel | e2a9deee8e04a59→crushing_wheel_design |
+| electromagnetics | the_winter_rescue:induction_generation、the_winter_rescue:servo_control | 33b90660c1b843e6→alternator_design，deac752e9d6c4f95→small_motor_design。感应发电承担旧前置，旧投入引出「让引擎发出电来」想法 |
+| crucible | the_winter_rescue:steelmaking_crucible | 6e6cf95ee4324e31→burning_chamber_design。坩埚成形不设权限 |
+| assembly_line | the_winter_rescue:circuit_board、the_winter_rescue:servo_control | ebf7580a48194e65→circuit_base_design，5d98e60b4c0a4a10→small_motor_design。电路底板承担旧前置，旧投入引出「把导线铺在木板上」想法。三种蓄电池公开 |
+| electrolyzer | the_winter_rescue:electrolysis | 3f1dfd24a4324bae→electrolyzer_design |
+| multiblock_structure | the_winter_rescue:industrial_structure | d16d016f4df84131→light_engineering_design，ee10ccb46fc6449e→redstone_engineering_design |
 
-一个旧项目拆成多项研究时，如果旧档已领取主项目映射的全部效果，且主项目的所有成果仍有效，`LegacyResearchBridge.isPrerequisiteCompleted` 允许继续后继研究。这种情况只取得后继资格，仍保留旧项目原有的完成状态。只领取机械手或动力臂的队伍须另行取得电子管设计。
+一个旧项目拆成多项研究时，如果旧档已领取主项目映射的全部效果，且主项目的所有成果仍有效，`LegacyResearchBridge.isPrerequisiteCompleted` 允许继续后继研究。这种情况只取得后继资格，仍保留旧项目原有的完成状态。只领取机械手或动力臂的队伍须另行取得电子管设计。伺服控制没有同名旧研究，用 `import_only` 接收 `electromagnetics` 的小型马达和 `assembly_line` 的伺服器控制器。完成过其中一项的队伍直接拥有小型马达设计，跳过伺服控制。
 
 旧finished承接对应成果并记旧完成信用，不伪造新实验记录；仅已领取某效果则只承接该映射，不能冒充完成。部分旧投入只授予新想法，保留原材料/点数/线索记录，不把百分比换成实验成功。成功导入有回执，重复登录/重载不重放奖励，遗忘导入成果也不强行补回。有效替换映射停用时恢复旧路线，例如整包撤除或目标配方不可用；原投入可重新选择继续。
 
 新系统真实完成且相关成果有效时可满足旧父项；外来成果可以提供技术权限，但不能单独伪造研究完成。详细来源并集、回执及生命周期见[状态与同步](state-persistence-and-sync.md)和[技术权限](results-and-access.md)。
 
-普通耐火砖是新增项目，没有同名旧项目映射。旧 `blast_furnace` 已由简易高炉新项目接替：两项效果分别映射为高炉砖设计和高炉搭建权限，旧有投入只授予新想法，二级塔开题读取高炉搭建权限，`simple_machines` 继续读取旧项目完成信用。新成果只管理项目解锁的正式高炉砖配方、回收配方和 IE 高炉成形权限；陶窑、工业窑和其它既有高炉工艺继续存在。`thermos_T2` 继续读取 `electrolyzer` 和一级研究的完成状态。
+普通耐火砖是新增项目，没有同名旧项目映射。旧 `blast_furnace` 已由简易高炉新项目接替：两项效果分别映射为高炉砖设计和高炉搭建权限，旧有投入只授予新想法，二级塔开题读取高炉搭建权限，`simple_machines` 继续读取旧项目完成信用。新成果只管理项目解锁的正式高炉砖配方、回收配方和 IE 高炉成形权限；陶窑、工业窑和其它既有高炉工艺继续存在。`thermos_T2` 继续读取 `electrolyzer` 和一级研究的完成状态，完成新的电解研究同样算数。
 
 ## 逐项处置
 
@@ -49,7 +55,7 @@
 | `animal_cage` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/animal_cage.json) |
 | `arc_furnace` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/arc_furnace.json) |
 | `assembler` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/assembler.json) |
-| `assembly_line` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/assembly_line.json) |
+| `assembly_line` | 由电路底板接替，伺服器控制器归伺服控制 | [现行流程](../knowledge/circuits-and-electrolysis.md) · [原定义](../../../TheWinterRescue/config/fhresearches/assembly_line.json) |
 | `auto_workbench` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/auto_workbench.json) |
 | `banner` | 保持既有隐藏/封锁 | [原定义](../../../TheWinterRescue/config/fhresearches/banner.json) |
 | `better_fluid_transport` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/better_fluid_transport.json) |
@@ -62,11 +68,11 @@
 | `chemical_reactor` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/chemical_reactor.json) |
 | `coke_oven` | 由焦炉新项目接替 | [现行流程](../knowledge/coke-oven.md) · [原定义](../../../TheWinterRescue/config/fhresearches/coke_oven.json) |
 | `create_structure` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/create_structure.json) |
-| `crucible` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/crucible.json) |
+| `crucible` | 由炼钢坩埚新项目接替 | [现行流程](../knowledge/power-and-steel.md#炼钢坩埚) · [原定义](../../../TheWinterRescue/config/fhresearches/crucible.json) |
 | `crusher` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/crusher.json) |
-| `crushing_wheel` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/crushing_wheel.json) |
-| `electrolyzer` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/electrolyzer.json) |
-| `electromagnetics` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/electromagnetics.json) |
+| `crushing_wheel` | 由粉碎轮新项目接替 | [现行流程](../knowledge/power-and-steel.md#粉碎轮) · [原定义](../../../TheWinterRescue/config/fhresearches/crushing_wheel.json) |
+| `electrolyzer` | 由电解新项目接替 | [现行流程](../knowledge/circuits-and-electrolysis.md#电解) · [原定义](../../../TheWinterRescue/config/fhresearches/electrolyzer.json) |
+| `electromagnetics` | 由感应发电接替，小型马达归伺服控制 | [现行流程](../knowledge/power-and-steel.md#感应发电) · [原定义](../../../TheWinterRescue/config/fhresearches/electromagnetics.json) |
 | `electron_tube` | [玫瑰石英、电子管和机械手](../knowledge/electron-tube.md) | [原定义](../../../TheWinterRescue/config/fhresearches/electron_tube.json) |
 | `enchantment_table` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/enchantment_table.json) |
 | `fermenter` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/fermenter.json) |
@@ -99,7 +105,7 @@
 | `metal_press` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/metal_press.json) |
 | `millstone` | 退役，石磨配方公开 | [工作台配方](../../../TheWinterRescue/kubejs/server_scripts/src/recipes/shaped/new.js) |
 | `mixer` | 由新材料混合项目接替 | [现行流程](../knowledge/material-mixing.md) · [旧定义](../../../TheWinterRescue/config/fhresearches/mixer.json) |
-| `multiblock_structure` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/multiblock_structure.json) |
+| `multiblock_structure` | 由工业化结构新项目接替 | [现行流程](../knowledge/circuits-and-electrolysis.md#工业化结构) · [原定义](../../../TheWinterRescue/config/fhresearches/multiblock_structure.json) |
 | `precision_mechanism` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/precision_mechanism.json) |
 | `propaganda` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/propaganda.json) |
 | `prospecting_upgrade` | 已退役，原六项铁钢配方公开 | [现行流程](../knowledge/prospecting.md) · [保留定义](../../../TheWinterRescue/config/fhresearches/prospecting_upgrade.json) |

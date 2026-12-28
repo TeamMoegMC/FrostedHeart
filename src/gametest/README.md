@@ -233,6 +233,12 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 
 [玫瑰石英与电子管](../../docs/knowledge/electron-tube.md)使用 `frostedresearch_electron_content`（正式包定义、手持砂纸、联络、实验材料、分项承接）和 `frostedresearch_circuits`（玩家实际登记与拨杆、任意初始状态和进度下的拨杆提示、时限、重试、交接和镇仓回收）。两组都需要同级目录中的 TheWinterRescue。运行 `.\gradlew.bat --offline runGameTestServer '-PgameTestNamespaces=frostedresearch_electron_content,frostedresearch_circuits' '-PgameTestDirectory=build/electron-tube/gametest'`。
 
+[粉碎轮、发电与炼钢](../../docs/knowledge/power-and-steel.md)和[电路、电解与工程块](../../docs/knowledge/circuits-and-electrolysis.md)使用 `frostedresearch_mainline_content`，逐项检查七项研究的想法来源、临时配方的开放与收回、试制判定、永久配方、旧档的三种进度，以及两张图纸能不能照标注画出来。它读取整合包的正式定义。整合包不在同级目录时，在测试运行目录旁边放一个指向整合包、名为 `TheWinterRescue` 的链接。
+
+```bash
+./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedresearch_mainline_content,frostedresearch_electron_content,frostedresearch_guidance -PgameTestDirectory=build/mainline-tests/run
+```
+
 自动随想用例还覆盖无手写文案时的三级提示、档案变化与读档、手写覆盖、另一个可获得的想法、并行规则及同一份记录不能重复计数。
 
 ```bash
