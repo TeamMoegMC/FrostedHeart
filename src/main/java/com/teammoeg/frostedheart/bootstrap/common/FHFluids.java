@@ -211,6 +211,11 @@ public class FHFluids {
 		.tag(FHTags.forgeFluidTag("wolfberry_tea"))
 		.register();
 
+	// 饮水容器里的雪，只作为内容物，烧化后才能喝 / Snow scooped into drink containers; must be melted before drinking.
+	public static final FluidEntry<CFluid> SNOW = REGISTRATE.virtualColoredFluid(
+		"snow", new ResourceLocation("block/snow"), new ResourceLocation("block/snow"), 0xFFFFFFFF)
+		.register();
+
 	public static final DeferredRegister<Fluid> FLUIDS = DeferredRegister.create(ForgeRegistries.FLUIDS, FHMain.MODID);
 	public static final DeferredRegister<FluidType> FLUID_TYPES = DeferredRegister.create(Keys.FLUID_TYPES, FHMain.MODID);
 

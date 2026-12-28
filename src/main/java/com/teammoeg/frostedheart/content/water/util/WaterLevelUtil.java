@@ -62,8 +62,10 @@ public class WaterLevelUtil {
                     }
                 }
             });
-            for (MobEffectInstance mobEffectInstance : wRecipe.getMobEffectInstances()) {
-                player.addEffect(new MobEffectInstance(mobEffectInstance));
+            for (var effect : wRecipe.getMobEffects()) {
+                if (rand.nextFloat() < effect.getSecond()) {
+                    player.addEffect(new MobEffectInstance(effect.getFirst()));
+                }
             }
             if (wRecipe.getProbability() != 0) {
                 if (rand.nextDouble() < wRecipe.getProbability()) {

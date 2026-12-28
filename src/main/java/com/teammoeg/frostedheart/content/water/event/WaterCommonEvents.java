@@ -24,17 +24,20 @@ import com.teammoeg.frostedheart.FHNetwork;
 import com.teammoeg.frostedheart.bootstrap.common.FHCapabilities;
 import com.teammoeg.frostedheart.bootstrap.common.FHMobEffects;
 import com.teammoeg.frostedheart.content.water.capability.WaterLevelCapability;
+import com.teammoeg.frostedheart.content.water.item.FluidBottleItem;
 import com.teammoeg.frostedheart.content.water.network.PlayerWaterLevelSyncPacket;
 import com.teammoeg.frostedheart.content.water.util.WaterLevelUtil;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.event.AttachCapabilitiesEvent;
@@ -42,6 +45,7 @@ import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.living.LivingEntityUseItemEvent;
 import net.minecraftforge.event.entity.living.LivingEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -69,6 +73,17 @@ public class WaterCommonEvents {
             WaterLevelUtil.drink(player, stack);
             //FHNetwork.sendPlayer(player, new PlayerDrinkWaterMessage());
         }
+    }
+
+    /** 玻璃瓶右击雪时装成一瓶雪；右击水仍由原版处理 / Glass bottles scoop snow; water stays with vanilla. */
+    @SubscribeEvent
+    public static void onGlassBottleScoopSnow(PlayerInteractEvent.RightClickItem event) {
+        if (!event.getItemStack().is(Items.GLASS_BOTTLE)) return;
+        ItemStack held = FluidBottleItem.scoopSnowWithGlassBottle(event.getItemStack(), event.getEntity(), event.getLevel());
+        if (held.isEmpty()) return;
+        event.getEntity().setItemInHand(event.getHand(), held);
+        event.setCancellationResult(InteractionResult.sidedSuccess(event.getLevel().isClientSide()));
+        event.setCanceled(true);
     }
 
     @SubscribeEvent
