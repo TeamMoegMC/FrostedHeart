@@ -478,7 +478,7 @@ publication，未命中时使用已加载 chunk 的 dormant 温度，再回退 `
 
 ### 传感器原版风格界面（2026-11-16）
 
-`TemperatureSensorScreen` 使用 180×90（温度传感器）和 180×134（天气预报器）的紧凑布局，直接调用 Chorda `VanillaTheme.INSTANCE.drawUIBackground` 和主题文字配色/阴影设置，不改变 `AbstractContainerScreen`、菜单、数据槽或消息。`Theme` 绘制接口接受 `GuiGraphics` 与坐标，不依赖 `UIElement`，因此可用于原版容器屏幕；这是主题绘制层复用，不会接入 CUI 元素树或其自动主题继承。
+`TemperatureSensorScreen` 使用 180×90（温度传感器）和 180×134（气象雷达）的紧凑布局，直接调用 Chorda `VanillaTheme.INSTANCE.drawUIBackground` 和主题文字配色/阴影设置，不改变 `AbstractContainerScreen`、菜单、数据槽或消息。`Theme` 绘制接口接受 `GuiGraphics` 与坐标，不依赖 `UIElement`，因此可用于原版容器屏幕；这是主题绘制层复用，不会接入 CUI 元素树或其自动主题继承。
 
 温度计物品图标表示当前温度；“目标温度”标注目标输入，`✓` 应用；反转图标按钮用上升阶梯表示正常输出、下降阶梯表示反转输出，悬停说明当前模式的输出温度条件、有无信号及点击切换动作；两个界面均在温度读数同一行的右侧从左到右显示输出指示灯和模式按钮，模式按钮与下方确认按钮对齐。指示灯通电亮红、断电暗灰，悬停显示红石输出开关状态。说明文本保留在悬停提示，输入框和按钮仍复用原版控件。界面不新增纹理或图标文件，复用已有温度计物品。
 
@@ -523,7 +523,7 @@ The block registry, its values and its precedence are current in [Material regis
 
 完整九类表、木材标签与 ×6 换算本次依据源码逐项核对，未发现覆盖全部九类数值的参数化自动测试。已有 `ThermalCropGameTests` 对作物/植物导纳与 720 J/K 有断言，`ThermalTransitionDataGameTests` 对显式配方导纳覆盖有断言；这不是完整表的自动测试证明。本次仅改文档，未运行 GameTest 或构建，也未新增测试。
 
-### 天气预报器 `frostedheart:weather_forecaster`
+### 气象雷达 `frostedheart:weather_forecaster`
 
 `models/block/weather_forecaster.json` 使用宽 12 像素、水平截面为十字形的白色阶梯雷达罩，罩体四侧各有水平居中的 3×2 彩色像素标记，距罩体下沿 1 像素，贴图为 16×16 的 `textures/block/weather_radome.png`。输出红石信号时，2 像素高的氧化铜外壳四面下沿的指示灯变红。
 
