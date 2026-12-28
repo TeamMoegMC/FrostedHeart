@@ -180,6 +180,23 @@ card.mulTransform(CSSStylingUtil.skewX(-2f));         // 叠加
 覆盖层的状态提醒：`CUIOverlay` 自己负责 tick、滚轮/键盘/鼠标事件分发和窗口尺寸变化时的 `initGui()`；
 `renderAboveScreen=true` 的覆盖层在 `ScreenEvent.Render.Post` 里绘制。
 
+远程桌面下视角异常时，可在游戏内按 **F8**（`FHKeyMappings.key_rdpMode`，可改键）切换 RDP 模式。
+`FHKeyHandler` 在本地聊天栏显示开关状态。每次启动客户端默认关闭，不自动检测远程软件。
+窗口有焦点且游戏抓取鼠标时，RDP 模式会隐藏指针。
+`MouseHandlerMixin_MouseCapture.fh$onRdpMove` 按相邻位置的差值计算位移。
+指针先进入窗口中央区域（宽、高各占窗口的 40%），再移到距任一边缘不足或等于该方向尺寸的 25% 时，
+客户端尝试回中一次。若远程软件没有同步回中，仍按控制端原来的轨迹计算移动，
+直到指针再次进入中央区域才允许下一次回中。
+回中后最多保留两条坐标轨迹 250 ms（`FH_WARP_GRACE_MS`，源码常量），
+每次按距离较近的轨迹计算增量，忽略回中回报。两条轨迹靠近时提前结束跟踪，
+超时后的首次移动仍按较近的位置衔接。此过程不缓存输入等待回中确认。
+
+`MouseCaptureUtil.startMouseCapture()` 捕获期间，位移只交给
+`CUIOverlay` 或轮盘菜单的虚拟指针，其余时间交给原版 `MouseHandler.turnPlayer()` 处理。
+打开普通界面时沿用原版鼠标操作。控制端指针碰到屏幕边缘时，可以打开背包或聊天栏，
+把鼠标移回中间，再关闭界面。`fh$resetRdpMotion` 在游戏重新抓取鼠标或虚拟指针切换捕获时
+清空待处理位移，忽略本机回中产生的中心坐标，用首个非中心位置重新定位，不转动视角。
+
 ## 9. 控件库
 
 | 控件 | 关键点 |

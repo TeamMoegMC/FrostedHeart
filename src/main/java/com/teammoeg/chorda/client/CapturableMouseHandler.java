@@ -31,6 +31,13 @@ package com.teammoeg.chorda.client;
  */
 public interface CapturableMouseHandler {
 
+	/**
+	 * Switches between vanilla mouse input and cursor recentering for Remote Desktop.
+	 *
+	 * @return whether RDP mode is now enabled for this client session
+	 */
+	boolean toggleRdpMode();
+
 	boolean isMouseCaptured();
 
 	void setCaptureMouse(boolean captureMouse);

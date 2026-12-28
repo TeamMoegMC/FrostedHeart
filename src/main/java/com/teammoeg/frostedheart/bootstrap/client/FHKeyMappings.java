@@ -38,6 +38,7 @@ public class FHKeyMappings {
     public static Lazy<KeyMapping> key_clothes = createKey("clothes",GLFW.GLFW_KEY_Y,KeyConflictContext.IN_GAME);
     public static Lazy<KeyMapping> key_drink = createKey("drink",GLFW.GLFW_KEY_C,KeyConflictContext.IN_GAME);
     public static Lazy<KeyMapping> key_zoneView = createKey("building_area",GLFW.GLFW_KEY_LEFT_BRACKET,KeyConflictContext.IN_GAME);
+    public static final Lazy<KeyMapping> key_rdpMode = createKey("rdp_mode", GLFW.GLFW_KEY_F8, KeyConflictContext.IN_GAME);
     public static void init() {
     	
     }
