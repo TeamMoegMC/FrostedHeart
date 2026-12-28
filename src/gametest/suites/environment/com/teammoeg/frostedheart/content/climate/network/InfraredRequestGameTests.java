@@ -18,6 +18,51 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 public final class InfraredRequestGameTests {
     private InfraredRequestGameTests() { }
 
+    @GameTest(template = "phase0a_empty")
+    public static void temperatureWidthsSurviveEveryPart(GameTestHelper helper) {
+        short missing = InfraredBrickCodec.INVALID_TEMPERATURE;
+        for (int width : new int[]{4, 8, 16}) try (var builder = new InfraredBrickCodec.Builder()) {
+            builder.reset(width);
+            short[] palette = {missing, -200, -160, -120, -80, -40, -20, 0, 20, 40, 60, 80, 100, 128, 150, 200};
+            short[] values = new short[64];
+            for (int i = 0; i < 64; i++) values[i] = palette[i % 3];
+            builder.writeBrick(1, values, false);
+            builder.writeUniform(2, (short) -301);
+            for (int i = 0; i < 64; i++) values[i] = width == 4 ? palette[i % 16] : (short) (2 * i);
+            int start = builder.size();
+            builder.writeBrick(3, values, false);
+            helper.assertTrue(builder.size() - start == 3 + 8 * width, "Packed RAW length");
+            builder.writeInvalid(4, false);
+            byte[] records = builder.finishParts()[0];
+            var source = new InfraredSnapshot(0, 0, 0, 1, 2, true, true, new long[12], new long[0],
+                    new byte[][]{records, records, records}, 3, 4, null, width);
+            for (int part = 0; part < 3; part++) {
+                var snapshot = wire(new FHResponseInfraredViewDataSyncPacket(1, source, part)).snapshot();
+                helper.assertTrue(snapshot.networkBits() == width, "Each part carries its own width");
+                var input = new FriendlyByteBuf(Unpooled.wrappedBuffer(snapshot.brickRecords()[0]));
+                try {
+                    var decoder = new InfraredBrickCodec.Decoder();
+                    short[] out = new short[64];
+                    helper.assertTrue(decoder.readRecord(input, out, width) == 1, "Indexed address");
+                    for (int i = 0; i < 64; i++) helper.assertTrue(out[i] == palette[i % 3], "Odd dictionary");
+                    helper.assertTrue(decoder.readRecord(input, out, width) == 2
+                            && out[0] == (width == 16 ? -301 : -200), "Uniform clipping");
+                    helper.assertTrue(decoder.readRecord(input, out, width) == 3 && Arrays.equals(out, values), "RAW");
+                    helper.assertTrue(decoder.readRecord(input, out, width) == 4 && out[0] == missing
+                            && !input.isReadable(), "Explicit deletion and record alignment");
+                } finally { input.release(); }
+            }
+            builder.reset(width);
+            builder.writeUniform(0, (short) 80);
+            byte[] baseline = builder.finishPage(0, null);
+            builder.reset(width);
+            builder.writeUniform(0, (short) 79);
+            builder.finishPage(0, baseline);
+            helper.assertTrue((builder.size() == 0) == (width != 16), "Delta compares wire precision");
+        }
+        helper.succeed();
+    }
+
     @GameTest(template = "phase0a_empty", timeoutTicks = 130)
     public static void slowFirstReplyRemainsAcceptedAcrossSeveralPollingIntervals(GameTestHelper helper) {
         var requests = new InfraredRequestState();

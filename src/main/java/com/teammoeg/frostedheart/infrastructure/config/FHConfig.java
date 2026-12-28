@@ -376,6 +376,7 @@ public class FHConfig {
 		}
 
 		public static class Climate {
+            public final ForgeConfigSpec.ConfigValue<Integer> infraredNetworkBits;
 
 			public final ForgeConfigSpec.EnumValue<FHTemperatureDifficulty> tdiffculty;
 			public final ForgeConfigSpec.ConfigValue<Double> tempSpeed;
@@ -429,6 +430,9 @@ public class FHConfig {
 			Climate(ForgeConfigSpec.Builder builder) {
 
 				builder.push("Temperature");
+                infraredNetworkBits = builder.comment("Infrared network temperature bits per value (4, 8 or 16). Does not affect simulation.")
+                        .define("infraredNetworkBits", 16, value -> value instanceof Integer bits
+                                && (bits == 4 || bits == 8 || bits == 16));
 
 				tdiffculty = builder.comment("Temperature System difficulty", "easy=Strong body", "normal=Average", "hard=Reality", "hardcore=Sick body")
 					.defineEnum("temperatureDifficulty", FHTemperatureDifficulty.normal);

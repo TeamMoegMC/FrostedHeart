@@ -137,6 +137,9 @@ final class InfraredCapture implements AutoCloseable {
         int cx = Mth.floor(player.getX()) >> 4;
         int cy = Mth.floor(player.getEyeY()) >> 4;
         int cz = Mth.floor(player.getZ()) >> 4;
+        int networkBits = com.teammoeg.frostedheart.infrastructure.config.FHConfig.SERVER.CLIMATE.infraredNetworkBits.get();
+        // A different width requires a full refresh, including unchanged stored materials.
+        generation = (generation << 2) | InfraredBrickCodec.widthTag(networkBits);
         InfraredNaturalClimate natural = naturalClimate(cx, cz);
         originX = (cx - 4) * 16;
         originY = (cy - 4) * 16;
@@ -187,7 +190,7 @@ final class InfraredCapture implements AutoCloseable {
                             : new InfraredDisplayCache.Page[INFRARED_PAGE_CAPACITY])
                     : null;
             boolean sharedPages = displayPages != null && previousDisplay != null && displayPages == previousDisplay.pages();
-            payload.reset();
+            payload.reset(networkBits);
             Arrays.fill(presence, 0L);
 
             for (int local : PAGE_ORDER) {
@@ -284,7 +287,7 @@ final class InfraredCapture implements AutoCloseable {
                     payload.finishParts(),
                     DormantChunkThermalState.currentMaterialRevision(),
                     tick,
-                    natural);
+                    natural, networkBits);
             if (cache) {
                 displays.put(player.getUUID(), displayPages == null ? null
                         : new InfraredDisplayCache.Display(level.dimension(), generation, center, requestId, displayPages));

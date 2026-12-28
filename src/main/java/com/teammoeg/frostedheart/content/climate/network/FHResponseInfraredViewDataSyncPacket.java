@@ -46,7 +46,7 @@ public final class FHResponseInfraredViewDataSyncPacket implements CMessage {
                 source.generation(), source.infraredEpoch(), source.readable(), source.full(), source.presence(),
                 source.fieldPages(), source.brickRecords().length == 0 ? InfraredBrickCodec.NO_PARTS
                         : new byte[][] {source.brickRecords()[part]}, source.storedEpoch(), source.storedSampleTick(),
-                firstPart ? source.natural() : null);
+                firstPart ? source.natural() : null, source.networkBits());
     }
 
     public static FHResponseInfraredViewDataSyncPacket acknowledge(FHRequestInfraredViewDataSyncPacket request) {
@@ -71,6 +71,12 @@ public final class FHResponseInfraredViewDataSyncPacket implements CMessage {
         firstPart = (flags & FIRST) != 0;
         lastPart = (flags & LAST) != 0;
         if (acknowledgement) { snapshot = null; return; }
+        int networkBits = switch (flags >>> 5) {
+            case 0 -> 16;
+            case 1 -> 8;
+            case 2 -> 4;
+            default -> throw new IllegalArgumentException("Unknown infrared width tag");
+        };
         int x = b.readInt(), z = b.readInt(), y = b.readInt();
         long generation = b.readVarLong();
         int epoch = b.readVarInt();
@@ -87,7 +93,7 @@ public final class FHResponseInfraredViewDataSyncPacket implements CMessage {
         byte[][] records = {b.readByteArray(InfraredBrickCodec.MAX_PAYLOAD_BYTES)};
         snapshot = new InfraredSnapshot(x, z, y, generation, epoch,
                 (flags & READABLE) != 0, (flags & FULL) != 0, presence, fields, records, storedEpoch, storedSampleTick,
-                natural);
+                natural, networkBits);
     }
     public InfraredSnapshot snapshot() { return snapshot; }
     public int requestId() { return requestId; }
@@ -99,7 +105,8 @@ public final class FHResponseInfraredViewDataSyncPacket implements CMessage {
         int start = b.writerIndex();
         b.writeVarInt(requestId);
         int flags = (firstPart ? FIRST : 0) | (lastPart ? LAST : 0) | (acknowledgement ? ACK : 0);
-        if (!acknowledgement) flags |= (snapshot.full() ? FULL : 0) | (snapshot.readable() ? READABLE : 0);
+        if (!acknowledgement) flags |= (InfraredBrickCodec.widthTag(snapshot.networkBits()) << 5)
+                | (snapshot.full() ? FULL : 0) | (snapshot.readable() ? READABLE : 0);
         b.writeByte(flags);
         if (acknowledgement) return;
         b.writeInt(snapshot.centerChunkX()); b.writeInt(snapshot.centerChunkZ()); b.writeInt(snapshot.centerSectionY());

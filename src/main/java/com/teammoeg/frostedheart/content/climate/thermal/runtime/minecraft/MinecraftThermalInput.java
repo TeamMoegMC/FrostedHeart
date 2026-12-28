@@ -160,12 +160,12 @@ public final class MinecraftThermalInput implements AutoCloseable {
             byte[][] brickRecords,
             long storedEpoch,
             long storedSampleTick,
-            InfraredNaturalClimate natural) {
+            InfraredNaturalClimate natural, int networkBits) {
         public InfraredSnapshot(int centerChunkX, int centerChunkZ, int centerSectionY, long generation,
                 int infraredEpoch, boolean readable, boolean full, long[] presence, long[] fieldPages,
                 byte[][] brickRecords, long storedEpoch, long storedSampleTick) {
             this(centerChunkX, centerChunkZ, centerSectionY, generation, infraredEpoch, readable, full, presence,
-                    fieldPages, brickRecords, storedEpoch, storedSampleTick, null);
+                    fieldPages, brickRecords, storedEpoch, storedSampleTick, null, 16);
         }
     }
 

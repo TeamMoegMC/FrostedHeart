@@ -34,7 +34,7 @@ public final class InfraredDiagnostics {
             bytes += part.length;
             var buffer = new FriendlyByteBuf(Unpooled.wrappedBuffer(part));
             try {
-                while (decoder.readRecord(buffer, values) >= 0) {
+                while (decoder.readRecord(buffer, values, snapshot.networkBits()) >= 0) {
                     records++;
                     for (short value : values) if (value != InfraredBrickCodec.INVALID_TEMPERATURE) {
                         valid++; min = (short)Math.min(min,value); max = (short)Math.max(max,value);

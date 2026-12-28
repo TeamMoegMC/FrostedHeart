@@ -54,15 +54,66 @@ public final class InfraredBrickCodec {
         return (short) Math.max(-32767L, Math.min(32767L, Math.round(temperatureC * 4.0)));
     }
 
+    /** Wire values use quarter degrees internally. Code zero in the 4-bit palette denotes missing data. */
+    private static final short[] PALETTE = {INVALID_TEMPERATURE, -200, -160, -120, -80, -40, -20, 0,
+            20, 40, 60, 80, 100, 128, 150, 200};
+
+    /** The two spare response flag bits also distinguish delta baselines across config reloads. */
+    public static int widthTag(int width) {
+        return switch (width) {
+            case 16 -> 0;
+            case 8 -> 1;
+            case 4 -> 2;
+            default -> throw new IllegalArgumentException("Invalid infrared width " + width);
+        };
+    }
+
+    private static int code(short value, int width) {
+        if (width == 16) return value;
+        if (width == 8) return value == INVALID_TEMPERATURE ? -128 : Math.max(-100, Math.min(100, (value + 1) >> 1));
+        if (value == INVALID_TEMPERATURE) return 0;
+        int low = 1, high = 15;
+        while (low < high) {
+            int mid = (low + high) >>> 1;
+            if (2 * value < PALETTE[mid] + PALETTE[mid + 1]) high = mid;
+            else low = mid + 1;
+        }
+        return low;
+    }
+
     public static final class Builder implements AutoCloseable {
         private final FriendlyByteBuf output = new FriendlyByteBuf(
                 Unpooled.buffer(1024, MAX_PAYLOAD_BYTES));
         private final short[] dictionary = new short[BLOCKS_PER_BRICK];
+        private final short[] codes = new short[BLOCKS_PER_BRICK];
         private final int[] indexes = new int[BLOCKS_PER_BRICK];
         private final SimpleBitStorage[] storageByBits = storages();
         private final ArrayList<byte[]> parts = new ArrayList<>();
         private int completedBytes;
         private final int[] previousOffsets = new int[64];
+
+        private int width = 16;
+
+        /** Start a snapshot with one encoding for every page and continuation. */
+        public void reset(int width) {
+            widthTag(width);
+            reset();
+            this.width = width;
+        }
+
+        private int bytes(int count) { return (count * width + 7) / 8; }
+
+        private void writeValues(short[] values, int count) {
+            for (int i = 0; i < count; i++) {
+                int v = values[i];
+                if (width == 16) output.writeShort(v);
+                else if (width == 8) output.writeByte(v);
+                else {
+                    int next = ++i < count ? values[i] : 0;
+                    output.writeByte(v | (next << 4));
+                }
+            }
+        }
 
         public void reset() {
             output.clear();
@@ -131,9 +182,9 @@ public final class InfraredBrickCodec {
         private int recordSize(int mode, int dictionarySize) {
             return switch (mode) {
                 case INVALID -> 3;
-                case UNIFORM -> 5;
-                case INDEXED -> 4 + dictionarySize * 2 + storageByBits[Mth.ceillog2(dictionarySize)].getRaw().length * 8;
-                case RAW -> 3 + 64 * 2;
+                case UNIFORM -> 3 + bytes(1);
+                case INDEXED -> 4 + bytes(dictionarySize) + storageByBits[Mth.ceillog2(dictionarySize)].getRaw().length * 8;
+                case RAW -> 3 + bytes(BLOCKS_PER_BRICK);
                 default -> throw new IllegalArgumentException("unknown infrared record mode: " + mode);
             };
         }
@@ -145,9 +196,14 @@ public final class InfraredBrickCodec {
         ) {
             requireLocalBrick(localBrickIndex);
             requireValues(values);
+            short[] encoded = values;
+            if (width != 16) {
+                encoded = codes;
+                for (int i = 0; i < BLOCKS_PER_BRICK; i++) codes[i] = (short) code(values[i], width);
+            }
             int dictionarySize = 0;
             for (int index = 0; index < BLOCKS_PER_BRICK; index++) {
-                short value = values[index];
+                short value = encoded[index];
                 int dictionaryIndex = 0;
                 while (dictionaryIndex < dictionarySize
                         && dictionary[dictionaryIndex] != value) {
@@ -163,33 +219,29 @@ public final class InfraredBrickCodec {
             }
 
             if (dictionarySize == 1) {
-                return dictionary[0] == INVALID_TEMPERATURE
+                return values[0] == INVALID_TEMPERATURE
                         ? writeInvalid(localBrickIndex, omitInvalid)
-                        : writeUniform(localBrickIndex, dictionary[0]);
+                        : writeUniform(localBrickIndex, values[0]);
             }
 
             int bits = Mth.ceillog2(dictionarySize);
             SimpleBitStorage storage = storageByBits[bits];
             int indexedBytes = 2
                     + storage.getRaw().length * Long.BYTES
-                    + dictionarySize * Short.BYTES;
-            if (indexedBytes < 1 + BLOCKS_PER_BRICK * Short.BYTES) {
+                    + bytes(dictionarySize);
+            if (indexedBytes < 1 + bytes(BLOCKS_PER_BRICK)) {
                 for (int index = 0; index < BLOCKS_PER_BRICK; index++) {
                     storage.set(index, indexes[index]);
                 }
                 writeIdentity(localBrickIndex, INDEXED);
                 output.writeByte(dictionarySize);
-                for (int index = 0; index < dictionarySize; index++) {
-                    output.writeShort(dictionary[index]);
-                }
+                writeValues(dictionary, dictionarySize);
                 for (long packed : storage.getRaw()) {
                     output.writeLong(packed);
                 }
             } else {
                 writeIdentity(localBrickIndex, RAW);
-                for (short value : values) {
-                    output.writeShort(value);
-                }
+                writeValues(encoded, BLOCKS_PER_BRICK);
             }
             return true;
         }
@@ -212,7 +264,8 @@ public final class InfraredBrickCodec {
                 return writeInvalid(localBrickIndex, false);
             }
             writeIdentity(localBrickIndex, UNIFORM);
-            output.writeShort(value);
+            if (width == 16) output.writeShort(value);
+            else output.writeByte(code(value, width));
             return true;
         }
 
@@ -252,6 +305,22 @@ public final class InfraredBrickCodec {
         private final SimpleBitStorage[] storageByBits = storages();
         /** Returns the Brick address, or -1 at EOF. */
         public int readRecord(FriendlyByteBuf input, short[] values) {
+            return readRecord(input, values, 16);
+        }
+
+        private static short readValue(FriendlyByteBuf input, int width, int index) {
+            if (width == 16) return input.readShort();
+            if (width == 8) {
+                int v = input.readByte();
+                return v == -128 ? INVALID_TEMPERATURE : (short) (2 * v);
+            }
+            return PALETTE[(index & 1) == 0 ? input.readUnsignedByte() & 15
+                    : input.getUnsignedByte(input.readerIndex() - 1) >>> 4];
+        }
+
+        /** Expand one wire record into the renderer's existing quarter-degree samples. */
+        public int readRecord(FriendlyByteBuf input, short[] values, int width) {
+            widthTag(width);
             requireValues(values);
             if (!input.isReadable()) {
                 return -1;
@@ -261,11 +330,11 @@ public final class InfraredBrickCodec {
             int mode = input.readUnsignedByte();
             switch (mode) {
                 case INVALID -> Arrays.fill(values, INVALID_TEMPERATURE);
-                case UNIFORM -> Arrays.fill(values, input.readShort());
-                case INDEXED -> readIndexed(input, values);
+                case UNIFORM -> Arrays.fill(values, readValue(input, width, 0));
+                case INDEXED -> readIndexed(input, values, width);
                 case RAW -> {
                     for (int index = 0; index < BLOCKS_PER_BRICK; index++) {
-                        values[index] = input.readShort();
+                        values[index] = readValue(input, width, index);
                     }
                 }
                 default -> throw new IllegalArgumentException(
@@ -274,14 +343,14 @@ public final class InfraredBrickCodec {
             return localBrickIndex;
         }
 
-        private void readIndexed(FriendlyByteBuf input, short[] values) {
+        private void readIndexed(FriendlyByteBuf input, short[] values, int width) {
             int dictionarySize = input.readUnsignedByte();
             if (dictionarySize < 2 || dictionarySize > BLOCKS_PER_BRICK) {
                 throw new IllegalArgumentException(
                         "invalid infrared temperature dictionary");
             }
             for (int index = 0; index < dictionarySize; index++) {
-                dictionary[index] = input.readShort();
+                dictionary[index] = readValue(input, width, index);
             }
             int bits = Mth.ceillog2(dictionarySize);
             SimpleBitStorage storage = storageByBits[bits];

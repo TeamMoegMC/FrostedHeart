@@ -336,7 +336,7 @@ public final class InfraredViewRenderer {
             FriendlyByteBuf input = new FriendlyByteBuf(Unpooled.wrappedBuffer(records));
             try {
                 int brick;
-                while ((brick = brickDecoder.readRecord(input, decodedBrick)) >= 0)
+                while ((brick = brickDecoder.readRecord(input, decodedBrick, data.networkBits())) >= 0)
                     writeBrick(brick, decodedBrick);
             } finally { input.release(); }
         }
