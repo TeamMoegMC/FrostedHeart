@@ -26,6 +26,7 @@ import com.teammoeg.frostedresearch.knowledge.item.ItemRetrieval;
 import com.teammoeg.frostedresearch.knowledge.item.MagnifyingGlassItem;
 import com.teammoeg.frostedresearch.knowledge.model.Observation;
 import com.teammoeg.frostedresearch.knowledge.observation.ObservationActionPacket;
+import com.teammoeg.frostedresearch.knowledge.observation.ObservationSessions;
 import com.teammoeg.frostedresearch.knowledge.observation.ObservationActionPacket.Action;
 import com.teammoeg.frostedresearch.knowledge.observation.ObservationActionPacket.Method;
 import com.teammoeg.frostedresearch.knowledge.observation.ObservationStatePacket;
@@ -224,7 +225,7 @@ public final class ObservationClient {
         if (!(mc.screen instanceof AbstractContainerScreen<?> screen) || !InventoryObservationOverlay.isHost(screen)
                 || serverMenu(screen).containerId != request.containerId()) return false;
         Slot slot = physicalSlot(screen);
-        return slot != null && slot.index == request.entityId() && ItemStack.matches(slotSample, slot.getItem())
+        return slot != null && slot.index == request.entityId() && ObservationSessions.sameStack(slotSample, slot.getItem())
                 && (trigger == Trigger.KEY || screen.getMenu().getCarried().getItem() instanceof MagnifyingGlassItem);
     }
 

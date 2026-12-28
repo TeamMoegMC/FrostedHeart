@@ -1,7 +1,7 @@
 # 旧研究目录与新项目衔接
 
 - Status: `Verified`（目录与现行替换映射）
-- Last verified: `2026-12-28`（粉碎轮至 T3 工业机器、能量塔改良）
+- Last verified: `2026-12-28`（粉碎轮至 T3 工业机器、能量塔改良、八项支线）
 - Scope: TWR 旧研究的当前处置、旧存档承接与验证边界。
 - Code anchors: [LegacyResearchBridge](../../src/main/java/com/teammoeg/frostedresearch/knowledge/LegacyResearchBridge.java)、[TeamResearchData](../../src/main/java/com/teammoeg/frostedresearch/data/TeamResearchData.java)、[KnowledgeService](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeService.java)。
 
@@ -57,6 +57,14 @@
 | generator_efficiency_2 | the_winter_rescue:generator_insulation | 6e7419551dce4fec→generator_insulation，效率再 +0.1 |
 | generator_heat_1 | the_winter_rescue:generator_heat_recovery | 64580f6865d14082→generator_heat_recovery，送进热网的热 +0.2 |
 | stering_generator | the_winter_rescue:steam_core | 260547b9b7d048a4→steam_core_design。附送的蒸汽核心在旧档案领取 |
+| lining_upgrade | the_winter_rescue:fur_clothing | 狼、狐狸、北极熊三种皮的 15 项→fur_clothing_design。另外 11 项（兔毛衣物和内衬）的配方公开 |
+| incubator | the_winter_rescue:incubator | 9fd1d3f9fcde4f04→incubator_design。附送的棕蘑菇菌床在旧档案领取 |
+| heat_incubator | the_winter_rescue:steam_incubator | c2e507a8822b40d2→steam_incubator_design。附送的蒸汽培养箱在旧档案领取 |
+| heating_vest | the_winter_rescue:heating_vest | eede9e221b03433f→heating_vest_design |
+| sauna_vent | the_winter_rescue:sauna | aa6927e4f2164989→sauna_vent_design。使用权限公开，附送实物在旧档案领取 |
+| thermos_T2 | the_winter_rescue:advanced_thermos | 2859cb96ccf842e2→advanced_thermos_design |
+| animal_cage | the_winter_rescue:animal_cage | 5acc6356a60b4822→animal_cage_design。附送的笼子在旧档案领取 |
+| create_structure | the_winter_rescue:moving_structures | 7 项→moving_structures_design |
 
 两项旧研究合成一个新项目时，两项都完成过才算新项目完成。只完成过一项的队伍得到那一台机器和新项目的想法，例如旧档只做过工业挤压，就直接会搭挤压机，发酵机从「挤压与发酵」取得。
 
@@ -76,7 +84,7 @@
 |---|---|---|
 | `advanced_geological_tools` | 已退役，原两项铜配方公开 | [现行流程](../knowledge/prospecting.md) · [保留定义](../../../TheWinterRescue/config/fhresearches/advanced_geological_tools.json) |
 | `alloy_kiln` | 由土制冶炼炉新项目接替 | [原定义](../../../TheWinterRescue/config/fhresearches/alloy_kiln.json) |
-| `animal_cage` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/animal_cage.json) |
+| `animal_cage` | 由动物笼新项目接替 | [现行流程](../knowledge/survival-gear.md) · [原定义](../../../TheWinterRescue/config/fhresearches/animal_cage.json) |
 | `arc_furnace` | 由电弧炉新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/arc_furnace.json) |
 | `assembler` | 由装配机新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/assembler.json) |
 | `assembly_line` | 由电路底板接替，伺服器控制器归伺服控制 | [现行流程](../knowledge/circuits-and-electrolysis.md) · [原定义](../../../TheWinterRescue/config/fhresearches/assembly_line.json) |
@@ -91,7 +99,7 @@
 | `changing_mask` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/changing_mask.json) |
 | `chemical_reactor` | 由化学反应釜新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/chemical_reactor.json) |
 | `coke_oven` | 由焦炉新项目接替 | [现行流程](../knowledge/coke-oven.md) · [原定义](../../../TheWinterRescue/config/fhresearches/coke_oven.json) |
-| `create_structure` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/create_structure.json) |
+| `create_structure` | 由动态结构新项目接替 | [现行流程](../knowledge/survival-gear.md) · [原定义](../../../TheWinterRescue/config/fhresearches/create_structure.json) |
 | `crucible` | 由炼钢坩埚新项目接替 | [现行流程](../knowledge/power-and-steel.md#炼钢坩埚) · [原定义](../../../TheWinterRescue/config/fhresearches/crucible.json) |
 | `crusher` | 由破碎与锯切新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/crusher.json) |
 | `crushing_wheel` | 由粉碎轮新项目接替 | [现行流程](../knowledge/power-and-steel.md#粉碎轮) · [原定义](../../../TheWinterRescue/config/fhresearches/crushing_wheel.json) |
@@ -110,15 +118,15 @@
 | `generator_T2` | [蒸汽能量塔](../knowledge/generator-t2.md) | [新项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/generator_t2.json) |
 | `geology_understanding` | 由探矿镐使用研究接替 | [正式流程](../knowledge/prospecting.md) |
 | `hand_warmer` | 由阴燃利用新项目接替 | [正式流程](../knowledge/hand-warmer.md) |
-| `heat_incubator` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/heat_incubator.json) |
+| `heat_incubator` | 由蒸汽培养箱新项目接替 | [现行流程](../knowledge/survival-gear.md) · [原定义](../../../TheWinterRescue/config/fhresearches/heat_incubator.json) |
 | `heating_basin` | 由受热混合新项目接替 | [现行流程](../knowledge/heated-mixing.md) · [旧定义](../../../TheWinterRescue/config/fhresearches/heating_basin.json) |
-| `heating_vest` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/heating_vest.json) |
+| `heating_vest` | 由加热背心新项目接替 | [现行流程](../knowledge/survival-gear.md) · [原定义](../../../TheWinterRescue/config/fhresearches/heating_vest.json) |
 | `heavy_engineering` | 由重型工程块新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/heavy_engineering.json) |
 | `improve_energy` | 已退役 | [个人精力](player-energy.md) |
-| `incubator` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/incubator.json) |
+| `incubator` | 由培养箱新项目接替 | [现行流程](../knowledge/survival-gear.md) · [原定义](../../../TheWinterRescue/config/fhresearches/incubator.json) |
 | `industrial_electrolyzer` | 由工业电解槽新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/industrial_electrolyzer.json) |
 | `iron` | 由冶铁炉新项目接替 | [原定义](../../../TheWinterRescue/config/fhresearches/iron.json) |
-| `lining_upgrade` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/lining_upgrade.json) |
+| `lining_upgrade` | 由毛皮大衣新项目接替，兔毛衣物和内衬公开 | [现行流程](../knowledge/survival-gear.md) · [原定义](../../../TheWinterRescue/config/fhresearches/lining_upgrade.json) |
 | `mechanical_bellows` | 已迁移 | [机械风箱研究](../knowledge/mechanical-bellows.md) |
 | `mechanical_calculator` | 移出主线，机械计算器配方公开，实物在旧档案领取 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanical_calculator.json) |
 | `mechanical_crafter` | [动力合成器](../knowledge/electron-tube.md#动力合成器) | [原定义](../../../TheWinterRescue/config/fhresearches/mechanical_crafter.json) |
@@ -137,7 +145,7 @@
 | `revolver` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/revolver.json) |
 | `rotary_kiln` | 由工业窑炉新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/rotary_kiln.json) |
 | `rubbing_tool` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/rubbing_tool.json) |
-| `sauna_vent` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/sauna_vent.json) |
+| `sauna_vent` | 由桑拿新项目接替 | [现行流程](../knowledge/survival-gear.md) · [原定义](../../../TheWinterRescue/config/fhresearches/sauna_vent.json) |
 | `sawmill` | 由破碎与锯切新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/sawmill.json) |
 | `simple_machines` | 分别由动力石磨装配和鼓风机研究承接 | [原定义](../../../TheWinterRescue/config/fhresearches/simple_machines.json) |
 | `soil_thermometer` | 由植物耐寒谱新项目接替 | [现行流程](../knowledge/crop-temperature-research.md) · [原定义](../../../TheWinterRescue/config/fhresearches/soil_thermometer.json) |
@@ -150,11 +158,11 @@
 | `storage_drawers` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/storage_drawers.json) |
 | `tetra` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/tetra.json) |
 | `thermos_T1` | 由基础隔热容器新项目接替 | [正式流程](../knowledge/thermos.md) |
-| `thermos_T2` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/thermos_T2.json) |
+| `thermos_T2` | 由高级保温杯新项目接替 | [现行流程](../knowledge/survival-gear.md) · [原定义](../../../TheWinterRescue/config/fhresearches/thermos_T2.json) |
 | `transmission_machinery` | 接续为阶段研究，保留旧成果映射 | [传动机械](../knowledge/transmission-machinery.md) · [原定义](../../../TheWinterRescue/config/fhresearches/transmission_machinery.json) |
 | `villager_language` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/villager_language.json) |
 | `wind_utilize` | 由风力利用阶段研究接替，保留三个旧配方效果 | [正式流程](../knowledge/wind-utilize.md) |
-| `wool_armor` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/wool_armor.json) |
+| `wool_armor` | 不再需要，6 条配方公开 | [原定义](../../../TheWinterRescue/config/fhresearches/wool_armor.json) |
 
 ## 验证范围
 

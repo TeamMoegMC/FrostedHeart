@@ -127,6 +127,14 @@ public final class ObservationSessions {
         FRNetwork.INSTANCE.sendPlayer(player, new ObservationStatePacket(ObservationStatePacket.State.STARTED, block, session.entityId(), new CompoundTag(), "", duration, itemTarget));
     }
 
+    /**
+     * Whether the inspected stack is still there. Its own data may change meanwhile: a worn heater vest uses up its steam, a
+     * warm stone cools down. The record takes the state at the end.
+     */
+    public static boolean sameStack(ItemStack before, ItemStack now) {
+        return ItemStack.isSameItem(before, now) && before.getCount() == now.getCount();
+    }
+
     private static ItemStack itemTarget(ServerPlayer player, ObservationActionPacket request, AbstractContainerMenu menu) {
         if (request.action() == ObservationActionPacket.Action.HELD_ITEM) {
             if (request.entityId() < 0 || request.entityId() > 1) return ItemStack.EMPTY;
@@ -171,7 +179,7 @@ public final class ObservationSessions {
             invalid |= !player.level().hasChunkAt(session.block()) || player.level().getBlockState(session.block()).getBlock() != session.originalBlock();
         ItemStack currentItem = entity instanceof ItemEntity dropped ? dropped.getItem()
                 : portable ? itemTarget(player, session.request(), session.menu()) : ItemStack.EMPTY;
-        if (!session.item().isEmpty()) invalid |= !ItemStack.matches(session.item(), currentItem);
+        if (!session.item().isEmpty()) invalid |= !sameStack(session.item(), currentItem);
         if (session.request().action() == ObservationActionPacket.Action.HELD_ITEM
                 || session.request().method() == ObservationActionPacket.Method.MAIN_HAND_GLASS)
             invalid |= player.getInventory().selected != session.selectedSlot();

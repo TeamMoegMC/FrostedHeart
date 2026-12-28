@@ -107,17 +107,18 @@ public final class ElectronTubeContentGameTests {
     }
 
     /**
-     * Install the live pack JSON for one synchronous test, together with the named 0.6 studies it replaces.
-     * Keep the original registry and its numeric IDs intact.
+     * Install the live pack JSON and its research tags for one synchronous test, together with the named 0.6 studies it
+     * replaces. Keep the original registry and its numeric IDs intact.
      */
     static void withContent(GameTestHelper h, List<String> legacy, Runnable check) throws IOException {
         var previous = KnowledgeDefinitions.current();
         var registry = FHResearch.researches;
-        try {
+        var knowledge = KnowledgeGuidanceGameTests.findCompanionKnowledge();
+        try (var tags = new PackTags(knowledge.resolve("../..").normalize())) {
             var copy = new FHRegistry<Research>();
             copy.deserialize(registry.serialize());
             registry.forEach(copy::register);
-            var directory = KnowledgeGuidanceGameTests.findCompanionKnowledge().resolve("../../../../../config/fhresearches").normalize();
+            var directory = knowledge.resolve("../../../../../config/fhresearches").normalize();
             for (var name : legacy) {
                 // Old saves are read by progress and effect ID alone, so content of mods missing from this server may be anything.
                 var json = JsonParser.parseString(CONTENT_ID.matcher(Files.readString(directory.resolve(name + ".json")))

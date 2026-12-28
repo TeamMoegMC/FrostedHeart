@@ -272,6 +272,8 @@ public class FHMain {
 		// Observations of formed multiblocks and town building cores carry their state.
 		com.teammoeg.frostedheart.content.research.observation.MultiblockObservationFields.register();
 		com.teammoeg.frostedheart.content.research.observation.TownBuildingObservationFields.register();
+		// Observations of a Heater Vest or a cage tell what is inside.
+		com.teammoeg.frostedheart.content.research.observation.CarriedItemObservationFields.register();
 
 		// stupid vanilla
 		ComposterBlock.COMPOSTABLES.putIfAbsent(FHBlocks.RYE_BLOCK.asItem(), 0.3f);

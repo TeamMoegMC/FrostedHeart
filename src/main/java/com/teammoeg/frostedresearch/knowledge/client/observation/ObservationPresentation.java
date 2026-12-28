@@ -50,6 +50,11 @@ public final class ObservationPresentation {
             lines.add(t("observation.item"));
             TrialKilnBlock.VARIANT.getValue(string(o, "item.trial_kiln_variant")).ifPresent(ratio ->
                 describeKiln(lines, ratio, true));
+            if ("true".equals(string(o, "item.filled_container"))) lines.add(t("observation.container_filled"));
+            String steam = string(o, "item.steam_charge"), animal = string(o, "item.caged_animal");
+            if (!steam.isEmpty()) lines.add(t(steam.equals("filled") ? "observation.steam_left" : "observation.steam_gone"));
+            if (!animal.isEmpty()) lines.add(animal.equals("none") ? t("observation.cage_empty")
+                    : t("observation.caged", KnowledgePresentation.object(Observation.Type.ENTITY, new ResourceLocation(animal))));
         } else if (o.object().equals(FRContents.Blocks.FIRING_PROTOTYPE.getId())) {
             var phase = TrialKilnBlock.PHASE.getValue(string(o, "block_state.phase")).orElse(TrialKilnBlock.Phase.RAW);
             TrialKilnBlock.VARIANT.getValue(string(o, "block_state.variant")).ifPresent(ratio ->
@@ -75,6 +80,8 @@ public final class ObservationPresentation {
         if (!lit.isEmpty()) lines.add(string(o, "context.town_building").isEmpty() ? litLine(o.object(), lit.equals("true"))
                 : t(lit.equals("true") ? "observation.heated" : "observation.unheated"));
         if (open.equals("true")) lines.add(t("observation.open"));
+        if (string(o, "block_state.state").equals("extended") || string(o, "block_state.extended").equals("true"))
+            lines.add(t("observation.extended"));
         String heating = string(o, "context.heating");
         if (!heating.isEmpty()) lines.add(t(heating.equals("active") ? "observation.heated" : "observation.unheated"));
         if (knownNumber(o, "field.machine_runs")) lines.add(integer(o, "field.machine_runs").equals("0")

@@ -235,7 +235,19 @@ public final class ObservationGameTests {
         chest.player.setItemInHand(InteractionHand.MAIN_HAND, FRContents.Items.RESEARCH_NOTE.get().getDefaultInstance());
         chest.start(Action.HELD_ITEM, 0, Method.KEY);
         helper.assertTrue(chest.last().state() == ObservationStatePacket.State.CANCELLED, "notes retain the existing carrier restriction");
-        List.of(hand, slot, chest).forEach(Observer::discard);
+
+        Observer worn = new Observer(helper);
+        var vest = new ItemStack(Items.PAPER);
+        vest.getOrCreateTag().putInt("steam", 2);
+        worn.player.getInventory().setItem(9, vest);
+        worn.start(Action.SLOT_ITEM, 9, Method.KEY);
+        vest.getOrCreateTag().putInt("steam", 1);
+        worn.tick();
+        helper.assertTrue(worn.last().state() == ObservationStatePacket.State.STARTED, "an item that uses up its own steam is still the same item");
+        worn.player.getInventory().setItem(9, new ItemStack(Items.STICK));
+        worn.tick();
+        helper.assertTrue(worn.last().state() == ObservationStatePacket.State.CANCELLED, "another item in its place cancels");
+        List.of(hand, slot, chest, worn).forEach(Observer::discard);
         helper.succeed();
     }
 
