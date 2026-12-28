@@ -21,7 +21,7 @@ public class PlcMenu extends CBlockEntityMenu<Plc> {
 
     public PlcMenu(int id, Inventory inventory, Plc plc) {
         super(FHMenuTypes.PLC.get(), plc, id, inventory.player, 0);
-        addPlayerInventory(inventory, 10, 136, 194);
+        addPlayerInventory(inventory, 10, 148, 206);
         boolean client = inventory.player.level().isClientSide;
         source = FHMenuSlots.PLC_TEXT.create(this);
         error = FHMenuSlots.PLC_TEXT.create(this);
