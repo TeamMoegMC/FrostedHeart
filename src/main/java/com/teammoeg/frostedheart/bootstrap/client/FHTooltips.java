@@ -33,6 +33,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import net.minecraftforge.common.Tags;
 import net.minecraftforge.event.entity.player.ItemTooltipEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -74,6 +75,10 @@ public class FHTooltips {
         // 3. Debug information, that is only available in debug mode.
 
         // Part 1: Common information
+        if (stack.is(FHBlocks.WEATHER_FORECASTER.get().asItem())) {
+            text.add(Lang.translateTooltip("weather_forecaster").withStyle(ChatFormatting.GRAY));
+        }
+
         // Ignition materials
         if (stack.is(Tags.Items.RODS_WOODEN)) {
             text.add(Lang.translateTooltip("double_stick_ignition").withStyle(ChatFormatting.RED));

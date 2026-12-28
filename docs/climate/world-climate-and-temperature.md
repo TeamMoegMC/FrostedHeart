@@ -525,7 +525,7 @@ The block registry, its values and its precedence are current in [Material regis
 
 ### 天气预报器 `frostedheart:weather_forecaster`
 
-`models/block/weather_forecaster.json` 使用宽 12 像素、水平截面为十字形的白色阶梯雷达罩，罩体贴图为 16×16 的 `textures/block/weather_radome.png`。输出红石信号时，2 像素高的氧化铜外壳四面下沿的指示灯变红。
+`models/block/weather_forecaster.json` 使用宽 12 像素、水平截面为十字形的白色阶梯雷达罩，罩体四侧各有水平居中的 3×2 彩色像素标记，距罩体下沿 1 像素，贴图为 16×16 的 `textures/block/weather_radome.png`。输出红石信号时，2 像素高的氧化铜外壳四面下沿的指示灯变红。
 
 温度传感器与时钟无序合成。右键打开界面，拖动同一条时间轴上的两个滑块设置相对当前气候小时的起止偏移 A、B（0 ≤ A ≤ B ≤ 48，默认 0～48，步长 1 小时，松手生效）。两端都计入，A=B 只查一个小时。输入摄氏温度后点 ✓，默认 0°C。
 
