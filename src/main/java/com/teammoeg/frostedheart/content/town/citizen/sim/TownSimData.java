@@ -865,6 +865,8 @@ public class TownSimData implements CitizenContainer, ITownResidentListener {
 			vd.setCitizenId(citizenId);
 			tradeData.put(citizenId, vd);
 		}
+		// The holder is bound to the town data after load, so read it on every access.
+		vd.setTownTeamId(roadTownId());
 		return vd;
 	}
 

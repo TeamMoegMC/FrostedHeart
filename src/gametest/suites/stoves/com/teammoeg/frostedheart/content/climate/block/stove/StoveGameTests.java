@@ -503,6 +503,35 @@ public final class StoveGameTests {
         h.succeed();
     }
 
+    @GameTest(template = TEMPLATE)
+    public static void brokenIronStoveKeepsItsFuelUntilPlacedAgain(GameTestHelper h) {
+        var f = new Fixture(h);
+        f.placeIron(Direction.SOUTH);
+        f.held(new ItemStack(Items.COAL));
+        f.click(f.face(Direction.UP), MAIN);
+        for (int i = 0; i < 40; i++) IronRoomStoveBlockEntity.serverTick(f.level, f.pos, f.level.getBlockState(f.pos), f.iron());
+        int left = f.iron().getFuelTicks();
+        h.assertTrue(f.lit() && left > 0 && left < IRON_COAL_TICKS, "the stove burned part of one coal: " + left);
+        ItemStack fuelled = f.breakIron();
+        h.assertTrue(IronRoomStoveBlockEntity.fuelTicksIn(fuelled) == left, "the dropped stove carries the unburned fuel: " + fuelled.getTag());
+
+        f.held(fuelled);
+        var floor = new BlockHitResult(Vec3.atCenterOf(f.pos.below()).add(0, .5, 0), Direction.UP, f.pos.below(), false);
+        f.player.gameMode.useItemOn(f.player, f.level, fuelled, MAIN, floor);
+        h.assertTrue(f.level.getBlockState(f.pos).is(FHBlocks.IRON_ROOM_STOVE.get()) && f.player.getMainHandItem().isEmpty(),
+                "the player places the same stove back");
+        h.assertTrue(f.iron().getFuelTicks() == left && !f.lit(), "the placed stove is paused with the same fuel");
+        f.toggleIron(Direction.UP);
+        h.assertTrue(f.lit() && f.iron().getFuelTicks() == left, "the kept fuel burns again");
+
+        var contents = f.iron().saveWithoutMetadata();
+        contents.putInt("FuelTicks", 0);
+        f.iron().load(contents);
+        h.assertTrue(ItemStack.isSameItemSameTags(f.breakIron(), new ItemStack(FHBlocks.IRON_ROOM_STOVE.get())),
+                "an empty stove still stacks with a new one");
+        h.succeed();
+    }
+
     @GameTest(template = TEMPLATE, batch = "stove_hopper", timeoutTicks = 235)
     public static void ironNativeHopperAcceptsWholeFuelWithoutOverridingPause(GameTestHelper h) {
         var f = new Fixture(h);
@@ -594,6 +623,15 @@ public final class StoveGameTests {
         void placeIron(Direction front) {
             level.setBlockAndUpdate(pos, FHBlocks.IRON_ROOM_STOVE.get().defaultBlockState()
                     .setValue(IronRoomStoveBlock.FACING, front));
+        }
+        /** Breaks the stove the ordinary way and collects its single drop. */
+        ItemStack breakIron() {
+            h.assertTrue(level.destroyBlock(pos, true), "the stove breaks");
+            var drops = level.getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(1));
+            h.assertTrue(drops.size() == 1 && drops.get(0).getItem().is(FHBlocks.IRON_ROOM_STOVE.asItem()), "one stove drops: " + drops);
+            ItemStack stack = drops.get(0).getItem().copy();
+            drops.get(0).discard();
+            return stack;
         }
         VoxelShape outline() { return level.getBlockState(pos).getShape(level, pos); }
         VoxelShape collision() { return level.getBlockState(pos).getCollisionShape(level, pos); }

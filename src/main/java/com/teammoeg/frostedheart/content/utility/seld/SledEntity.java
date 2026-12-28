@@ -117,10 +117,13 @@ public class SledEntity extends Entity {
     @Nullable
     private ContainerHolderEntity chest = null;
 
+    /** One block under up to four snow layers (1.375). Below 1.5, so fences and walls still stop the sled. */
+    static final float MAX_UP_STEP = 1.4F;
+
     public SledEntity(EntityType<? extends SledEntity> entityType, Level level) {
         super(entityType, level);
         this.blocksBuilding = true;
-        this.setMaxUpStep(1);
+        this.setMaxUpStep(MAX_UP_STEP);
     }
 
     public SledEntity(Level level, double x, double y, double z) {

@@ -24,6 +24,8 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.UUID;
 
+import com.teammoeg.chorda.dataholders.team.CTeamDataManager;
+import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
 import com.teammoeg.chorda.util.CUtils;
 import com.teammoeg.frostedheart.bootstrap.common.FHEntityTypes;
 import com.teammoeg.frostedheart.content.climate.gamedata.climate.WorldClimate;
@@ -53,6 +55,8 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 
+import javax.annotation.Nullable;
+
 public class FHVillagerData implements MenuProvider {
     // same as name in policy class
     public ResourceLocation policytype;
@@ -67,6 +71,9 @@ public class FHVillagerData implements MenuProvider {
     public AbstractVillager parent;
     /** 非实体居民的稳定 id（-1 表示附着在真实实体上） / Stable id for entity-less citizens (-1 if attached to a real entity) */
     private int citizenId = -1;
+    /** 所属玩家城镇的队伍 id，无则为 null；由城镇容器设置，不存档 / Team id of the player town this citizen lives in, or null; set by the town container, never saved */
+    @Nullable
+    private UUID townTeamId;
 
     private static ServerStatsCounter getStats(Player pe) {
         if (pe instanceof ServerPlayer)
@@ -151,6 +158,17 @@ public class FHVillagerData implements MenuProvider {
         return relations.computeIfAbsent(pe.getUUID(), d -> new PlayerRelationData(date));
     }
 
+    public void setTownTeamId(@Nullable UUID townTeamId) {
+        this.townTeamId = townTeamId;
+    }
+
+    /** Whether this citizen is a resident of the player's own team town. */
+    private boolean livesInTownOf(Player pe) {
+        if (townTeamId == null) return false;
+        TeamDataHolder team = CTeamDataManager.get(pe);
+        return team != null && townTeamId.equals(team.getId());
+    }
+
     /**
      * Get relation list given player's current interaction history and research stuff with villager.
      * @param pe
@@ -159,7 +177,8 @@ public class FHVillagerData implements MenuProvider {
     public RelationList getRelationShip(Player pe) {
         RelationList list = new RelationList();
         PlayerRelationData player = relations.getOrDefault(pe.getUUID(), PlayerRelationData.EMPTY);
-        list.put(RelationModifier.FOREIGNER, -10);
+        if (!livesInTownOf(pe))
+            list.put(RelationModifier.FOREIGNER, -10);
         if (!ResearchDataAPI.isResearchComplete(pe, TradeConstants.VILLAGER_LANGUAGE_RESEARCH_ID))
             list.put(RelationModifier.UNKNOWN_LANGUAGE, -20);
         else

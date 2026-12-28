@@ -21,6 +21,7 @@ package com.teammoeg.frostedheart.content.climate.block.stove;
 
 import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
@@ -29,7 +30,9 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BaseEntityBlock;
 import net.minecraft.world.level.block.Block;
@@ -44,9 +47,12 @@ import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.DirectionProperty;
+import net.minecraft.world.level.storage.loot.LootParams;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.world.phys.BlockHitResult;
 
 import javax.annotation.Nullable;
+import java.util.List;
 
 /** A one-block room heater: use an empty hand to inspect fuel and sneak to toggle the damper. */
 public class IronRoomStoveBlock extends BaseEntityBlock {
@@ -116,6 +122,22 @@ public class IronRoomStoveBlock extends BaseEntityBlock {
         player.displayClientMessage(Component.translatable(MESSAGE + (light ? "burning" : "paused"),
                 (stove.getFuelTicks() + 19) / 20), true);
         return InteractionResult.CONSUME;
+    }
+
+    /** The dropped stove keeps its unburned fuel; placing it restores the fuel with the stove paused. */
+    @Override public List<ItemStack> getDrops(BlockState state, LootParams.Builder params) {
+        List<ItemStack> drops = super.getDrops(state, params);
+        if (params.getOptionalParameter(LootContextParams.BLOCK_ENTITY) instanceof IronRoomStoveBlockEntity stove)
+            for (ItemStack drop : drops)
+                if (drop.is(asItem())) stove.saveFuelTo(drop);
+        return drops;
+    }
+
+    @Override public void appendHoverText(ItemStack stack, @Nullable BlockGetter level, List<Component> tooltip, TooltipFlag flag) {
+        super.appendHoverText(stack, level, tooltip, flag);
+        int fuel = IronRoomStoveBlockEntity.fuelTicksIn(stack);
+        if (fuel > 0) tooltip.add(Component.translatable("tooltip.frostedheart.iron_room_stove.fuel", (fuel + 19) / 20)
+                .withStyle(ChatFormatting.GRAY));
     }
 
     @Override public void onRemove(BlockState state, Level level, BlockPos pos, BlockState next, boolean moving) {

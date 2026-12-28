@@ -26,6 +26,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeType;
@@ -142,6 +143,24 @@ public class IronRoomStoveBlockEntity extends BlockEntity {
 
     @Override public void load(CompoundTag tag) {
         super.load(tag);
-        fuelTicks = Math.max(0, Math.min(MAX_FUEL_TICKS, tag.getInt(FUEL)));
+        fuelTicks = readFuel(tag);
+    }
+
+    private static int readFuel(CompoundTag tag) {
+        return Math.max(0, Math.min(MAX_FUEL_TICKS, tag.getInt(FUEL)));
+    }
+
+    /** Stores the unburned fuel where vanilla placement reads it. An empty stove stays untagged and stacks with new ones. */
+    void saveFuelTo(ItemStack stack) {
+        if (fuelTicks == 0) return;
+        CompoundTag tag = new CompoundTag();
+        tag.putInt(FUEL, fuelTicks);
+        BlockItem.setBlockEntityData(stack, getType(), tag);
+    }
+
+    /** Fuel ticks carried by a stove item, zero for a new or empty stove. */
+    static int fuelTicksIn(ItemStack stack) {
+        CompoundTag tag = BlockItem.getBlockEntityData(stack);
+        return tag == null ? 0 : readFuel(tag);
     }
 }
