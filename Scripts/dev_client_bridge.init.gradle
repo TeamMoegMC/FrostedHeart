@@ -4,7 +4,7 @@
 // Then drive it with: python3 Scripts/agent_client.py "<command>" ...
 //
 // The bridge is compiled on its own, into an agentBridge source set made only of the devtools package of
-// src/gametest/suites/tools, with no resources. Do not add the whole gameTest source set to this run: it also brings
+// src/gametest/suites/tools and its one mixin config. Do not add the whole gameTest source set to this run: it also brings
 // in src/gametest/resources (the frostedheart_deposits:* test dimensions, test worldgen, a flat world preset
 // override). Every world the client created or opened would then keep those dimensions in level.dat, and a
 // plain runClient could no longer load it ("Failed to load level data or datapacks").
@@ -13,7 +13,7 @@ allprojects {
         def agentBridge = sourceSets.create('agentBridge')
         agentBridge.java.srcDirs = ["$rootDir/src/gametest/suites/tools"]
         agentBridge.java.include 'com/teammoeg/frostedheart/devtools/**'
-        agentBridge.resources.srcDirs = []
+        agentBridge.resources.srcDirs = ["$rootDir/src/gametest/agent-bridge/resources"]
         agentBridge.compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
         agentBridge.runtimeClasspath += sourceSets.main.runtimeClasspath
         tasks.named(agentBridge.compileJavaTaskName) {
@@ -25,6 +25,11 @@ allprojects {
             property 'frostedheart.agentBridge', 'true'
             // A fixed window keeps screenshot sizes and GUI coordinates comparable between runs.
             args '--width', '1280', '--height', '720'
+            arg '-mixin.config=frostedheart.agent-bridge.mixins.json'
+        }
+        gradle.taskGraph.whenReady { graph ->
+            // Left by a client that was killed, it would make agent_client.py report this one as gone while it is starting.
+            if (graph.allTasks.any { it.name == 'runClient' }) delete "$rootDir/run/${findProperty('agentBridgeDir') ?: 'agent'}/pid"
         }
     }
 }
