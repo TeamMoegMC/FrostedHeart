@@ -15,7 +15,7 @@ public final class ResearchStages {
         if(project==null || !run.open()) return run;
         // Keep the open run of the former layout/trial mixer study when loading its single assembly task.
         if (MATERIAL_MIXING.equals(run.project()) && run.stageState().order().equals(List.of("layout", "trial"))
-                && project.requirements().stream().anyMatch(task -> task.id().equals("assemble_mechanical_mixer"))) {
+                && project.allRequirements().stream().anyMatch(task -> task.id().equals("assemble_mechanical_mixer"))) {
             var old = run.stageState();
             var migrated = run.withStages(new StageRunState(List.of("main"), "main", old.visits(),
                     old.completedTasks(), old.legacyProgress()));

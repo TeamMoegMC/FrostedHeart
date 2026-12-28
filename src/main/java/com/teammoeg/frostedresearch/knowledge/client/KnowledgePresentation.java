@@ -39,6 +39,14 @@ import java.util.UUID;
 public final class KnowledgePresentation {
     private KnowledgePresentation() {}
     public static Component t(String key,Object... args) { return Component.translatable("gui.frostedresearch.journal."+key,args); }
+    /**
+     * 推想有多难：还缺几样参考、盘面有几级数字。 How hard an idea is to work out.
+     * @param missing helpful notes or results the team does not have yet
+     * @param numbers levels of numbers on the matching board
+     */
+    public static Component linkDifficulty(int missing,int numbers) {
+        return missing==0?t("link.difficulty.ready",numbers):t("link.difficulty",missing,numbers);
+    }
     public static Component text(String value) {
         if(value==null || value.isBlank()) return Component.empty();
         if(Language.getInstance().has(value)) return Component.translatable(value);

@@ -2,7 +2,7 @@
   "block.frostedheart.cast_iron_assembly_table": "Cast Iron Assembly Table",
   "assembly.frostedheart.start": "Start in the center. See JEI for the layout.",
   "assembly.frostedheart.take": "Right-click the center with an empty hand to collect",
-  "assembly.frostedheart.locked": "Design or trial access required for %s",
+  "assembly.frostedheart.locked": "We haven't worked out how to build %s yet",
   "assembly.frostedheart.team": "Another team is assembling this part",
   "assembly.frostedheart.confirm": "Sneak and right-click again within 3 seconds to recover all materials",
   "assembly.frostedheart.reset": "Sneak and right-click the center empty-handed to disassemble",

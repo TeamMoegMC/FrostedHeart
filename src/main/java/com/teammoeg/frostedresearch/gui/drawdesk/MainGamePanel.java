@@ -206,7 +206,8 @@ class MainGamePanel extends UILayer {
 		if (!tile.hasCalculation()) return;
 		boolean fine = tile.needsFineTools();
 		if (!tile.isInkSatisfied(reset.isMouseOver() ? 5 : 1)) {
-			tell(fine ? 6 : 2, fine ? "need_quill" : "no_ink");
+			boolean spent = tile.hasFittingPen();
+			tell(spent ? 8 : fine ? 6 : 2, spent ? "pen_spent" : fine ? "need_quill" : "no_ink");
 			return;
 		} else if (reset.isMouseOver() && !tile.isPaperSatisfied()) {
 			tell(fine ? 7 : 3, fine ? "need_paper" : "no_paper");

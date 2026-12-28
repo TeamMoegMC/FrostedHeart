@@ -1,7 +1,7 @@
 # 玫瑰石英、电子管与后续机械
 
 - 状态　Current
-- 核对日期　2026-12-26 核对动力合成器，2026-12-24 核对机械手与动力臂，2026-12-21 按源码核对现场记录本操作
+- 核对日期　2026-12-28 在整合包客户端里照本页走过一遍，2026-12-26 核对动力合成器，2026-12-24 核对机械手与动力臂，2026-12-21 按源码核对现场记录本操作
 - 范围　《冬季救援》的材料对比、现场电路、电子管试制、机械手与动力臂、动力合成器、研究员操作和 0.6 旧档
 - 实现　[研究项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/)、[实验记录本](../../src/main/java/com/teammoeg/frostedresearch/knowledge/item/ExperimentNotebookItem.java)、[FieldExperiments](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/FieldExperiments.java)、[CircuitTrial](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/CircuitTrial.java)、[StaffedCircuit](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/StaffedCircuit.java)、`ResearchHooks.onMechanicallyCraftedShaft`
 
@@ -9,24 +9,24 @@
 
 在绘图台联络红石粉与普通石英的观察。已铺设的红石线也可作为红石粉的观察。红石火把、中继器、比较器的观察各减一张数字牌，墙上和地上的火把算同一项。联络时无需先制作玫瑰石英。
 
-另一条途径是掌握动力石磨设计后取得磨制玫瑰石英。手持砂纸完成打磨也计入。两种方式都会得到「掺入红石的石英」想法。掌握动力石磨设计后可在绘图台开题。
+另一条途径是掌握动力石磨设计后取得磨制玫瑰石英。手持砂纸完成打磨也计入。两种方式都会得到「吹不散的红石」想法。掌握动力石磨设计后可在绘图台开题。
 
-在封闭的 5×5×5 实验室里，四张实验桌各放一件红石粉、石英、磨制玫瑰石英、砂纸。启动材料对比，200 游戏刻后消耗前两件，晶体和砂纸留在原处。回绘图台定稿，获得「红石元件的小型化」和「用红石信号控制机械」。
+在封闭的 5×5×5 实验室里，四张实验桌各放一件红石粉、石英、磨制玫瑰石英、砂纸。启动材料对比，200 游戏刻后消耗前两件，晶体和砂纸留在原处。回绘图台定稿，获得成果「红石元件的小型化」和想法「会说「不」的零件」。
 
 ## 基本逻辑电路元件
 
 1. 在绘图台开题，准备一本实验记录本。 [配方与登记方法](workbench.md#实验记录本)
-2. 在任意地点用普通拉杆和红石灯布线。手持记录本对空气右击选择研究，再右击方块登记。登记不会拨动拉杆。持本可看附近登记方块的名称和轮廓，在「设置实验方块」中更换或解除登记。
+2. 在任意地点用普通拉杆和红石灯布线。手持记录本对空气右击选择研究，再右击方块登记。登记不会拨动拉杆。持本可看附近登记方块的名称和轮廓，在「记下的方块」中更换或解除登记。
 3. 收起记录本，按金色轮廓上方的提示拨动拉杆。墙上的拉杆会显示「拉下拉杆甲」「抬起拉杆乙」等操作。装在地面或顶面的拉杆显示「打开」或「关闭」。测量期间暂时收起高亮，等快捷栏上方显示结果后再拨下一根。若当前灯光不符合要求，先按红石灯上的提示检查接线。
 4. 通过一题就自动进入下一题。第二题保留原有拉杆，标为拉杆甲，补登拉杆乙。第三题沿用三处登记。通过全部三题后可拆走电路，直接去实验室试制。
 
 | 题目 | 亮灯条件 | 本轮需要验证的状态 | 最长响应时间 |
 |---|---|---:|---:|
-| 反转红石信号 | 拉杆关闭 | 2 | 7 红石刻 |
-| 任意一根拉杆打开时亮灯 | 至少一根打开 | 4 | 6 红石刻 |
-| 两根拉杆都打开时亮灯 | 两根都打开 | 4 | 8 红石刻 |
+| 唱反调的灯（反转红石信号） | 拉杆关闭 | 2 | 7 红石刻 |
+| 哪根都行（任意一根拉杆打开时亮灯） | 至少一根打开 | 4 | 6 红石刻 |
+| 缺一不可（两根拉杆都打开时亮灯） | 两根都打开 | 4 | 8 红石刻 |
 
-记录本「当前步骤」与绘图台显示相同的目标、方法、时限和本轮进度。绘图台另可展开状态表、测量明细、分步提示和参考图。
+记录本「眼下要做的」与绘图台显示相同的目标、方法、时限和本轮进度。绘图台另可展开状态表、测量明细、分步提示和参考图。
 
 输入顺序不限。初始状态仅用于对照。每次操作按拨杆后的状态计入，重复状态不重复计数。灯光错误、闪烁或超时会清空本题本轮进度。再次拨动拉杆即可重测。操作重叠、临时离开或区块停止运行时，未完成的测量作废，保留先前通过的状态。拆掉或换掉登记设备会重置本轮，已完成的题目仍保留。验收只读取登记端点，无法辨别未引起端点变化的中间改线。
 
@@ -42,7 +42,7 @@
 
 ## 动力合成器
 
-「自动合成与装配」有两种获取方式。可在绘图台[联络](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/links/mechanical_crafter.json)已放置的工作台观察、齿轮设计和电子管设计。也可以在掌握齿轮设计后使用工作台。按 25,000 点[精力](../research/player-energy.md)计算，每次服务端接受的工作台交互有 0.05% 概率产生[想法](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/ideas/mechanical_crafter.json)，掌握电子管设计后提高到 2.05%。提前想到也要等掌握电子管设计才能在绘图台[开题](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/mechanical_crafter.json)。
+想法「自己会动的格子」有两种获取方式。可在绘图台[联络](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/links/mechanical_crafter.json)已放置的工作台观察、齿轮设计和电子管设计。也可以在掌握齿轮设计后使用工作台。按 25,000 点[精力](../research/player-energy.md)计算，每次服务端接受的工作台交互有 0.05% 概率产生[想法](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/ideas/mechanical_crafter.json)，掌握电子管设计后提高到 2.05%。提前想到也要等掌握电子管设计才能在绘图台[开题](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/mechanical_crafter.json)。
 
 1. 在绘图台完成一局转镜子（`frostedresearch:foldline`，`level: 1`），进入装配阶段。
 2. 在封闭的 5×5×5 实验室中，三张实验桌各放一支电子管、一个黄铜机壳和一张工作台。启动实验台，200 游戏刻后消耗材料并交付三台动力合成器。此时临时开放 `create:crafting/kinetics/mechanical_crafter`，丢失时可以补做。

@@ -42,6 +42,7 @@ import java.util.List;
 public final class JournalDraw {
     /** Marks that close a phrase; Chinese typesetting never starts a line with one. */
     private static final String CLOSING = "，。、；：！？）」』”’》】…";
+    private static final String OPENING = "「『（《〈【〔“‘";
 
     private JournalDraw() {
     }
@@ -55,10 +56,11 @@ public final class JournalDraw {
 
     /**
      * Wraps text to {@code maxWidth} pixels. A closing mark that no longer fits hangs past the end of its line instead of
-     * starting the next one.
+     * starting the next one, and an opening mark never stays behind at the end of a line.
      */
     public static List<FormattedCharSequence> wrap(Font font, FormattedText text, int maxWidth) {
         float[] held = {0};
+        float glyph = font.width("国");
         var splitter = new StringSplitter((code, style) -> {
             float own = font.getSplitter().stringWidth(FormattedCharSequence.codepoint(code, style));
             // The mark itself takes no room, so it never breaks the line; the character after it pays for both.
@@ -68,6 +70,11 @@ public final class JournalDraw {
             }
             own += held[0];
             held[0] = 0;
+            // An opening mark asks for the room of the character after it as well, which then gets in for free.
+            if (OPENING.indexOf(code) >= 0) {
+                own += glyph;
+                held[0] = -glyph;
+            }
             return own;
         });
         return Language.getInstance().getVisualOrder(splitter.splitLines(text, Math.max(1, maxWidth), Style.EMPTY));

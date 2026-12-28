@@ -700,13 +700,15 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
             int index = rowAt(my, detail);
             if (index < 0) return;
             Painted line = lines.get(index);
-            if (!line.choices().isEmpty()) {
+            // 不同模组常有同名的板和锭，名字只写一遍。 Several mods give their plate or ingot the same name; write it once.
+            var names = line.choices().stream().map(Component::getString).distinct().toList();
+            if (names.size() > 1) {
                 tooltip.accept(t("tag.list"));
-                for (int i = 0; i < Math.min(MAX_CHOICES, line.choices().size()); i++) {
-                    tooltip.accept(Component.literal(" ").append(line.choices().get(i)).withStyle(ChatFormatting.GRAY));
+                for (int i = 0; i < Math.min(MAX_CHOICES, names.size()); i++) {
+                    tooltip.accept(Component.literal(" " + names.get(i)).withStyle(ChatFormatting.GRAY));
                 }
-                if (line.choices().size() > MAX_CHOICES) {
-                    tooltip.accept(t("tag.more", line.choices().size() - MAX_CHOICES).copy().withStyle(ChatFormatting.GRAY));
+                if (names.size() > MAX_CHOICES) {
+                    tooltip.accept(t("tag.more", names.size() - MAX_CHOICES).copy().withStyle(ChatFormatting.GRAY));
                 }
             }
             Component help = line.help();

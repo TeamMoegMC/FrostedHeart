@@ -1,7 +1,7 @@
 # 机械冷成型与往复运动
 
 - 状态｜已实现
-- 核对日期｜2026-12-12
+- 核对日期｜2026-12-28（在整合包客户端里照本页走过一遍，包括首试失败、补做「旋转与直线往复运动」再试的那条路。细节按 2026-12-12 的源码核对）
 - 范围｜TWR 辊压机的发现、台架实验、往复运动制图、配方与旧档
 - 源码锚点｜`KnowledgeBehaviorBridge.attackBlock`、`StageDefinition.ExperimentReview`、`KnowledgeService.settleExperiment`、`ResearchStages.reviewExperiment`、`DraftingSheet`、`LegacyResearchBridge`
 

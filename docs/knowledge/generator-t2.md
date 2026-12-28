@@ -1,13 +1,13 @@
 # 蒸汽能量塔
 
 - 状态　Current，按源码与正式包定义核对
-- 核对日期　2026-12-27
+- 核对日期　2026-12-28（在整合包客户端里照本页走过一遍，手动输热那条路）
 - 范围　《冬季救援》二级塔的想法、实验、研究员代做、图纸、搭建与升级、旧档
 - 实现　[项目 `the_winter_rescue:generator_t2`](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/generator_t2.json)、[FieldMeasurement](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/FieldMeasurement.java)、[SteamHeatTrial](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/SteamHeatTrial.java)、[FoldlineGame](../../src/main/java/com/teammoeg/frostedresearch/knowledge/game/FoldlineGame.java)
 
 ## 开题
 
-先检视灶台上正在烧水的汤锅，取得「水的沸腾」。再观察本队正常燃烧的一级塔即可获得想法。也可在绘图台联络这条沸水观察和一级塔建造设计，铸铁锅炉观察可降低难度。开题同时检查一级塔建造、普通耐火砖生产和简易高炉建造成果。蒸汽动力可以并行研究。
+先检视灶台上正在烧水的汤锅，取得「水的沸腾」。再观察本队正常燃烧的一级塔即可获得想法「让蒸汽跑腿」。也可在绘图台联络这条沸水观察和成果「一级能量塔搭建」，铸铁锅炉观察可降低难度。开题同时检查一级能量塔搭建、普通耐火砖生产和高炉搭建三项成果。蒸汽动力可以并行研究。
 
 开题后「准备换热管」直接提供临时配方，点击进入下一阶段。用四块殷钢板、两块铜板和一根 Create 流体管道制成两只 `frostedresearch:trial_exchanger`。结题或放弃时收回临时配方，实物保留。
 
@@ -21,7 +21,7 @@
 | 1 | 铸铁锅炉 | 近端换热管 | 流体管道 | 流体管道 | 流体管道 | 流体管道 | 远端换热管 |
 | 0 | 铸铁燃烧室 | 营火 | | | | | |
 
-对空气右击实验记录本选择蒸汽能量塔研究，再持本依次右击**营火上方的近端换热管、远端换热管正上方的气温计**。记录本根据近端旁边的铸铁锅炉确定朝向，按项目定义核对远端气温计的位置。两处登记齐全后开始测温。给锅炉添水，给燃烧室和营火加燃料，点燃营火。检查四根 Create 流体管道直通。试验中缺件或断管的位置会高亮。气温计用 `frostedheart:temperature_sensor`，红石阈值与测温无关。 [实验记录本的操作](workbench.md#实验记录本)
+对空气右击实验记录本选择蒸汽能量塔研究，再持本依次右击**营火上方的近端换热管、远端换热管正上方的气温计**。记录本根据近端旁边的铸铁锅炉确定朝向，按项目定义核对远端气温计的位置。两处登记齐全后开始测温。给锅炉添水，给燃烧室加燃料。营火最好在架换热管之前就添好柴、点着：燃料要扔在营火上面，换热管一压上去，只剩一条缝。检查四根 Create 流体管道直通。试验中缺件或断管的位置会高亮。气温计用 `frostedheart:temperature_sensor`，红石阈值与测温无关。 [实验记录本的操作](workbench.md#实验记录本)
 
 1. 关闭近端阀门。锅炉有蒸汽且营火燃烧时，每 20 游戏刻读取一次气温计所在格的气温，取五次平均值作为基准。气温计切换成测量前方方块时，试验仍读这一格的气温。天气预报器不能代替气温计。
 2. 收到开阀提示后，空手右击高亮的近端换热管。每次供热从锅炉扣除 10 mB 蒸汽。远端用 `MinecraftGameplayFields.upsertSphere` 在 1.25 格半径内提供 8 °C 局部温升。流动按整条试验管路结算。数值为玩法常量。

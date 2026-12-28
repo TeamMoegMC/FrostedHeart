@@ -42,8 +42,10 @@ import com.teammoeg.frostedresearch.api.ResearchDataAPI;
 import com.teammoeg.frostedresearch.api.TeamResearchService;
 import com.teammoeg.frostedresearch.data.TeamKnowledgeData;
 import com.teammoeg.frostedresearch.data.TeamResearchData;
+import com.teammoeg.frostedresearch.knowledge.KnowledgeService;
 import com.teammoeg.frostedresearch.knowledge.ResearchResult;
 import com.teammoeg.frostedresearch.knowledge.ResearchResultCatalog;
+import com.teammoeg.frostedresearch.knowledge.state.AcquisitionSource;
 import com.teammoeg.frostedresearch.research.Research;
 
 import net.minecraft.ChatFormatting;
@@ -150,6 +152,9 @@ public class ResearchCommand {
                             } catch (Throwable t) {
                                 t.printStackTrace();
                             }
+                            // The old archive alone would leave every study of the journal locked.
+                            ServerPlayer player = ct.getSource().getPlayerOrException();
+                            KnowledgeService.forPlayer(player).learnAll(AcquisitionSource.of("command", player));
                             ct.getSource().sendSuccess(() -> Components.str("Succeed!").withStyle(ChatFormatting.GREEN), false);
 
                             return Command.SINGLE_SUCCESS;

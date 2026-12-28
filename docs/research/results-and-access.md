@@ -129,8 +129,10 @@ The legacy research tree is retired on this branch. Its access effects no longer
 | `EffectShowCategory` | hid the JEI category until completion                | JEI no longer hides categories        |
 
 A target that only the legacy tree declared is therefore default-open. A target that a knowledge result also declares
-stays locked until the team acquires that result; completing the old research, including
-`/frostedheart research complete all`, no longer opens it. JEI's locked-recipe hiding reads only the projection, and the
+stays locked until the team acquires that result; completing one old research no longer opens it.
+`/frostedheart research complete all`, which the message in a new creative world offers as a link, also files every idea
+and result of the journal (`KnowledgeService#learnAll`), so nothing stays locked. JEI's locked-recipe hiding reads only
+the projection, and the
 legacy "unlockable by research" tooltips are no longer built; the knowledge-based replacement is described
 in [Locked Access Hints](#locked-access-hints).
 
@@ -153,8 +155,8 @@ requirements for every channel with one rule:
 
 A project is known when it appears in the team's journal list: its access is discovered or the team has a run of it.
 Creative catalogue disclosure does not change the hints. Named needs come first; one `unknown` entry stands for all
-undiscovered sources of a target. Item tooltips and tips word a need the same way through `LockedAccessText`: 「需要知识：%s」,
-「研究「%s」的相应阶段可用」 or 「需要尚未发现的知识」.
+undiscovered sources of a target. Item tooltips and tips word a need the same way through `LockedAccessText`: 「要先弄懂：%s」,
+「做「%s」研究时，走到动手那一步就能用」 or 「还不知道该从哪儿学起」.
 
 ### Recipes
 
@@ -164,9 +166,9 @@ decision is not allowed, with its distinct `needs`.
 
 On the client, `LockedRecipeIndex` groups the entries by output item and exact NBT, rebuilt when the snapshot serial or
 the client recipe manager changes. JEI shows them in a category of its own, `LockedRecipeCategory`
-(`frostedresearch:locked_recipes`, 「尚未了解的配方」), rather than JEI's information page, which always draws a scroll
+(`frostedresearch:locked_recipes`, 「还没学会的配方」), rather than JEI's information page, which always draws a scroll
 box. Each notice puts the output in a slot, so it appears on that item's recipe page, and below it one centred sentence:
-「你还有%s个合成此物的配方尚未了解，需要掌握新的知识。」 The page does not name the knowledge or tell discovered projects
+「它还有%s个配方没学会。多看看，多试试，总会想到的。」 The page does not name the knowledge or tell discovered projects
 apart; the count is read when drawn. JEI cannot remove recipes, so a notice is hidden when the output has no locked
 recipe
 left and shown again if it gets one back. Notices follow every JEI sync, so they track the latest snapshot rather than
@@ -190,7 +192,9 @@ A refused action sends `LockedAccessTipPacket` from the server, and the client s
 IE gives no feedback of its own for a cancelled formation. It also posts the event before it checks the structure, once
 for every multiblock whose trigger block was hit, and several machines share one: a cauldron starts both the fermenter
 and the arc furnace. So the tip is sent only when `LockedAccessHints.stands` finds at least two thirds of that
-multiblock's blocks around the clicked one, facing any way. A part turned the wrong way still counts. The tip id is
+multiblock's blocks around the clicked one, facing any way. A part turned the wrong way still counts. The hammer then stops there:
+`HammerItemMixin` asks `LockedAccessHints.refusesMachine` before IE goes on to turn or configure the block it hit, so the
+machine still stands as it was laid when the study lends it. The tip id is
 `/research/locked/<action>/<target>`; the tip system skips a tip whose id is already queued, so repeated attempts do not
 stack. Tips are temporary and respect the client's tip setting. The prospector pick still grants the prospecting idea on
 its first refused use, before the tip names what is missing.

@@ -44,7 +44,7 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * 按产出物品归并队伍尚未掌握的配方，供 JEI 的“尚未了解的配方”分类和物品提示使用。数据来自服务端随知识快照发来的
+ * 按产出物品归并队伍尚未掌握的配方，供 JEI 的“还没学会的配方”分类和物品提示使用。数据来自服务端随知识快照发来的
  * {@link LockedAccessHints#VIEW_KEY}，知识名是否写出已由服务端按队伍的发现情况决定。
  * <p>
  * The team's locked recipes grouped by output item, for the JEI locked-recipe category and item tooltips. The server sends the

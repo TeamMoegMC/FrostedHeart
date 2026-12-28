@@ -283,7 +283,7 @@ result grant|revoke|info <result-resource-id>
 <online-player> result grant|revoke|info <result-resource-id>
 ```
 
-`complete` bypasses normal materials, insight, parents, points, and clues; `complete all` skips definitions marked locked/incompletable. `reset` rolls back recorded reversible effects, selection, progress, and repeat level, but cannot recover already-issued item/experience/command rewards or infer activation-cost refunds; see [state-persistence-and-sync.md](state-persistence-and-sync.md). `transfer` delegates Chorda team data transfer and operates on team UUIDs, not research IDs.
+`complete` bypasses normal materials, insight, parents, points, and clues; `complete all` skips definitions marked locked/incompletable and also files every idea and result of the journal for the calling player's team. `reset` rolls back recorded reversible effects, selection, progress, and repeat level, but cannot recover already-issued item/experience/command rewards or infer activation-cost refunds; see [state-persistence-and-sync.md](state-persistence-and-sync.md). `transfer` delegates Chorda team data transfer and operates on team UUIDs, not research IDs.
 
 Without a player argument, `result` operates on the command source's team. `/research <online-player> result ...` instead resolves that player's current Chorda team; the same shape is available under the `/frostedheart research` alias.
 

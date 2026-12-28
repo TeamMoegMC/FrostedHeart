@@ -1,7 +1,7 @@
 # 旧研究目录与新项目衔接
 
 - Status: `Verified`（目录与现行替换映射）
-- Last verified: `2026-12-28`（粉碎轮至 T3 工业机器、能量塔改良、八项支线、五项故事研究、旧档案页关闭）
+- Last verified: `2026-12-28`（粉碎轮至 T3 工业机器、能量塔改良、八项支线、五项故事研究、旧档案页关闭、两份真实旧存档升级）
 - Scope: TWR 旧研究的当前处置、旧存档承接与验证边界。
 - Code anchors: [LegacyResearchBridge](../../src/main/java/com/teammoeg/frostedresearch/knowledge/LegacyResearchBridge.java)、[TeamResearchData](../../src/main/java/com/teammoeg/frostedresearch/data/TeamResearchData.java)、[KnowledgeService](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeService.java)。
 
@@ -31,7 +31,7 @@
 | mixer | the_winter_rescue:material_mixing | ffd2c74f98494956→mechanical_mixer_design。工作盆配方公开 |
 | simple_machines | the_winter_rescue:powered_millstone、the_winter_rescue:encased_fan | dc0086f2b0a04669→动力石磨设计，3d71b57970614d47→鼓风机设计。动力石磨承担旧前置。旧项目完成时同时取得转子设计 |
 | electron_tube | the_winter_rescue:electron_tube、the_winter_rescue:mechanical_handling | b57d5551a07844b1→电子管，7f09f15f3749468c→机械手，41c6c03849954567→动力臂。电子管承担旧前置。旧投入引出玫瑰石英想法 |
-| mechanical_crafter | the_winter_rescue:mechanical_crafter | b9e9e9c71b7d416e→动力合成器设计。旧投入引出「自动合成与装配」想法，已完成的队伍保留配方和后继资格，不补发试制设备 |
+| mechanical_crafter | the_winter_rescue:mechanical_crafter | b9e9e9c71b7d416e→动力合成器设计。旧投入引出「自己会动的格子」想法，已完成的队伍保留配方和后继资格，不补发试制设备 |
 | heating_basin | the_winter_rescue:heated_mixing | 687b592d2b5c41df→blaze_burner_design。旧投入引出「在工作盆下面生火」想法 |
 | mechanical_press | the_winter_rescue:mechanical_press | 1d1635e0077042fa→辊压机设计。新项目直接要求齿轮设计 |
 | mechanical_saw | the_winter_rescue:mechanical_saw | 68704f366ba4fcd→动力锯设计。工业锯木机读取简单机械与重型工程完成 |
@@ -107,7 +107,7 @@
 | `blast_furnace_upgrade` | 由改良高炉新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/blast_furnace_upgrade.json) |
 | `bottling_machine` | 由流体泵与灌装新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/bottling_machine.json) |
 | `car_kiln` | 由工业窑炉新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/car_kiln.json) |
-| `changing_mask` | 由换一张脸新项目接替 | [现行流程](../knowledge/refugees-and-stories.md) · [原定义](../../../TheWinterRescue/config/fhresearches/changing_mask.json) |
+| `changing_mask` | 由易容面具新项目接替 | [现行流程](../knowledge/refugees-and-stories.md) · [原定义](../../../TheWinterRescue/config/fhresearches/changing_mask.json) |
 | `chemical_reactor` | 由化学反应釜新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/chemical_reactor.json) |
 | `coke_oven` | 由焦炉新项目接替 | [现行流程](../knowledge/coke-oven.md) · [原定义](../../../TheWinterRescue/config/fhresearches/coke_oven.json) |
 | `create_structure` | 由动态结构新项目接替 | [现行流程](../knowledge/survival-gear.md) · [原定义](../../../TheWinterRescue/config/fhresearches/create_structure.json) |
@@ -171,12 +171,13 @@
 | `thermos_T1` | 由基础隔热容器新项目接替 | [正式流程](../knowledge/thermos.md) |
 | `thermos_T2` | 由高级保温杯新项目接替 | [现行流程](../knowledge/survival-gear.md) · [原定义](../../../TheWinterRescue/config/fhresearches/thermos_T2.json) |
 | `transmission_machinery` | 接续为阶段研究，保留旧成果映射 | [传动机械](../knowledge/transmission-machinery.md) · [原定义](../../../TheWinterRescue/config/fhresearches/transmission_machinery.json) |
-| `villager_language` | 由听懂他们的话新项目接替 | [现行流程](../knowledge/refugees-and-stories.md) · [原定义](../../../TheWinterRescue/config/fhresearches/villager_language.json) |
+| `villager_language` | 由难民的语言新项目接替 | [现行流程](../knowledge/refugees-and-stories.md) · [原定义](../../../TheWinterRescue/config/fhresearches/villager_language.json) |
 | `wind_utilize` | 由风力利用阶段研究接替，保留三个旧配方效果 | [正式流程](../knowledge/wind-utilize.md) |
 | `wool_armor` | 不再需要，6 条配方公开 | [原定义](../../../TheWinterRescue/config/fhresearches/wool_armor.json) |
 
 ## 验证范围
 
+- 2026-12-28 拿两份真实旧存档的副本，在装有整个整合包的客户端里打开。一份存于 0.6.2（68 项旧研究完成），一份存于 0.6.9（76 项完成）。对照旧数据逐项核对：应接的成果分别是 74 项和 84 项，全部到位，各 6 个想法也都在。没领的物品登录时放进背包，再次登录不重复发。两份存档的旧研究几乎全满，只领一部分或只投入一半的情况仍由测试覆盖。
 - 2026-11-12 建表时逐项读取81份JSON，并与基线 `2d0fefd349f65f3118828c9712f68a8c0782ab75` 比对。2026-11-18 移除 `millstone` 后，目录保留80份定义。
 - M3/M4的旧完成、单效果、部分投入、重复初始化、缺定义恢复、权限并集与父项投影有真实服务端测试；M3/M4正式包客户端已检查替换入口及正常完成权限。详见[M3桥接](../../diary/2026-11-12_15-29-57_research-m3b-legacy-bridge-handoff.md)、[M4服务端](../../diary/2026-11-12_17-27-52_research-m4-full-stage-tuyere-handoff.md)和[M4客户端](../../diary/2026-11-12_17-35-19_research-m4-client-fixed-pack-handoff.md)。
 - M4与M5的独立进程保存/恢复已验证；两个真实客户端的同队实验、放置者离线后继续和重连同步也已通过，见[M7记录](../../diary/2026-11-12_19-04-00_research-m7-two-client-validation.md)。这些证据不等于崩溃恢复、完整生存材料获取或所有旧世界均已人工通关。

@@ -32,7 +32,7 @@
 | 加热背心 | 图纸 `heating_vest` | `…/heater_vest` | 有蒸汽的背心，周围不高于 −15°C |
 | 桑拿 | 演算 4 级 | `…/sauna_vent` | 冒汽的桑拿排气口，`lit=true` |
 | 高级保温杯 | 用完零件的拼图 | `…/advanced_thermos` | 装了东西的高级保温杯 |
-| 动物笼 | 填满的拼图 | `…/cage` | 关着动物的笼子 |
+| 动物笼 | 填满的拼图 | `…/cage` | 装有动物的笼子 |
 | 动态结构 | 图纸 `scissor_lift` | 强力胶、发条轴承、起重机取物器、起重机杆、动力活塞、粘性动力活塞、活塞杆，共 7 条 | 伸出去停住的动力活塞，`state=extended` |
 
 `…` 是 `the_winter_rescue:research`。动态结构里起重机杆和活塞杆用整合包的配方，另外五条是 `create:crafting/kinetics/` 下的原配方。

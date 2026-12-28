@@ -1,14 +1,14 @@
 # 冶铁炉正式内容与操作路线
 
 - Status: Current（按源码和正式数据核对）
-- Last verified: 2026-12-20
+- Last verified: 2026-12-28（在整合包客户端里照本页走过一遍。细节按 2026-12-20 的源码核对）
 - Scope: 冶铁炉的风道规划、定稿后配方、有效送风和 0.6 旧档承接
 - Code anchors: `the_winter_rescue:iron_bloomery`、`airflow_win`、`iron_bloomery_design`、`effective_airflow`、`BlockBellowsMixin_ResearchTrial`、`LegacyResearchBridge`
 - Sources: [正式项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/iron_bloomery.json) · [正式配方脚本](../../../TheWinterRescue/kubejs/server_scripts/src/recipes/shaped/new.js) · [风口脚本](../../../TheWinterRescue/kubejs/server_scripts/src/recipes/shapeless.js)
 
 ## 玩家路线
 
-1. 获取铁矿或常见铁制品可产生构想。也可在绘图台把任一种铁矿料和任一种燃料的物品观察放到桌面联络，再完成连连看。铁矿料包括铁矿石、黄铁矿、粗矿、粉碎矿、铁粉和铁矿浆等形态，燃料可选煤、木炭或焦炭。学会铜锭或青铜锭观察可把联络难度从 1 级降到 0 级。队伍掌握构想后即可开启研究。
+1. 获取铁矿或常见铁制品可产生「来硬的」想法。也可在绘图台把任一种铁矿料和任一种燃料的物品观察放到桌面联络，再完成连连看。铁矿料包括铁矿石、黄铁矿、粗矿、粉碎矿、铁粉和铁矿浆等形态，燃料可选煤、木炭或焦炭。学会铜锭或青铜锭观察可把联络难度从 1 级降到 0 级。队伍掌握构想后即可开启研究。
 2. 在研究详情点击「规划风道」。从入口旁的小空腔按住左键拖动，凿开砂砖。让气流先通过炭床再从炉顶排出。冷风若从入口以外的任何边界漏出，本轮立即失败并暂停。重置无消耗。返回研究或关闭绘图台会保存进度。
 3. 通关后回研究详情，点击「完成研究」。定稿取得冶铁炉设计，开放主冶铁炉和砂质鼓风口配方，也满足传动机械的冶铁炉设计条件。
 4. 建成冶铁炉后，操作手动风箱经砂质鼓风口向炉内送风。实际送风时取得「有效送风」，学会发现后会得到机械风箱想法。普通风箱仍可公开制作，材料为 4 防腐木、2 防腐木台阶和 3 皮革。[机械风箱](mechanical-bellows.md)

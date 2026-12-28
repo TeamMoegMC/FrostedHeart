@@ -77,17 +77,18 @@ public final class CylinderDeskPanel extends TimedDeskPanel {
                 send(board.phase() == Phase.EDIT ? "clear" : "edit", -1, 0);
             }
         });
-        reset.setPosAndSize(1, 140, 63, 20);
+        reset.setPosAndSize(1, 140, 60, 20);
         add(reset);
-        addAutoButton(67, 140, 76, 20);
+        addAutoButton(64, 140, 73, 20);
         var back = new JournalButton(this, t("research.airflow_back"), false, desk::closeDeskGame);
-        back.setPosAndSize(146, 140, 71, 20);
+        back.setPosAndSize(140, 140, 69, 20);
         add(back);
     }
     @Override public void alignWidgets() {}
 
     private final class Canvas extends UIElement {
-        private static final int LEFT = 17, TOP = 22;
+        /** {@code TAB} is the step between the part tabs; all four end where the paper does. */
+        private static final int LEFT = 17, TOP = 22, TAB = 53;
         private Tool brush;
         private int grabbed = -1, last = -1;
         private double dx, dy;
@@ -116,7 +117,7 @@ public final class CylinderDeskPanel extends TimedDeskPanel {
             dy = getMouseY();
             int i = cell(dx, dy);
             if (board.phase() == Phase.EDIT && dy < 19) {
-                int slot = (int)dx / 54;
+                int slot = (int)dx / TAB;
                 if (slot < Tool.values().length) selected = Tool.values()[slot];
                 return true;
             }
@@ -172,8 +173,8 @@ public final class CylinderDeskPanel extends TimedDeskPanel {
                         t("research.cylinder_valve", board.valve() < 0 ? 1 : 0), t("research.cylinder_erase")};
                 for (int i = 0; i < labels.length; i++) {
                     boolean active = selected.ordinal() == i;
-                    g.fill(x + i*54, y, x + i*54 + 52, y + 17, active ? 0xFF325D56 : 0x44725437);
-                    g.drawString(getFont(), labels[i], x + i*54 + (52 - getFont().width(labels[i])) / 2,
+                    g.fill(x + i*TAB, y, x + i*TAB + 50, y + 17, active ? 0xFF325D56 : 0x44725437);
+                    g.drawString(getFont(), labels[i], x + i*TAB + (50 - getFont().width(labels[i])) / 2,
                             y + 4, active ? 0xFFFFFAD8 : INK, false);
                 }
             } else {
@@ -222,7 +223,7 @@ public final class CylinderDeskPanel extends TimedDeskPanel {
             }
             var message = t(pause > 0 ? board.open() ? "research.cylinder_vent" : "research.cylinder_push" : board.message());
             int lineY = y+116;
-            for (var line : JournalDraw.wrap(getFont(), message, 215)) {
+            for (var line : JournalDraw.wrap(getFont(), message, 207)) {
                 g.drawString(getFont(), line, x+1, lineY, board.phase() == Phase.FAILED ? 0xFF912E1A : INK, false);
                 lineY += 10;
             }

@@ -492,6 +492,26 @@ public final class KnowledgeService {
     }
 
     /**
+     * Files every idea and result the loaded studies offer, whatever they build on: what a creative player's
+     * "unlock all research" means.
+     */
+    public void learnAll(AcquisitionSource source) {
+        var definitions = KnowledgeDefinitions.current();
+        boolean prevDefer = deferGuidance;
+        deferGuidance = true;
+        try {
+            for (ResourceLocation id : definitions.ideas().keySet())
+                learn(describe(KnowledgeKey.idea(id)), source, Grant.COMMAND);
+            for (ResourceLocation id : definitions.results().keySet())
+                learn(describe(KnowledgeKey.result(id)), source, Grant.COMMAND);
+        } finally {
+            deferGuidance = prevDefer;
+        }
+        ensureGuidance();
+        notifyChanged();
+    }
+
+    /**
      * Team system explicitly requests this migration; joining/leaving never calls it.
      */
     private void clearSupersededProofs() {

@@ -5,9 +5,9 @@
 - 范围｜《冬季救援》T2 材料混合研究和旧档承接
 - 代码锚点｜`the_winter_rescue:material_mixing`、`frostedresearch:knowledge_learned`、`the_winter_rescue:mechanical_mixer_design`、`LegacyResearchBridge`
 
-学习传动机械的「齿轮设计」成果时，队伍直接获得「材料混合」想法。已掌握齿轮设计的队伍也可在绘图台单独联络这项成果，取得想法。掌握想法和齿轮设计后，在绘图台开启「材料混合」。
+学习传动机械的「齿轮设计」成果时，队伍直接获得「大号打蛋器」想法。已掌握齿轮设计的队伍也可在绘图台单独联络这项成果，取得想法。掌握想法和齿轮设计后，在绘图台开启「材料混合」。
 
-1. 在封闭实验室打开实验台，选用已开题项目的「装配动力搅拌器」。在场地内的实验桌上放好一个铁锭、一块铁板金属（`forge:sheetmetals/iron`）、两个普通小齿轮和一个搅拌器 `create:whisk`。
+1. 在封闭实验室打开实验台，选用「装配动力搅拌器」。在场地内的实验桌上放好一个铁锭、一块铁板金属（`forge:sheetmetals/iron`）、两个普通小齿轮和一个搅拌器 `create:whisk`。
 2. 启动实验，运行 400 游戏刻（20 TPS 时为 20 秒）后，从实验桌取下一台 `create:mechanical_mixer`。
 3. 回绘图台完成研究，队伍获得「动力搅拌器设计」，解锁 `the_winter_rescue:research/mechanical_mixer`。简易高炉以这份设计作为开题硬前置。
 4. 工作盆可直接在工作台上制作。将动力搅拌器安装在工作盆上方并接入动力，即可混合材料。

@@ -173,11 +173,20 @@ public final class JournalButton extends UIElement {
         return true;
     }
 
-    private int availableTextWidth(int w) {
+    /** The narrowest width that still shows the whole label beside the icon and the badge. */
+    public int fullWidth() {
+        return getFont().width(label) + padding();
+    }
+
+    private int padding() {
         int pad = 8;
         if (icon != null) pad += iconSize + (label.getString().isBlank() ? 0 : 3);
         if (badge != null) pad += getFont().width(badge) + 7;
-        return Math.max(1, w - pad);
+        return pad;
+    }
+
+    private int availableTextWidth(int w) {
+        return Math.max(1, w - padding());
     }
 
     @Override

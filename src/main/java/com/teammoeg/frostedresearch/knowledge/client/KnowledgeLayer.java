@@ -373,9 +373,9 @@ public final class KnowledgeLayer extends UILayer {
         boolean wide = layout.wide();
         int openRuns = (int) data.runs.stream().filter(KnowledgeJournalData.Run::open).count();
         int rightEdge = getWidth() - 12;
-        int toolsW = wide ? 60 : 46;
+        int toolsW = wide ? iconButtonWidth("tools", 60) : 46;
         // Only creative players can open the list of every study.
-        int catalogueW = !readOnly() && Minecraft.getInstance().player.isCreative() ? wide ? 66 : 46 : 0;
+        int catalogueW = !readOnly() && Minecraft.getInstance().player.isCreative() ? wide ? iconButtonWidth("catalogue", 66) : 46 : 0;
         int rightButtonsW = readOnly() ? 48 : catalogueW > 0 ? catalogueW + 4 + toolsW : toolsW;
         int toolsX = rightEdge - rightButtonsW;
         int desiredEnergyW = getWidth() >= 580 ? 112 : getWidth() >= 500 ? 94 : getWidth() >= 420 ? 74 : getWidth() >= 340 ? 54 : 0;
@@ -383,6 +383,8 @@ public final class KnowledgeLayer extends UILayer {
         int tabAreaW = Math.max(150, getWidth() - 24 - rightButtonsW - energyReserve - 6);
         int tabGap = 2;
         int tabW = Math.min(wide ? 68 : 46, (tabAreaW - tabGap * 4) / 5);
+        // A tab with a long word may widen into the free room and into the longer half of the energy meter.
+        int spare = tabAreaW - tabW * 5 - tabGap * 4 + Math.max(0, desiredEnergyW - 74);
         int tx = 12;
         for (Page value : Page.values()) {
             String badge = switch (value) {
@@ -399,7 +401,10 @@ public final class KnowledgeLayer extends UILayer {
                     .selected(page == value);
             if (wide && tabW >= 56) tab.icon(pageEmblem(value), 10);
             if (value == Page.INBOX || value == Page.ARCHIVE) tab.tooltip(capacityLine(value));
-            tx += tabW + tabGap;
+            int wider = Math.min(spare, Math.max(0, tab.fullWidth() - tabW));
+            tab.setWidth(tabW + wider);
+            spare -= wider;
+            tx += tabW + wider + tabGap;
         }
         int tabsEnd = tx - tabGap;
         int maxEnergyW = toolsX - 4 - (tabsEnd + 4);
@@ -420,6 +425,11 @@ public final class KnowledgeLayer extends UILayer {
             button(toolsX, 2, 48, 17, t("close"), true, back)
                     .style(JournalButton.Style.PAPER);
         }
+    }
+
+    /** The width a header button with a small icon needs for its word, at least {@code least}. */
+    private int iconButtonWidth(String label, int least) {
+        return Math.max(least, getFont().width(t(label)) + 21);
     }
 
     private void buildFilters(int x, int y, int w) {
@@ -509,7 +519,7 @@ public final class KnowledgeLayer extends UILayer {
             reading.text(candidates.isEmpty() ? List.of(t("link.empty")) : List.of(
                     KnowledgePresentation.text(candidates.get(candidateIndex).getString("title")),
                     KnowledgePresentation.text(candidates.get(candidateIndex).getString("body")),
-                    t("link.difficulty", candidates.get(candidateIndex).getInt("missing"), candidates.get(candidateIndex).getInt("numbers"))));
+                    KnowledgePresentation.linkDifficulty(candidates.get(candidateIndex).getInt("missing"), candidates.get(candidateIndex).getInt("numbers"))));
             if (candidates.size() > 1) {
                 button(x, top + 30, 22, 16, Component.literal("‹"), true, () -> {
                     candidateIndex = Math.floorMod(candidateIndex - 1, candidates.size());
@@ -1021,7 +1031,9 @@ public final class KnowledgeLayer extends UILayer {
     /** The progress of a task being worked on: bars for games, experiments and the institute's work. */
     private void taskDetails(ResearchDossierPage page, KnowledgeJournalData.Requirement r, KnowledgeJournalData.Run run) {
         if (r.type().equals("minigame")) {
-            if (!r.satisfied()) page.paragraph(t(minigameKey(r) + "_explain"), MUTED, 17);
+            // 研究自己写了做法，就不再重复小游戏的通用说明。 The study's own words stand in for the game's general line.
+            boolean told = !run.stage().method().getString().isBlank() || !r.method().getString().isBlank();
+            if (!r.satisfied() && !told) page.paragraph(t(minigameKey(r) + "_explain"), MUTED, 17);
             return;
         }
         if (r.sample()) {

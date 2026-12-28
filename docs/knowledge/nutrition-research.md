@@ -14,7 +14,7 @@ Finding `the_winter_rescue:winter_nutrition` 给视野 `frostedheart:food_nutrit
 
 ## 开题
 
-两条路都能拿到想法「寒冬膳食」：
+两条路都能拿到想法「吃饱了，还是没劲」：
 
 - **绘图台联络。** 一条蛋白类、一条主食类、一条蔬菜类物品观察（标签 `the_winter_rescue:research/{protein,staple,vegetable}_foods`）。油脂类观察是可选的辅助知识。
 - **观察本队营养不良的住宅。** 观察自己队伍的住宅核心方块，且住户里至少一人有营养通道低于严重储备（`context.town_owner eq own`、`field.town_malnourished gte 1`），必定（`chance` 1）得到想法。字段由 `TownBuildingObservationFields` 采样，见[观察字段贡献者](observations-and-notes.md#观察字段贡献者)。这两个营养字段不在记录窗口显示，不会提前泄露营养数值。

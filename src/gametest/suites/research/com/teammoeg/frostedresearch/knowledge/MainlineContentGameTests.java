@@ -400,6 +400,21 @@ public final class MainlineContentGameTests {
         });
     }
 
+    /** The link in the message of a new creative world unlocks all research: the journal keeps nothing back. */
+    @GameTest(template = "empty", batch = "mainline_content")
+    public static void unlockAllOpensTheWholeJournal(GameTestHelper h) throws IOException {
+        withRoute(h, () -> {
+            try (var actor = new TrialKilnGameTests.PlayerFixture(h)) {
+                h.getLevel().getServer().getCommands().performPrefixedCommand(actor.player.createCommandSourceStack().withPermission(2),
+                        "frostedheart research complete all");
+                var service = KnowledgeService.forPlayer(actor.player);
+                var definitions = KnowledgeDefinitions.current();
+                definitions.ideas().keySet().forEach(idea -> h.assertTrue(service.isActive(KnowledgeKey.idea(idea)), "idea " + idea + " is missing"));
+                definitions.results().keySet().forEach(result -> h.assertTrue(service.isActive(KnowledgeKey.result(result)), "result " + result + " is missing"));
+            }
+        });
+    }
+
     private static DraftingSheet sheet(String name) throws IOException {
         var file = KnowledgeGuidanceGameTests.findCompanionKnowledge().resolve("../../drafting/" + name + ".json").normalize();
         return DraftingSheet.read(JsonParser.parseString(Files.readString(file)).getAsJsonObject());

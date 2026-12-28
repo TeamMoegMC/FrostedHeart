@@ -22,11 +22,16 @@ package com.teammoeg.frostedresearch.gui.drawdesk;
 import com.teammoeg.chorda.client.CInputHelper;
 import com.teammoeg.chorda.client.RenderingHint;
 import com.teammoeg.chorda.client.cui.base.MouseButton;
+import com.teammoeg.chorda.client.cui.base.UIElement;
 import com.teammoeg.chorda.client.cui.base.UILayer;
+import com.teammoeg.chorda.client.cui.theme.UIColors;
 import com.teammoeg.chorda.client.cui.widgets.Button;
+import com.teammoeg.frostedresearch.knowledge.client.KnowledgePresentation;
+import com.teammoeg.frostedresearch.knowledge.client.ui.JournalDraw;
 import com.teammoeg.frostedresearch.knowledge.game.DeskCompletion;
 
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.network.chat.Component;
 
 /** The desk's board: number cards of a calculation or of linking notes, or one of the other desk games. */
 public class DrawDeskLayer extends UILayer {
@@ -54,9 +59,7 @@ public class DrawDeskLayer extends UILayer {
             var title = new com.teammoeg.chorda.client.cui.widgets.TextField(this).setMaxWidth(108).setText(game.projectTitle());
             title.setPosAndSize(16, 21, 108, 19);
             add(title);
-            var help = new com.teammoeg.chorda.client.cui.widgets.TextField(this)
-                .setMaxWidth(108)
-                .setText(com.teammoeg.frostedresearch.knowledge.client.KnowledgePresentation.t(game.statusKey()));
+            var help = new CornerNote(this, KnowledgePresentation.t(game.statusKey()));
             help.setPosAndSize(16, 42, 108, 44);
             add(help);
             return;
@@ -133,6 +136,26 @@ public class DrawDeskLayer extends UILayer {
 
 	void cancelCalculationWait() {
 		if (calculation != null) calculation.cancel();
+	}
+
+	/** How to play, on the note in the desk's corner. It has room for four lines, and none starts with a closing mark. */
+	private static final class CornerNote extends UIElement {
+		private static final int LINE = 10;
+		private final Component text;
+
+		CornerNote(UIElement parent, Component text) {
+			super(parent);
+			this.text = text;
+		}
+
+		@Override
+		public void render(GuiGraphics g, int x, int y, int w, int h, RenderingHint hint) {
+			int color = UIColors.BUTTON_TEXT.getColorARGB(this, x, y, hint);
+			for (var line : JournalDraw.wrap(getFont(), text, w)) {
+				g.drawString(getFont(), line, x, y, color, false);
+				y += LINE;
+			}
+		}
 	}
 
 	void receiveCalculationWait(net.minecraft.nbt.CompoundTag reply) {

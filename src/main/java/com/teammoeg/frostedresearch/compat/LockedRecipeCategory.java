@@ -40,7 +40,7 @@ import net.minecraft.world.item.ItemStack;
 import java.util.List;
 
 /**
- * JEI 中“尚未了解的配方”分类：查看一个物品的配方时，说明还有几个合成它的配方被知识锁住。
+ * JEI 中“还没学会的配方”分类：查看一个物品的配方时，说明还有几个合成它的配方被知识锁住。
  * 用自己的分类而不是 JEI 的信息页，是为了不带滚动框、按需要排版。
  * <p>
  * JEI category telling the player, on an item's recipe page, how many recipes for it are still locked by knowledge.

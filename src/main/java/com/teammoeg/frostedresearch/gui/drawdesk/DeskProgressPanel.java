@@ -35,6 +35,7 @@ import com.teammoeg.frostedresearch.gui.DrawDeskTheme;
 import com.teammoeg.frostedresearch.gui.TechIcons;
 import com.teammoeg.frostedresearch.knowledge.client.KnowledgeClientState;
 import com.teammoeg.frostedresearch.knowledge.client.KnowledgeJournalData;
+import com.teammoeg.frostedresearch.knowledge.client.KnowledgePresentation;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Items;
@@ -136,7 +137,7 @@ public class DeskProgressPanel extends UILayer {
     public void getTooltip(TooltipBuilder list) {
         if (dd.isLinkGameOpen() && isMouseOver() && getMouseY() < BODY) {
             list.accept(dd.linkTitle());
-            list.accept(Component.translatable("gui.frostedresearch.journal.link.difficulty", dd.linkMissing(), dd.linkNumbers()));
+            list.accept(KnowledgePresentation.linkDifficulty(dd.linkMissing(), dd.linkNumbers()));
             list.accept(Component.translatable("gui.frostedresearch.journal.link.game_help"));
             return;
         }

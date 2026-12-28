@@ -3,7 +3,7 @@
 - 状态｜现行定义
 - 最后核对｜2026-12-28
 - 范围｜《冬季救援》T3 十四项研究的想法、绘图台题、借出的权限、试机判定和旧档承接，以及试机时容易卡住的地方
-- 代码锚点｜`the_winter_rescue:metal_press` 等十四个项目、`StageDefinition.completionMultiblocks`、`context.multiblock_owner`、`field.machine_runs`、`MachineRunStateMixin`、`IndustryMachineRunMixin`、`SawmillRunMixin`、`RotaryKilnRunMixin`、`LegacyResearchBridge`
+- 代码锚点｜`the_winter_rescue:metal_press` 等十四个项目、`StageDefinition.completionMultiblocks`、`context.multiblock_owner`、`field.machine_runs`、`MachineRunStateMixin`、`IndustryMachineRunMixin`、`SawmillRunMixin`、`RotaryKilnRunMixin`、`HammerItemMixin`、`LegacyResearchBridge`
 
 十四项研究用同一套流程：
 
@@ -75,6 +75,8 @@
 硬铝在炼钢坩埚里炼：7 份铝、1 份铜、1 份镁，630 °C，得 9 份。
 
 ## 试机时容易卡住的地方
+
+还没学会就拿工程师锤敲，只会看到「你还不会搭建……」，机器的每一块都原样不动（`HammerItemMixin`、`LockedAccessHints.refusesMachine`）。沉浸工程的锤子本来会接着转动敲中的方块，装配机和灌装机的传送带就歪了，学会以后也敲不成。
 
 | 机器 | 要注意 |
 |---|---|

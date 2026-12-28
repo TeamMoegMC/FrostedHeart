@@ -7,15 +7,15 @@
 
 红外视野的扫描半径由三个 Finding 的视野决定：`the_winter_rescue:heat_mapping` 给 `frostedheart:infrared_view/tier_1`，`heat_field_survey` 给 `tier_2`，`thermal_diagnostics` 给 `tier_3`。默认半径依次为 8（一个都没有）、16、32、64 格，可在服务端配置的 `Infrared View` 段调整；视野本身见[红外视野](../climate/infrared-view.md)。研究页的成果卡片依次显示营火、一级能量塔核心和热管（成果定义的 `icon`）。
 
-1. **热源测绘（单人可做）。** 观察一处 25°C 以上的方块，必定得到想法。项目分三阶段：
+1. **热源测绘（单人可做）。** 观察一处 25°C 以上的方块，必定得到想法「火能暖多远」。项目分三阶段：
    - 证据「温度梯度」：一处 ≥25°C，离它 4 到 16 格另一处 ≤−10°C。至少相隔 4 格，免得把同一堆营火点燃前的读数当成冷处。
    - 实验「测温布点」：7×7×5 场地，场内有营火，6000 tick。完成时耗原木×16；体温计×1 用完返还。
    - 演算 2 局，每局 4 张罗马数字牌。
-2. **暖区勘测。** 同时掌握热源测绘与一级能量塔成形权限（`generator_t1_construction`）时出现；学会其中后一个时立即出现，早于定义的队伍在下一次观察时补得。项目分三阶段：
+2. **暖区勘测。** 想法「走到哪儿算出界」在同时掌握热源测绘与一级能量塔成形权限（`generator_t1_construction`）时出现；学会其中后一个时立即出现，早于定义的队伍在下一次观察时补得。项目分三阶段：
    - 证据「暖区边界」：一条本队正在燃烧的一级或二级能量塔观察（`context.generator eq burning`、`context.multiblock_owner eq own`），再由近到远三处方块观察：塔旁 6 格内、离塔 8 到 16 格、离塔 24 格以外各一处，要一处比一处冷（`compare temperature gt`）。只比冷暖、不设温度门槛，所以在任何气候下都能做；但天气会变，最好一次测完。两级塔的成形方块分别为 `frostedheart:generator_t1`、`frostedheart:generator_t2`，瞄准塔的任何部位都能观察。
    - 实验「定点测温」：9×9×6 场地，场内含成形塔的部件（`#the_winter_rescue:heat_towers`），1 名学历 1 的研究员守着，24000 tick（只在工作时段推进）。完成时耗纸×8，体温计返还。
    - 演算 2 局，每局 5 张罗马数字牌，外加必需的居民协作：2 人 × 2 天，学历 1，每个满工日取纸×2。
-3. **热工诊断。** 同时掌握暖区勘测与[流体运输](fluid-transport.md)的动力泵设计（`mechanical_pump_design`）时出现。项目分三阶段：
+3. **热工诊断。** 想法「热气去哪儿了」在同时掌握暖区勘测与[流体运输](fluid-transport.md)的动力泵设计（`mechanical_pump_design`）时出现。项目分三阶段：
    - 证据「全镇热况」：两座有蒸汽供暖的住宅（`context.town_building eq house`、`block_state.lit eq true`、`field.town_temperature gte 10`），相距至少 48 格，另有户外一处 ≤−25°C。住宅字段只在观察核心方块时出现。
    - 实验「热网巡检」：11×11×6 封闭场地，不低于 10°C，场内有 8 段 `create:fluid_pipe`，2 名学历 2 的研究员，48000 tick。完成时耗铜板×8、纸×16。
    - 演算 4 局，每局 5 张罗马数字牌，外加必需的居民协作：2 人 × 3 天，学历 2，每个满工日取纸×2。

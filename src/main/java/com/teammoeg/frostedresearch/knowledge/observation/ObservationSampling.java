@@ -45,6 +45,13 @@ import net.minecraft.world.phys.Vec3;
  * 完成时一次采样，后续查看不读取世界。 Samples once when observation completes.
  */
 public final class ObservationSampling {
+    /**
+     * 气候时钟的 0 时是日出，钟表上是早上六点。
+     * <p>
+     * The climate clock starts its day at sunrise, which people call six in the morning.
+     */
+    private static final int SUNRISE_HOUR = 6;
+
     private ObservationSampling() {
     }
 
@@ -103,7 +110,7 @@ public final class ObservationSampling {
             values.put("month", ObservationValue.known(calendar.get(Calendar.MONTH) + 1));
             values.put("day", ObservationValue.known(calendar.get(Calendar.DAY_OF_MONTH)));
             values.put("hour", ObservationValue.known(calendar.get(Calendar.HOUR_OF_DAY)));
-            values.put("time_period", ObservationValue.known(timePeriod(calendar.get(Calendar.HOUR_OF_DAY))));
+            values.put("time_period", ObservationValue.known(timePeriod((calendar.get(Calendar.HOUR_OF_DAY) + SUNRISE_HOUR) % 24)));
             values.put("climate", ObservationValue.known(climate.getClimate(new ChunkPos(position)).name().toLowerCase(Locale.ROOT)));
             putClimateEvent(values, climate, climate.forecastBandNow(new ChunkPos(position)));
         }
@@ -153,6 +160,11 @@ public final class ObservationSampling {
                 : celsius < 45 ? "hot" : "extreme_heat";
     }
 
+    /**
+     * 把钟表上的钟点（0 为午夜）换成札记里的时段。
+     * <p>
+     * Names the part of the day for an hour as people read it off a clock, 0 being midnight.
+     */
     public static String timePeriod(int hour) {
         return hour < 4 ? "midnight" : hour < 6 ? "predawn" : hour < 9 ? "dawn"
                 : hour < 12 ? "morning" : hour < 14 ? "noon" : hour < 18 ? "afternoon" : hour < 21 ? "dusk" : "midnight";

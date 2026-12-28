@@ -236,11 +236,12 @@ public final class FieldPumpGameTests {
         });
     }
 
+    /** Exactly one bucket, and a hand that lets go of the crank while water is still running: not a drop may be missing in the end. */
     @GameTest(template = "empty", batch = "field_real_pump", timeoutTicks = 930)
     public static void realPumpAndCrankDeliverBetweenBarrels(GameTestHelper h) throws IOException {
         var f = new Scene(h);
         f.after(8, () -> f.setup(1000));
-        for (int i = 10; i < 730; i += 5) f.after(i, () -> {
+        for (int i = 10; i < 730; i += 5) if (i % 80 < 60) f.after(i, () -> {
             if (!f.service.requirementsMet(f.run)) f.turn();
         });
         f.after(42, () -> h.assertTrue(((PumpBlockEntity)f.level.getBlockEntity(f.pump)).getSpeed() != 0,

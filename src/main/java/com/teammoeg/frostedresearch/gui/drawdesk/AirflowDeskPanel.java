@@ -6,6 +6,7 @@ import com.teammoeg.chorda.client.cui.base.UIElement;
 import com.teammoeg.chorda.client.cui.base.UILayer;
 import com.teammoeg.frostedresearch.FRNetwork;
 import com.teammoeg.frostedresearch.knowledge.client.ui.JournalButton;
+import com.teammoeg.frostedresearch.knowledge.client.ui.JournalDraw;
 import com.teammoeg.frostedresearch.knowledge.game.AirflowGame;
 import com.teammoeg.frostedresearch.knowledge.game.AirflowParticles;
 import com.teammoeg.frostedresearch.knowledge.game.DeskCompletion;
@@ -45,7 +46,7 @@ public final class AirflowDeskPanel extends TimedDeskPanel {
     public boolean failed() { return board.getBoolean("failed"); }
     public String statusKey() {
         return failed() ? (AirflowGame.chimneyOpening(board.getInt("leak")) ? "research.airflow_bypass" : "research.airflow_failed")
-            : won() ? "research.airflow_won" : "research.airflow_explain";
+            : won() ? "research.airflow_won" : "research.airflow_controls";
     }
     public void start() { send(Action.START_AIRFLOW, ""); }
     public void receive(CompoundTag payload) {
@@ -103,10 +104,10 @@ public final class AirflowDeskPanel extends TimedDeskPanel {
         reset = new JournalButton(this, t("research.airflow_reset"), false, () -> {
             canvas.last = -1; send(Action.RESET_AIRFLOW, "");
         });
-        reset.setPosAndSize(1, 140, 63, 20); add(reset);
-        addAutoButton(67, 140, 76, 20);
+        reset.setPosAndSize(1, 140, 60, 20); add(reset);
+        addAutoButton(64, 140, 73, 20);
         var back = new JournalButton(this, t("research.airflow_back"), false, desk::closeDeskGame);
-        back.setPosAndSize(146, 140, 71, 20); add(back);
+        back.setPosAndSize(140, 140, 69, 20); add(back);
     }
     @Override public void alignWidgets() {}
     @Override public void render(GuiGraphics g, int x, int y, int w, int h, RenderingHint hint) {
@@ -121,7 +122,7 @@ public final class AirflowDeskPanel extends TimedDeskPanel {
             g.drawString(getFont(), t("research." + labels[i]), x + 143, ly, INK, false);
         }
         int ly = y + 86;
-        for (var line : getFont().split(t(failed() ? "research.airflow_leak" : won() ? "research.state.completed" : "research.airflow_hint"), 77)) {
+        for (var line : JournalDraw.wrap(getFont(), t(failed() ? "research.airflow_leak" : won() ? "research.state.completed" : "research.airflow_hint"), 77)) {
             g.drawString(getFont(), line, x + 133, ly, MUTED, false); ly += 10;
         }
     }

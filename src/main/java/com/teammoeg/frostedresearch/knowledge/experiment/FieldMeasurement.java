@@ -44,6 +44,8 @@ final class FieldMeasurement {
     private int beforeFrom = -1, beforeTo;
     private BlockPos fromStorage, toStorage;
     private long lastSample = -1;
+    /** The pump was turning at the last reading, or water was still running out of it. */
+    private boolean flowing;
     private int lastStaffProgress = -1;
 
     /** Staff work advances in the table clock, which normally syncs only a change of status. */
@@ -201,18 +203,20 @@ final class FieldMeasurement {
         }
         int a = WaterMeasurement.amount(from.handler()), b = WaterMeasurement.amount(to.handler());
         long now = level.getGameTime();
-        // Keep sampling while stopped so that restarting cannot credit water moved during the pause.
         boolean running = pump.getSpeed() != 0;
-        if (running && beforeFrom >= 0 && now == lastSample + 1 && from.storage().equals(fromStorage) && to.storage().equals(toStorage)) {
-            int paired = WaterMeasurement.paired(beforeFrom, beforeTo, a, b);
-            delivered += Math.min(target - delivered, paired);
-        }
+        int moved = beforeFrom >= 0 && now == lastSample + 1 && from.storage().equals(fromStorage) && to.storage().equals(toStorage)
+                ? WaterMeasurement.paired(beforeFrom, beforeTo, a, b) : 0;
+        // The pipes still push water in the tick or two in which the pump comes to rest. It counts too:
+        // one full bucket has to be enough however often the crank is let go.
+        if (running || flowing) delivered += Math.min(target - delivered, moved);
+        flowing = running || flowing && moved > 0;
+        // Keep sampling while stopped so that restarting cannot credit water moved during the pause.
         lastSample = now;
         beforeFrom = a;
         beforeTo = b;
         fromStorage = from.storage();
         toStorage = to.storage();
-        reason = running ? "" : "water_idle";
+        reason = a == 0 ? "water_empty" : running ? "" : "water_idle";
     }
 
     private void measureHeat(ServerLevel level, TeamDataHolder team, ProjectRequirement task) {

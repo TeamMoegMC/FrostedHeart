@@ -19,14 +19,18 @@
 
 package com.teammoeg.frostedresearch.knowledge;
 
+import blusunrize.immersiveengineering.api.multiblocks.MultiblockHandler;
 import blusunrize.immersiveengineering.api.multiblocks.MultiblockHandler.IMultiblock;
 import blusunrize.immersiveengineering.api.multiblocks.TemplateMultiblock;
+import com.teammoeg.frostedresearch.ResearchHooks;
 import com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
@@ -114,6 +118,19 @@ public final class LockedAccessHints {
             if (found * 3 >= parts.size() * 2L) return true;
         }
         return false;
+    }
+
+    /**
+     * Whether a hammer blow on this side of the block would put together a machine that stands here but that the player may
+     * not build yet.
+     */
+    public static boolean refusesMachine(Player player, BlockPos clicked, Direction side) {
+        var level = player.level();
+        var state = level.getBlockState(clicked);
+        // IE takes a blow from above or below as one from where the player stands.
+        var front = side.getAxis().isVertical() ? player.getDirection().getOpposite() : side;
+        return MultiblockHandler.getMultiblocks().stream().anyMatch(multiblock -> multiblock.isBlockTrigger(state, front, level)
+                && !ResearchHooks.canFormMultiblock(player, multiblock) && stands(multiblock, level, clicked));
     }
 
     /**

@@ -2,7 +2,7 @@
   "block.frostedheart.cast_iron_assembly_table": "铸铁装配台",
   "assembly.frostedheart.start": "从中央开始，配方见 JEI",
   "assembly.frostedheart.take": "空手右键中央取走成品",
-  "assembly.frostedheart.locked": "尚未掌握 %s 的制造方法",
+  "assembly.frostedheart.locked": "%s怎么造，我们还没研究出来。",
   "assembly.frostedheart.team": "这件工件由其他队伍装配",
   "assembly.frostedheart.confirm": "三秒内再次潜行空手右键中央，拆开并取回材料",
   "assembly.frostedheart.reset": "潜行空手右键中央可拆开工件",

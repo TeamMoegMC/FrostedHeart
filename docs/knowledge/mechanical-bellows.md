@@ -1,7 +1,7 @@
 # 机械风箱
 
 - Status: 齐备，正式整合包生存游玩待验
-- Last verified: 2026-12-20
+- Last verified: 2026-12-28（在整合包客户端里照本页走过一遍。细节按 2026-12-20 的源码核对）
 - Scope: 《冬季救援》机械风箱研究与旧档接续
 - Code anchors: `BlockBellowsMixin_ResearchTrial`、`IdeaAcquisitionService.fire`、`frostedheart:manual_bellows_blow`、`the_winter_rescue:effective_airflow`、`the_winter_rescue:mechanical_bellows`
 

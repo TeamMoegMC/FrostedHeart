@@ -24,7 +24,7 @@
 | 主手或副手拿放大镜 | 长按使用键（默认右键，支持 Shift），优先观察世界目标；无目标时检视另一只手 | 物品 30 tick，1.5 秒；方块和普通实体 60 tick |
 | 背包或容器中，光标拿放大镜 | 在实际物品槽上长按右键，支持 Shift | 30 tick，1.5 秒 |
 
-放大镜为 `frostedresearch:magnifying_glass`，tooltip「用于细致观察物品」，堆叠上限 1，无耐久或使用消耗。配方为各一件玻璃板、铜锭、木棍的无序合成，亦在研究创造栏中。其物品半时长由 `ObservationSessions.MAGNIFIED_ITEM_TICKS = DURATION_TICKS / 2` 决定；物品以外不加速。服务器 TPS 下降时实际等待会变长。
+放大镜为 `frostedresearch:magnifying_glass`，tooltip「长按右键，凑近了看。」，堆叠上限 1，无耐久或使用消耗。配方为各一件玻璃板、铜锭、木棍的无序合成，亦在研究创造栏中。其物品半时长由 `ObservationSessions.MAGNIFIED_ITEM_TICKS = DURATION_TICKS / 2` 决定；物品以外不加速。服务器 TPS 下降时实际等待会变长。
 
 掉落物使用额外射线选取，因为原版 `ItemEntity` 不参与普通准星实体选取；只在最近世界命中之前寻找掉落物。观察锁定该掉落物 UUID，最终生成 `Observation.Type.ITEM`，采用与手持、容器、绘图台相同的 `ItemRetrieval.observe` 采样。观察研究笔记载体仍被排除，应读取其内容。
 
@@ -60,7 +60,7 @@ ID。
 | `temperature`                  | `WorldTemperature.getTempAtBlock(world, targetBlockPos)`，有效读数为有限的摄氏度数值                                    |
 | `climate_event`, `climate_level`, `climate_event_start` | 读目标所在区块预报栏当前格的色带（`WorldClimate#forecastBandNow`），冷色段为寒潮 `cold_wave`，暖色段为暖流 `warm_current`，其余为 `normal`。事件开始时间取 `WorldClimate.eventSourcesAt`，平常天气不适用。记录窗口在寒潮或暖流期间多显示一行 |
 | `temperature_type`             | 与数值温度同一次采样；分类阈值见下文                                                                              |
-| `time_period`                  | 同一 `WorldClockSource` 小时的时段分类                                                                   |
+| `time_period`                  | 由 `WorldClockSource` 的小时加六得到钟表上的钟点再分类：气候时钟的 0 时是日出，相当于早上六点                                                                   |
 | `block_state.<property>`       | 仅方块观察，完成时实际 `BlockState` 每个属性的名称和值                                                              |
 | `entity_instance`              | 仅实体观察，目标实体 UUID；不与记录 ID 混淆                                                                      |
 | `item_block`                   | 仅方块物品检索，对应方块类型；不推断放置后的状态                                                                        |
@@ -95,7 +95,7 @@ ID。
 | `context.multiblock` | 任意已成形 IE 多方块的部件：多方块唯一名，如一级能量塔为 `frostedheart:multiblocks/generator`；按 `IETemplateMultiblock#getBlock()` 从成形方块反查，焦炉、合金炉等也适用。成形后的塔每个位置都是方块 `frostedheart:generator_t1`，瞄准任何部位都能读到。不显示 |
 | `context.multiblock_owner` | 有归属的多方块：`own`（观察者所在队伍）、`other` 或 `none`（无人成形，如假玩家）。本模组的结构和 16 种工业机器都记得由哪个队伍搭成，机器的名单见 `OwnerableStateMixin`。加入这项记录以前搭好的机器是 `none` |
 | `context.generator` | 能量塔：`burning`、`idle`、`broken`（损坏）或 `overdrive`（过载） |
-| `context.heating` | 能量塔以外的供暖结构，目前是蒸汽加热器：`active`（正在散热）或 `idle`。断汽后 2 秒内仍算 `active`。摘要写成「当时有蒸汽供暖。」或「当时没有蒸汽供暖。」 |
+| `context.heating` | 能量塔以外的供暖结构，目前是蒸汽加热器：`active`（正在散热）或 `idle`。断汽后 2 秒内仍算 `active`。摘要写成「当时通着汽，烫手。」或「当时没通汽，冰凉。」 |
 | `field.machine_runs` | 加工机器搭成以来跑完配方的次数，拆掉重搭从零算起。16 种工业机器里有 13 种计数，见 `MachineRunStateMixin`、`IndustryMachineRunMixin`、`SawmillRunMixin` 和 `RotaryKilnRunMixin`；装配机、改良高炉和工业蒸汽轮机没有这一项。摘要写成「它还没开过工。」或「它已经干完3回活了。」 |
 | `field.generator_temperature_level`、`field.generator_range_level`、`field.generator_radius` | 能量塔的温度等级、范围等级和当前供暖半径（格） |
 | `context.town_building` | 城镇建筑核心方块：建筑类型 ID，如 `house`、`warehouse`、`mine`、`huntingBase` |
@@ -107,7 +107,7 @@ ID。
 | `field.town_lowest_nutrition` | 仅住宅：住户四项营养里的最低值，无住户时未知。不显示 |
 | `context.refugee_word` | 流浪难民和村民：他管玩家手里的东西叫什么，`bread`、`water`、`fire`、`none` 或 `too_young`。摘要写成「看见吃的，他说：“Khleb。”」一类的话，见[难民与左轮](refugees-and-stories.md#他说的是哪个词) |
 
-标「不显示」的字段只供研究条件判断：多方块唯一名是内部 ID；两项营养字段不显示，是为了保留营养视野的锁定。`block_state.lit` 平常写成「当时正燃着火。」或「当时没有燃火。」。`block_state.state=extended` 和 `block_state.extended=true` 写成「活塞杆伸在外面。」。不靠火发亮的东西另有说法：城镇建筑核心写「当时有蒸汽供暖。」，蒸汽核心写「当时正转着。」。要给别的方块换说法，在语言文件里加 `gui.frostedresearch.journal.observation.lit.<命名空间>.<路径>` 和对应的 `unlit` 两行。城镇字段只在观察核心方块时出现，观察房间里的其他方块读不到所属建筑。居民目前不能被观察。
+标「不显示」的字段只供研究条件判断：多方块唯一名是内部 ID；两项营养字段不显示，是为了保留营养视野的锁定。`block_state.lit` 平常写成「当时正燃着火。」或「当时没有燃火。」。`block_state.state=extended` 和 `block_state.extended=true` 写成「活塞杆伸在外面。」。不靠火发亮的东西另有说法：城镇建筑核心写「当时屋里通着蒸汽，挺暖和。」，蒸汽核心写「当时正转着。」。要给别的方块换说法，在语言文件里加 `gui.frostedresearch.journal.observation.lit.<命名空间>.<路径>` 和对应的 `unlit` 两行。城镇字段只在观察核心方块时出现，观察房间里的其他方块读不到所属建筑。居民目前不能被观察。
 
 ### 汤锅里的水正在沸腾
 

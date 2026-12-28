@@ -11,11 +11,14 @@ import com.teammoeg.frostedresearch.knowledge.model.KnowledgeElement;
 import com.teammoeg.frostedresearch.knowledge.model.KnowledgeKey;
 import com.teammoeg.frostedresearch.knowledge.state.AcquisitionSource;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -199,6 +202,17 @@ public final class BlastTrialBlock extends Block implements EntityBlock {
                 KnowledgeService.forTeam(team, level.getGameTime())
                     .recordObservationTask(run, charge.task);
         }
+    }
+
+    /** The mouth of the furnace shows on one side only. Smoke and sparks at the top tell from anywhere that it burns. */
+    @Override
+    public void animateTick(BlockState state, Level level, BlockPos pos, RandomSource random) {
+        if (!state.getValue(BlockStateProperties.LIT)) return;
+        double x = pos.getX() + .5, y = pos.getY() + 1.05, z = pos.getZ() + .5;
+        if (random.nextInt(8) == 0)
+            level.playLocalSound(x, y, z, SoundEvents.BLASTFURNACE_FIRE_CRACKLE, SoundSource.BLOCKS, 1, 1, false);
+        level.addParticle(ParticleTypes.LARGE_SMOKE, x + random.nextDouble() * .4 - .2, y, z + random.nextDouble() * .4 - .2, 0, .05, 0);
+        level.addParticle(ParticleTypes.FLAME, x + random.nextDouble() * .4 - .2, y, z + random.nextDouble() * .4 - .2, 0, .02, 0);
     }
 
     @Override

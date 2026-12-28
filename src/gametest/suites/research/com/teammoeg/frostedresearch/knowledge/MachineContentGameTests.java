@@ -24,8 +24,14 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
@@ -39,6 +45,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import static com.teammoeg.frostedheart.content.research.TwrKnowledgeFixtures.SOURCE;
 import static com.teammoeg.frostedheart.content.research.TwrKnowledgeFixtures.id;
@@ -255,6 +262,36 @@ public final class MachineContentGameTests {
                     machine.opens.keySet().forEach(result -> learn(service, result));
                     h.assertTrue(allowed(actor.player).equals(kept), machine.name + " keeps its machines");
                 }
+            }
+        });
+    }
+
+    /**
+     * A blow on a machine the team cannot build yet leaves every part as it was laid. The belt that starts an assembler or a
+     * bottling machine would otherwise turn, and the same hammer could not put the machine together after the study.
+     */
+    @GameTest(template = "phase0a_empty", batch = "machine_hammer")
+    public static void refusedHammerLeavesTheMachineAsLaid(GameTestHelper h) throws IOException {
+        withDesigns(h, LEGACY, () -> {
+            var level = h.getLevel();
+            var origin = h.absolutePos(new BlockPos(7, 1, 7));
+            var hammer = stack("immersiveengineering:hammer", 1);
+            try (var actor = new TrialKilnGameTests.PlayerFixture(h)) {
+                var service = KnowledgeService.forPlayer(actor.player);
+                MACHINES.forEach(machine -> machine.opens.forEach((result, target) -> {
+                    if (!target.contains(":multiblocks/") || !(multiblock(target) instanceof TemplateMultiblock structure)) return;
+                    var parts = structure.getStructure(level);
+                    parts.forEach(part -> level.setBlockAndUpdate(origin.offset(part.pos()), part.state()));
+                    var trigger = origin.offset(structure.getTriggerOffset());
+                    var blow = new UseOnContext(actor.player, InteractionHand.MAIN_HAND, new BlockHitResult(Vec3.atCenterOf(trigger), Direction.SOUTH, trigger, false));
+                    Supplier<List<BlockState>> standing = () -> parts.stream().map(part -> level.getBlockState(origin.offset(part.pos()))).toList();
+                    var laid = standing.get();
+                    h.assertTrue(hammer.onItemUseFirst(blow) == InteractionResult.FAIL && standing.get().equals(laid), target + " stays as it was laid");
+                    learn(service, result);
+                    h.assertTrue(hammer.onItemUseFirst(blow) == InteractionResult.SUCCESS && !standing.get().equals(laid), target + " goes together after the study");
+                    // Breaking a formed machine puts its parts back once.
+                    for (int i = 0; i < 2; i++) parts.forEach(part -> level.setBlockAndUpdate(origin.offset(part.pos()), Blocks.AIR.defaultBlockState()));
+                }));
             }
         });
     }

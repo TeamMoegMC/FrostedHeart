@@ -85,7 +85,7 @@ public final class ObservationPresentation {
         if (string(o, "block_state.state").equals("extended") || string(o, "block_state.extended").equals("true"))
             lines.add(t("observation.extended"));
         String heating = string(o, "context.heating");
-        if (!heating.isEmpty()) lines.add(t(heating.equals("active") ? "observation.heated" : "observation.unheated"));
+        if (!heating.isEmpty()) lines.add(t(heating.equals("active") ? "observation.heater_hot" : "observation.heater_cold"));
         if (knownNumber(o, "field.machine_runs")) lines.add(integer(o, "field.machine_runs").equals("0")
                 ? t("observation.machine_new") : t("observation.machine_runs", integer(o, "field.machine_runs")));
         if ("boiling_water".equals(string(o, "context.stew_pot"))) lines.add(t("observation.boiling_water"));

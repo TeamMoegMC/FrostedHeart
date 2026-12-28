@@ -518,12 +518,17 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
         return GenerateInfo.toolLevel(calculationLevel) > 0;
     }
 
+    /** Whether the pen on the desk writes finely enough for this calculation, however little is left in it. */
+    @OnlyIn(Dist.CLIENT)
+    public boolean hasFittingPen() {
+        ItemStack is = inventory.getStackInSlot(INK_SLOT);
+        return is.getItem() instanceof IPen pen && pen.getLevel(is, ClientUtils.getPlayer()) >= GenerateInfo.toolLevel(calculationLevel);
+    }
+
     @OnlyIn(Dist.CLIENT)
     public boolean isInkSatisfied(int val) {
         ItemStack is = inventory.getStackInSlot(INK_SLOT);
-        if (is.isEmpty() || !(is.getItem() instanceof IPen)) return false;
-        IPen pen = (IPen) is.getItem();
-        return pen.getLevel(is, ClientUtils.getPlayer()) >= GenerateInfo.toolLevel(calculationLevel) && pen.canUse(ClientUtils.getPlayer(), is, val);
+        return hasFittingPen() && ((IPen) is.getItem()).canUse(ClientUtils.getPlayer(), is, val);
     }
 
     @OnlyIn(Dist.CLIENT)
