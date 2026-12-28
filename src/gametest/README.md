@@ -242,10 +242,12 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 
 [出行、牧养与动态结构](../../docs/knowledge/survival-gear.md)使用 `frostedresearch_survival_gear`（`SurvivalGearGameTests`）。它检查八项研究的想法来源、绘图台联络、借出和收回、试用时认什么和不认什么、旧档承接，并照标注画完背心和剪叉升降架两张图纸。背心和笼子写下的内容在 `CarriedItemObservationGameTests`（`frostedheart_knowledge_views`）里查。
 
+[难民与左轮](../../docs/knowledge/refugees-and-stories.md)使用 `frostedresearch_story_studies`（`StoryStudyGameTests`）。它让测试玩家和真的难民、村民谈话，检查四种谈话结果各留下哪个想法、举起的东西叫哪个词、好感怎样加减，再走完五项研究，核对旧档承接，并照标注画完转轮。
+
 读整合包数据的测试用 `PackTags` 临时绑定整合包的 `research/` 标签，测完恢复。测试服没装的模组，条目留空。
 
 ```bash
-./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedresearch_mainline_content,frostedresearch_machine_content,frostedresearch_tower_upgrades,frostedresearch_survival_gear,frostedresearch_electron_content,frostedresearch_guidance -PgameTestDirectory=build/mainline-tests/run
+./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedresearch_mainline_content,frostedresearch_machine_content,frostedresearch_tower_upgrades,frostedresearch_survival_gear,frostedresearch_story_studies,frostedresearch_electron_content,frostedresearch_guidance -PgameTestDirectory=build/mainline-tests/run
 ```
 
 自动随想用例还覆盖无手写文案时的三级提示、档案变化与读档、手写覆盖、另一个可获得的想法、并行规则及同一份记录不能重复计数。

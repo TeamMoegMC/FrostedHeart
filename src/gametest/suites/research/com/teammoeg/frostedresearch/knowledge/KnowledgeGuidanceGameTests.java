@@ -138,6 +138,28 @@ public final class KnowledgeGuidanceGameTests {
         return snap;
     }
 
+    /** An idea that only some players' deeds bring about may opt out of hints; forgetting to write them is still reported. */
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void anIdeaMayOptOutOfHints(GameTestHelper h) {
+        var previous = KnowledgeDefinitions.current();
+        try {
+            var grave = id("grave");
+            for (boolean hinted : new boolean[]{true, false}) for (boolean written : new boolean[]{true, false}) {
+                var acquisition = new IdeaAcquisition(List.of(new IdeaAcquisition.Trigger(id("killed"), Optional.empty())),
+                        List.of(), List.of(), Optional.of(1.0), Optional.empty(), List.of(), hinted);
+                var snap = new KnowledgeDefinitions.Snapshot(0, Map.of(grave, new IdeaDefinition("Grave", "", List.of(), List.of(),
+                        true, acquisition, written ? List.of("grave.h1") : List.of())), Map.of(), Map.of(), Map.of(), Map.of(), List.of());
+                h.assertTrue(KnowledgeLivenessValidator.validate(snap).isEmpty() == (written || !hinted),
+                        "a missing hint is reported unless the idea opted out: hinted " + hinted + ", written " + written);
+                KnowledgeDefinitions.install(snap);
+                var service = new KnowledgeService(UUID.randomUUID(), new KnowledgeState(), 1, () -> {});
+                h.assertTrue(KnowledgeGuidance.reachableFrontier(service, null).size() == (hinted && written ? 1 : 0),
+                        "an idea without hints is never pointed at: hinted " + hinted + ", written " + written);
+            }
+            h.succeed();
+        } finally { KnowledgeDefinitions.install(previous); }
+    }
+
     /** Exercise the actual journal serialization, dream replies, save/load and changing archive. */
     @GameTest(template = "empty", timeoutTicks = 40)
     public static void automaticHintsTrackLiveRecordsAndRespectAuthoredOverrides(GameTestHelper h) {

@@ -47,7 +47,8 @@ import javax.annotation.Nullable;
  *   <li>天气预报天数（声明基础视野 {@code days_1} 时未掌握不显示，否则默认 1 天 → {@code days_3} 3 天 → {@code days_5} 5 天）；</li>
  *   <li>作物耐寒与温区透视（支持通配、方块标签系列、单方块视图）；</li>
  *   <li>食物精确营养占比与城镇住宅营养诊断/菜单推荐（{@code frostedheart:food_nutrition}）；</li>
- *   <li>红外热成像扫描半径（默认 8 → 16 → 32 → 64 格，可通过服务端配置调整）。</li>
+ *   <li>红外热成像扫描半径（默认 8 → 16 → 32 → 64 格，可通过服务端配置调整）；</li>
+ *   <li>能否听懂难民和村民的话（{@code frostedheart:refugee_language}）。</li>
  * </ul>
  * 所有视野家族均遵守「未声明保持原样」准则：若当前启用的 {@code Finding} 中未声明某视野家族（或未声明匹配该作物的视图），保持原有无限制表现。
  */
@@ -71,6 +72,9 @@ public final class KnowledgeViews {
     public static final String CROP_TEMPERATURE_BLOCK_PREFIX = "crop_temperature/block/";
 
     public static final ResourceLocation FOOD_NUTRITION = new ResourceLocation(NAMESPACE, "food_nutrition");
+
+    /** Understanding what refugees and villagers say; without it they do not trade. */
+    public static final ResourceLocation REFUGEE_LANGUAGE = new ResourceLocation(NAMESPACE, "refugee_language");
 
     public static final String INFRARED_PREFIX = "infrared_view/";
     public static final ResourceLocation INFRARED_TIER_1 = new ResourceLocation(NAMESPACE, "infrared_view/tier_1");
@@ -223,6 +227,14 @@ public final class KnowledgeViews {
 
     public static int infraredScanRadius(ServerPlayer player) {
         return infraredScanRadius(serverProjection(player), KnowledgeInfoLocks.bypassesServer(player));
+    }
+
+    /**
+     * Whether the player's team understands refugees and villagers. Creative mode does not help here: this is about what
+     * the others say, not about information hidden from the player.
+     */
+    public static boolean speaksRefugeeLanguage(ServerPlayer player) {
+        return serverProjection(player).isViewAllowed(REFUGEE_LANGUAGE);
     }
 
     /** Dist-safe query usable from common tooltip/UI code on both logical server and client. */

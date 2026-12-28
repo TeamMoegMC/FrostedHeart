@@ -24,9 +24,11 @@ import java.util.function.Supplier;
 import com.teammoeg.chorda.dataholders.team.CTeamDataManager;
 import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
 import com.teammoeg.chorda.network.CMessage;
+import com.teammoeg.frostedheart.content.research.KnowledgeViews;
 import com.teammoeg.frostedheart.content.town.citizen.sync.C2SCitizenActionPacket;
 import com.teammoeg.frostedheart.content.town.resident.Resident;
 import com.teammoeg.frostedheart.content.town.resident.WanderingRefugee;
+import com.teammoeg.frostedheart.content.trade.TradeTalk;
 import com.teammoeg.frostedresearch.api.TeamResearchService;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeRuntime;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeService;
@@ -84,7 +86,10 @@ public class WanderingRefugeeDiscussMessage implements CMessage {
             var topic = service.state().dreamTopic(player.getUUID());
             var res = service.discussDetailed(player.getUUID(), refugee.getUUID(), topic, day, education);
             TeamResearchService.flush(holder);
+            boolean understood = KnowledgeViews.speaksRefugeeLanguage(player);
+            if (!understood) player.displayClientMessage(Component.translatable("message.frostedheart.wandering_refugee.discuss.gestures"), false);
             player.displayClientMessage(C2SCitizenActionPacket.formatDiscussionReply(name, res, education, service.hasOpenIdea()), false);
+            if (!understood) TradeTalk.notUnderstood(player);
         });
         ctx.get().setPacketHandled(true);
     }

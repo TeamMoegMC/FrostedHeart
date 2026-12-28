@@ -24,15 +24,17 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.UUID;
 
+import com.teammoeg.chorda.dataholders.team.CTeamDataManager;
+import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
 import com.teammoeg.chorda.util.CUtils;
 import com.teammoeg.frostedheart.bootstrap.common.FHEntityTypes;
 import com.teammoeg.frostedheart.content.climate.gamedata.climate.WorldClimate;
+import com.teammoeg.frostedheart.content.research.KnowledgeModifiers;
+import com.teammoeg.frostedheart.content.research.KnowledgeViews;
 import com.teammoeg.frostedheart.content.trade.gui.TradeContainer;
 import com.teammoeg.frostedheart.content.trade.policy.TradePolicy;
 import com.teammoeg.frostedheart.content.trade.policy.snapshot.PolicySnapshot;
 import com.teammoeg.frostedheart.util.Lang;
-import com.teammoeg.frostedresearch.api.ResearchDataAPI;
-import com.teammoeg.frostedresearch.data.ResearchVariant;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -160,11 +162,12 @@ public class FHVillagerData implements MenuProvider {
         RelationList list = new RelationList();
         PlayerRelationData player = relations.getOrDefault(pe.getUUID(), PlayerRelationData.EMPTY);
         list.put(RelationModifier.FOREIGNER, -10);
-        if (!ResearchDataAPI.isResearchComplete(pe, TradeConstants.VILLAGER_LANGUAGE_RESEARCH_ID))
-            list.put(RelationModifier.UNKNOWN_LANGUAGE, -20);
-        else
+        TeamDataHolder team = pe instanceof ServerPlayer sp ? CTeamDataManager.get(sp) : null;
+        if (pe instanceof ServerPlayer sp && KnowledgeViews.speaksRefugeeLanguage(sp))
             list.put(RelationModifier.KNOWN_LANGUAGE, +10);
-        list.put(RelationModifier.CHARM, (int) ResearchDataAPI.getVariantDouble(pe, ResearchVariant.VILLAGER_RELATION));
+        else
+            list.put(RelationModifier.UNKNOWN_LANGUAGE, -20);
+        if (team != null) list.put(RelationModifier.CHARM, (int) KnowledgeModifiers.villagerRelationship(team));
         int killed=0;
         
         if(getStats(pe)!=null) {
@@ -172,7 +175,7 @@ public class FHVillagerData implements MenuProvider {
             killed += getStats(pe).getValue(Stats.ENTITY_KILLED.get(FHEntityTypes.WANDERING_REFUGEE.get()));
             killed += getStats(pe).getValue(Stats.ENTITY_KILLED.get(EntityType.WANDERING_TRADER));
         }
-        int kdc = (int) Math.min(killed, ResearchDataAPI.getVariantDouble(pe, ResearchVariant.VILLAGER_FORGIVENESS));
+        int kdc = team == null ? 0 : (int) Math.min(killed, KnowledgeModifiers.villagerForgiveness(team));
         list.put(RelationModifier.KILLED_HISTORY, (killed - kdc) * -5);
         if (parent instanceof Villager villager) {
             if (villager.getGossips().getReputation(pe.getUUID(), e -> e == GossipType.MINOR_NEGATIVE) > 0)

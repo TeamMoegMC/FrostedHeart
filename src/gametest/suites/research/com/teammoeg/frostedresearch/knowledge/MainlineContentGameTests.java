@@ -81,6 +81,9 @@ public final class MainlineContentGameTests {
         KnowledgeKey idea() { return KnowledgeKey.idea(id(name)); }
     }
 
+    /** Namespaces of recipes that only the pack's KubeJS scripts write. */
+    private static final Set<String> PACK = Set.of(TwrKnowledgeFixtures.NS, "twr");
+
     private static final List<Study> STUDIES = List.of(
             new Study("crushing_wheel", List.of("mechanical_crafter_design", "powered_millstone_design"),
                     List.of("block create:millstone", "item frostedheart:raw_magnesite"), "teeth", "fit_teeth", NestingGame.FILL, 0, false,
@@ -155,7 +158,7 @@ public final class MainlineContentGameTests {
             var manager = h.getLevel().getRecipeManager();
             var standIns = KnowledgeDefinitions.current().results().values().stream().map(ResultDefinition::result)
                     .filter(ResearchResult.Design.class::isInstance).flatMap(design -> ((ResearchResult.Design) design).recipes().stream())
-                    .distinct().filter(recipe -> recipe.getNamespace().equals(TwrKnowledgeFixtures.NS) && manager.byKey(recipe).isEmpty())
+                    .distinct().filter(recipe -> PACK.contains(recipe.getNamespace()) && manager.byKey(recipe).isEmpty())
                     .map(recipe -> new ShapelessRecipe(recipe, "", CraftingBookCategory.MISC, new ItemStack(Items.STICK),
                             NonNullList.withSize(1, Ingredient.of(Items.STICK)))).toList();
             withRecipes(h, standIns, check);

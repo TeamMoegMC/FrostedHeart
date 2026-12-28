@@ -328,6 +328,8 @@ def sync(args):
     for name in changed:
         steps.setdefault(next(how for prefix, how in RELOAD if name.startswith(prefix)), []).append(name)
     in_world = send(str(BRIDGE), "state", 60).get("state", {}).get("inWorld")
+    game_log = GAME / "logs" / "latest.log"
+    seen = game_log.stat().st_size
     for how, names in steps.items():
         print(", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else ""))
         if not how:
@@ -337,6 +339,12 @@ def sync(args):
         else:
             for command in how:
                 print("  " + brief(send(str(BRIDGE), command, 300)))
+    # One wrong knowledge file keeps all of them from loading, and the game only says so in its log.
+    with open(game_log, encoding="utf-8", errors="replace") as log:
+        log.seek(seen)
+        for line in log:
+            if "Knowledge definitions: " in line:
+                print("  refused: " + line.split("Knowledge definitions: ", 1)[1].strip())
 
 
 def status(args):

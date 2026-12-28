@@ -125,6 +125,7 @@ public abstract class VillagerMixin extends AbstractVillager implements Villager
                         }
                     }
 
+                    TradeTalk.happened((ServerPlayer) playerIn, list);
                     // always open screen though
                     playerIn.awardStat(Stats.TALKED_TO_VILLAGER);
                     setTradingPlayer(playerIn);

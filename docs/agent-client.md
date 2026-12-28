@@ -50,7 +50,7 @@ python3 Scripts/pack_client.py sync
 | 改了什么 | `sync` 做什么 |
 |---|---|
 | `kubejs/assets` 的文案和贴图 | 重载资源，约 10 秒 |
-| `kubejs/data`、`kubejs/server_scripts`、`config/fhresearches`、`config/fhscenario` | 重载数据，约 3 秒，并带回 KubeJS 脚本有没有报错 |
+| `kubejs/data`、`kubejs/server_scripts`、`config/fhresearches`、`config/fhscenario` | 重载数据，约 3 秒，并带回 KubeJS 脚本有没有报错，以及哪份研究定义被拒收（`refused:`）。有一份写错，整套新定义都不生效 |
 | `config/ftbquests` | 重载任务书 |
 | `kubejs/client_scripts`、`config/fhtips` | 重载客户端脚本或提示 |
 | 启动脚本、其他配置 | 告诉你要重启：先 `stop`，再 `start --no-build` |

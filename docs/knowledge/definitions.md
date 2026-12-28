@@ -40,6 +40,8 @@ subject 描述当次行为载荷，required / optional 查询有效档案；不�
 内置事件使用 `frostedresearch` 命名空间。`item_obtained`、`item_used` 携带物品观察。`block_interacted` 在服务端接受右键操作后携带方块观察，`block_attacked` 在服务端收到一次左键起手时携带方块观察。`observation_completed` 携带当次采样，`knowledge_learned` 携带入档的 KnowledgeElement。
 `example:field_work` 这类外部事件可不带载荷，或带同一有类型元素。无联络规则的想法仍可行为获得。
 
+`acquisition.hinted` 默认 `true`。写成 `false` 后，梦境、讨论和细想都不会提起这个想法，也不要求写 `hints`。它用在只有一部分玩家才会遇到的事上：杀过人才会有的想法，不该拿去提示没杀过人的玩家。
+
 两种方块事件均支持 `interaction`。必填的 `block` 接受方块 ID 或以 `#` 开头的方块标签。可选的 `sneaking` 匹配潜行状态，`held` 匹配操作手里的物品，`contains` 匹配目标方块无方向 `ForgeCapabilities.ITEM_HANDLER` 中任一非空槽。两个物品条件都使用配方 Ingredient 格式。服务端在交互开始时同时检查这些条件，因此最后一次使用消耗的工具或材料也能匹配。
 
 例如，下面的入口在玩家用锤左击装着铁锭的树桩时判定。可选正整数 `actions_per_batch` 默认为 1。填写 3 会把该入口的概率分摊到三次敲击，每击都有机会获得想法。公式见[行为概率](state-and-api.md#m2-行为事件与短联络)。
@@ -173,7 +175,7 @@ research topic 内。类型效果结构见 [成果与权限](../research/results
 }
 ```
 
-同一个键上，学会的改良相加（`KnowledgeProjection.modifier`）。键由使用数值的机器定义，没有机器读的键不起作用。现有的三个键见[能量塔改良](tower-upgrades.md#数值怎样算)。
+同一个键上，学会的改良相加（`KnowledgeProjection.modifier`）。键由使用数值的机器定义，没有机器读的键不起作用。塔的三个键见[能量塔改良](tower-upgrades.md#数值怎样算)，难民好感的两个键见[难民与左轮](refugees-and-stories.md#他们怎么看玩家)。
 
 **图标必填。** 数据包里的想法、成果与研究项目都要写 `icon`，加载数据包时缺了就报错，本次知识定义整个不生效，保留上一份（见 [`KnowledgeDefinitions#iconErrors`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/KnowledgeDefinitions.java)）。物品 ID 不存在只记警告，界面画占位图标。代码里构造的定义不受此限，没写图标的成果按效果推断（设计取第一张配方的产物，建造取多方块触发位置的方块，工法取第一个可用方块，没有方块时取能做该动作的工具，原型取原型物品，见 [`ResultIcons`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/ResultIcons.java)）。
 
@@ -568,7 +570,7 @@ count范围为1～2147483647，阈值范围为0～2147483647，必须是数值�
 `independentRecords` 默认 1，`equivalent` 默认未知；未知等价性保留记录。只有扩展明确确认记录可互换，才允许它参与观察去重。注销或更新用途递增定义版本，后续状态查询重新判断用途。
 
 重载先解析所有定义并校验数量、名称、字段类型、引用和条件，再整体安装新 `Snapshot`（同时预构建 `linksByOutput`、`projectsByIdea` 只读索引）。错误通过 `ReloadResult.diagnostics`
-汇总，原快照继续生效。成功提交递增 `revision`；重载本身不删除任何队伍历史。快照安装完成后，[`KnowledgeLivenessValidator.validate`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/KnowledgeLivenessValidator.java) 会以非阻断警告日志检查每个启用且非纯旧档桥接的想法是否具备获取途径与至少一条提示，并从 `initialKnowledge` 做非观察前置可达性不动点模拟以发现断链或循环死锁；正式数据包可通过 GameTest 对该列表做零警告强断言。`KnowledgeState.reconcileHints(rules, ideas)` 会在读档与重载时同步校对联络规则提示与 `idea_hint/` 想法提示的译键迁移。
+汇总，原快照继续生效。成功提交递增 `revision`；重载本身不删除任何队伍历史。快照安装完成后，[`KnowledgeLivenessValidator.validate`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/KnowledgeLivenessValidator.java) 会以非阻断警告日志检查每个启用且非纯旧档桥接的想法是否具备获取途径与至少一条提示（`hinted: false` 的不要求提示），并从 `initialKnowledge` 做非观察前置可达性不动点模拟以发现断链或循环死锁；正式数据包可通过 GameTest 对该列表做零警告强断言。`KnowledgeState.reconcileHints(rules, ideas)` 会在读档与重载时同步校对联络规则提示与 `idea_hint/` 想法提示的译键迁移。
 
 想法和成果的内容定义独立于产生路径。删除联络路径不会仅因失去生产者而使仍存在的定义失效；加载器允许这样的存量定义。定义缺失/停用与当前观察用途变化的休眠行为，由统一知识服务查询决定。
 
@@ -596,14 +598,14 @@ M3-A：ProjectRequirement.type=sample 使用 sample.experiment 与 sample.item�
 ```
 
 数组用于多项旧研究并入同一个新项目。每项的 `research` 是旧 JSON 文件名得到的字符串 ID。
-`effects` 的键是旧效果 nonce。effects 必须非空，目标属于本项目 results，支持 Design、Construction 和带工具动作的 Procedure。同一 Design 可承载多条生产配方。
+`effects` 的键是旧效果 nonce。effects 必须非空，目标属于本项目 results，支持 Design、Construction、带工具动作的 Procedure、改良成果 Prototype，以及至少声明一个视野的 Finding。同一 Design 可承载多条生产配方。
 映射成果必须启用、understanding 为空；Design 的每个 recipe 必须在当前服务器 RecipeManager 中存在，
 Construction 的每个 multiblock 必须能由 IE `MultiblockHandler.getByUniqueName` 解析；partial_idea 也必须存在且启用。
 每个旧 ID 有一个主项目，承担下游前置。其他项目可以通过 `import_only: true` 承接各自的旧配方效果和完成记录。`legacy_replacement.completion_findings` 指定完整旧研究承接的发现。它可以引用项目最终成果或阶段成果。对于改版前已经完成新项目的队伍，旧档桥接只补列在顶层 `results` 的发现。重复的主项目映射会停用该替换。缺任一映射定义或目标时记录诊断，保留旧入口；最终 recipes/tags、
 队伍加载与登录重新核对。映射成果/想法引用缺席属于桥接局部不可用，不以保留上一快照的方式留住已失效替换。
 其他项目引用错误仍遵守现有原子重载验证。
 
-映射可用 `carry_item_rewards: true` 在新研究详情开放原项目的实物奖励。旧档已完成或新项目已完成的队伍都能领取，领取状态沿用旧项目的效果 nonce。缺省为 false，旧研究已完成队伍仍可走原项目的领奖入口。
+映射可用 `carry_item_rewards: true` 在新研究详情开放原项目的实物奖励。旧档已完成或新项目已完成的队伍都能领取，领取状态沿用旧项目的效果 nonce。缺省为 false，旧研究已完成队伍仍可走原项目的领奖入口。再加 `legacy_rewards_only: true`，就只发给旧档里完成过原项目的队伍，新做完的队伍不发。
 
 运行时桥接和回执语义见 [状态与 API](state-and-api.md#旧研究承接与完成等价查询m3-b)。
 

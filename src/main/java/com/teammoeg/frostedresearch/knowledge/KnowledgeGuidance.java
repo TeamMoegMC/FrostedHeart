@@ -275,7 +275,7 @@ public final class KnowledgeGuidance {
             if (rule.inspirationOutput()) continue;
             ResourceLocation ideaId = rule.output();
             IdeaDefinition idea = snapshot.ideas().get(ideaId);
-            if (idea == null || !idea.enabled()) continue;
+            if (idea == null || !idea.enabled() || !idea.acquisition().hinted()) continue;
             KnowledgeKey ideaKey = KnowledgeKey.idea(ideaId);
             if (state.archive().contains(ideaKey) || state.inbox().contains(ideaKey)) continue;
             if (!understandingMet(idea, activeKeys)) continue;
@@ -314,7 +314,7 @@ public final class KnowledgeGuidance {
         for (var entry : snapshot.ideas().entrySet()) {
             ResourceLocation ideaId = entry.getKey();
             IdeaDefinition idea = entry.getValue();
-            if (!idea.enabled() || idea.hints().isEmpty()) continue;
+            if (!idea.enabled() || !idea.acquisition().hinted() || idea.hints().isEmpty()) continue;
             if (idea.acquisition().triggers().isEmpty() && !snapshot.linksByOutput(ideaId).isEmpty()) continue;
             KnowledgeKey ideaKey = KnowledgeKey.idea(ideaId);
             if (state.archive().contains(ideaKey) || state.inbox().contains(ideaKey)) continue;

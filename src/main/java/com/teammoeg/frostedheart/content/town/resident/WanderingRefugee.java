@@ -37,6 +37,7 @@ import com.teammoeg.frostedheart.content.trade.RelationList;
 import com.teammoeg.frostedheart.content.trade.RelationModifier;
 import com.teammoeg.frostedheart.content.trade.TradeConstants;
 import com.teammoeg.frostedheart.content.trade.TradeHandler;
+import com.teammoeg.frostedheart.content.trade.TradeTalk;
 import com.teammoeg.frostedheart.content.trade.VillagerDataHolder;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 
@@ -377,6 +378,7 @@ public class WanderingRefugee extends AbstractVillager implements NeutralMob, Vi
             } else {
                 playerIn.displayClientMessage(Component.translatable("message.frostedheart.trade.bad_relation"), false);
             }
+            TradeTalk.happened(playerIn, list);
             return false;
         } else if (list.sum() < TradeConstants.RELATION_TO_BARGAIN) {
             playerIn.displayClientMessage(Component.translatable("message.frostedheart.trade.normal_relation"), false);
@@ -387,6 +389,7 @@ public class WanderingRefugee extends AbstractVillager implements NeutralMob, Vi
         if (t < 0) {
             playerIn.displayClientMessage(Component.translatable("message.frostedheart.trade.low_temp"), false);
         }
+        TradeTalk.happened(playerIn, list);
         playerIn.awardStat(Stats.TALKED_TO_VILLAGER);
         setTradingPlayer(playerIn);
         TradeHandler.openTradeScreen(playerIn, fh$data);

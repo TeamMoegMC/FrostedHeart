@@ -61,6 +61,8 @@ public final class ObservationPresentation {
                 describeKiln(lines, ratio, phase == TrialKilnBlock.Phase.FINISHED));
             if (phase.firing()) lines.add(t("observation.lit"));
         }
+        String word = string(o, "context.refugee_word");
+        if (!word.isEmpty()) lines.add(t("observation.refugee." + word));
         String biome = string(o, "biome"), dimension = string(o, "dimension");
         if (!biome.isEmpty() || !dimension.isEmpty())
             lines.add(t("observation.place", KnowledgePresentation.place(biome, false), KnowledgePresentation.place(dimension, true)));

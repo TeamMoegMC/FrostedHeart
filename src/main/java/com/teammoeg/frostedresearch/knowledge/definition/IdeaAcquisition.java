@@ -6,17 +6,23 @@ import com.teammoeg.frostedresearch.knowledge.model.KnowledgeKey;
 import net.minecraft.resources.ResourceLocation;
 import java.util.*;
 
-/** Behavior gates; legacy links inherit them unless they declare route-specific knowledge. */
+/**
+ * Behavior gates; legacy links inherit them unless they declare route-specific knowledge.
+ *
+ * @param hinted whether dreams, talks and the desk may point the player to the idea. Turn it off for an idea that only
+ *               some players' deeds bring about, such as having killed someone: a hint would send everyone else nowhere
+ */
 public record IdeaAcquisition(List<Trigger> triggers, List<KnowledgeCondition> required,
         List<KnowledgeCondition> optional, Optional<Double> chance, Optional<Double> optionalBonus,
-        List<WeightedBonus> weightedBonuses) {
+        List<WeightedBonus> weightedBonuses, boolean hinted) {
     public IdeaAcquisition(List<Trigger> triggers, List<KnowledgeCondition> required,
-            List<KnowledgeCondition> optional, Optional<Double> chance, Optional<Double> optionalBonus) {
-        this(triggers, required, optional, chance, optionalBonus, List.of());
+            List<KnowledgeCondition> optional, Optional<Double> chance, Optional<Double> optionalBonus,
+            List<WeightedBonus> weightedBonuses) {
+        this(triggers, required, optional, chance, optionalBonus, weightedBonuses, true);
     }
     public IdeaAcquisition(List<Trigger> triggers, List<KnowledgeCondition> required,
             List<KnowledgeCondition> optional, Optional<Double> chance) {
-        this(triggers, required, optional, chance, Optional.empty());
+        this(triggers, required, optional, chance, Optional.empty(), List.of());
     }
 
     public static final IdeaAcquisition NONE = new IdeaAcquisition(List.of(), List.of(), List.of(), Optional.empty());
@@ -35,7 +41,8 @@ public record IdeaAcquisition(List<Trigger> triggers, List<KnowledgeCondition> r
         ProjectRequirement.field(KnowledgeCondition.CODEC.listOf(), "optional", List.of()).forGetter(IdeaAcquisition::optional),
         KnowledgeKey.strictOptionalField(PROBABILITY, "chance").forGetter(IdeaAcquisition::chance),
         KnowledgeKey.strictOptionalField(PROBABILITY, "optional_bonus").forGetter(IdeaAcquisition::optionalBonus),
-        ProjectRequirement.field(WeightedBonus.CODEC.listOf(), "weighted_bonuses", List.of()).forGetter(IdeaAcquisition::weightedBonuses)
+        ProjectRequirement.field(WeightedBonus.CODEC.listOf(), "weighted_bonuses", List.of()).forGetter(IdeaAcquisition::weightedBonuses),
+        ProjectRequirement.field(Codec.BOOL, "hinted", true).forGetter(IdeaAcquisition::hinted)
     ).apply(i, IdeaAcquisition::new));
     /**
      * One probability bonus shared by any matching condition in the group.

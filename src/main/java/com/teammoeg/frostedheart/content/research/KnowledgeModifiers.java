@@ -30,10 +30,10 @@ import com.teammoeg.frostedresearch.knowledge.TechnologyAccessResolver;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * The tower's numbers that a team's upgrades raise. Each key is the one a {@link ResearchResult.Prototype} names in its
- * {@code modifiers}; amounts of several upgrades add up.
+ * Numbers that a team's results raise: the tower's, and what refugees and villagers think of the team. Each key is the one
+ * a {@link ResearchResult.Prototype} names in its {@code modifiers}; amounts of several results add up.
  *
- * <p>A team that finished the old study of the same upgrade keeps its {@link ResearchVariant}. The larger of the two
+ * <p>A team that finished the old study of the same name keeps its {@link ResearchVariant}. The larger of the two
  * counts and they are never added together, because old progress is also carried over into the new results.</p>
  */
 public final class KnowledgeModifiers {
@@ -43,6 +43,10 @@ public final class KnowledgeModifiers {
     public static final ResourceLocation GENERATOR_HEAT = new ResourceLocation(FHMain.MODID, "generator_heat");
     /** Added to 1: how fast the overdrive gauge falls. */
     public static final ResourceLocation OVERDRIVE_RECOVER = new ResourceLocation(FHMain.MODID, "overdrive_recover");
+    /** Added to what every refugee and villager thinks of a member of the team. */
+    public static final ResourceLocation VILLAGER_RELATIONSHIP = new ResourceLocation(FHMain.MODID, "villager_relationship");
+    /** How many killings of refugees and villagers are no longer held against a member of the team. */
+    public static final ResourceLocation VILLAGER_FORGIVENESS = new ResourceLocation(FHMain.MODID, "villager_forgiveness");
 
     private KnowledgeModifiers() {
     }
@@ -60,6 +64,16 @@ public final class KnowledgeModifiers {
     /** @return the team's bonus for {@link #OVERDRIVE_RECOVER}, 0 without any upgrade */
     public static double overdriveRecover(SpecialDataHolder<?> team) {
         return value(team, OVERDRIVE_RECOVER, ResearchVariant.OVERDRIVE_RECOVER);
+    }
+
+    /** @return the team's bonus for {@link #VILLAGER_RELATIONSHIP}, 0 without any */
+    public static double villagerRelationship(SpecialDataHolder<?> team) {
+        return value(team, VILLAGER_RELATIONSHIP, ResearchVariant.VILLAGER_RELATION);
+    }
+
+    /** @return the team's amount of {@link #VILLAGER_FORGIVENESS}, 0 without any */
+    public static double villagerForgiveness(SpecialDataHolder<?> team) {
+        return value(team, VILLAGER_FORGIVENESS, ResearchVariant.VILLAGER_FORGIVENESS);
     }
 
     private static double value(SpecialDataHolder<?> team, ResourceLocation key, ResearchVariant old) {

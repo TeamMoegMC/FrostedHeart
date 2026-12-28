@@ -1,7 +1,7 @@
 # 旧研究目录与新项目衔接
 
 - Status: `Verified`（目录与现行替换映射）
-- Last verified: `2026-12-28`（粉碎轮至 T3 工业机器、能量塔改良、八项支线）
+- Last verified: `2026-12-28`（粉碎轮至 T3 工业机器、能量塔改良、八项支线、五项故事研究）
 - Scope: TWR 旧研究的当前处置、旧存档承接与验证边界。
 - Code anchors: [LegacyResearchBridge](../../src/main/java/com/teammoeg/frostedresearch/knowledge/LegacyResearchBridge.java)、[TeamResearchData](../../src/main/java/com/teammoeg/frostedresearch/data/TeamResearchData.java)、[KnowledgeService](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeService.java)。
 
@@ -65,10 +65,15 @@
 | thermos_T2 | the_winter_rescue:advanced_thermos | 2859cb96ccf842e2→advanced_thermos_design |
 | animal_cage | the_winter_rescue:animal_cage | 5acc6356a60b4822→animal_cage_design。附送的笼子在旧档案领取 |
 | create_structure | the_winter_rescue:moving_structures | 7 项→moving_structures_design |
+| villager_language | the_winter_rescue:refugee_language | eeab036539724864→refugee_language。附送的 6 本书只发给完成过旧研究的队伍 |
+| rescue_plan_initiated | the_winter_rescue:relief_supplies | 64a6d42356b84621→relief_supplies，好感 +10 |
+| propaganda | the_winter_rescue:memorial | 62f73ac0febc4571→memorial，原谅 5 人 |
+| changing_mask | the_winter_rescue:changing_mask | bca5e148a828478b→changing_mask，原谅 5 人 |
+| revolver | the_winter_rescue:revolver | 4 项→revolver_design |
 
 两项旧研究合成一个新项目时，两项都完成过才算新项目完成。只完成过一项的队伍得到那一台机器和新项目的想法，例如旧档只做过工业挤压，就直接会搭挤压机，发酵机从「挤压与发酵」取得。
 
-能量塔的三项升级接成改良成果。旧研究写进队伍记录的数值还在，塔取新旧两边较大的一个，不相加，见[数值怎样算](../knowledge/tower-upgrades.md#数值怎样算)。
+能量塔的三项升级接成改良成果。旧研究写进队伍记录的数值还在，塔取新旧两边较大的一个，不相加，见[数值怎样算](../knowledge/tower-upgrades.md#数值怎样算)。难民的好感和原谅次数用同一个规则，见[他们怎么看玩家](../knowledge/refugees-and-stories.md#他们怎么看玩家)。
 
 一个旧项目拆成多项研究时，如果旧档已领取主项目映射的全部效果，且主项目的所有成果仍有效，`LegacyResearchBridge.isPrerequisiteCompleted` 允许继续后继研究。这种情况只取得后继资格，仍保留旧项目原有的完成状态。只领取机械手或动力臂的队伍须另行取得电子管设计。伺服控制没有同名旧研究，用 `import_only` 接收 `electromagnetics` 的小型马达和 `assembly_line` 的伺服器控制器。完成过其中一项的队伍直接拥有小型马达设计，跳过伺服控制。
 
@@ -96,7 +101,7 @@
 | `blast_furnace_upgrade` | 由改良高炉新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/blast_furnace_upgrade.json) |
 | `bottling_machine` | 由流体泵与灌装新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/bottling_machine.json) |
 | `car_kiln` | 由工业窑炉新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/car_kiln.json) |
-| `changing_mask` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/changing_mask.json) |
+| `changing_mask` | 由换一张脸新项目接替 | [现行流程](../knowledge/refugees-and-stories.md) · [原定义](../../../TheWinterRescue/config/fhresearches/changing_mask.json) |
 | `chemical_reactor` | 由化学反应釜新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/chemical_reactor.json) |
 | `coke_oven` | 由焦炉新项目接替 | [现行流程](../knowledge/coke-oven.md) · [原定义](../../../TheWinterRescue/config/fhresearches/coke_oven.json) |
 | `create_structure` | 由动态结构新项目接替 | [现行流程](../knowledge/survival-gear.md) · [原定义](../../../TheWinterRescue/config/fhresearches/create_structure.json) |
@@ -139,10 +144,10 @@
 | `mixer` | 由新材料混合项目接替 | [现行流程](../knowledge/material-mixing.md) · [旧定义](../../../TheWinterRescue/config/fhresearches/mixer.json) |
 | `multiblock_structure` | 由工业化结构新项目接替 | [现行流程](../knowledge/circuits-and-electrolysis.md#工业化结构) · [原定义](../../../TheWinterRescue/config/fhresearches/multiblock_structure.json) |
 | `precision_mechanism` | 由精密构件新项目接替 | [现行流程](../knowledge/precision-and-steam-heating.md#精密构件) · [原定义](../../../TheWinterRescue/config/fhresearches/precision_mechanism.json) |
-| `propaganda` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/propaganda.json) |
+| `propaganda` | 由纪念碑新项目接替 | [现行流程](../knowledge/refugees-and-stories.md) · [原定义](../../../TheWinterRescue/config/fhresearches/propaganda.json) |
 | `prospecting_upgrade` | 已退役，原六项铁钢配方公开 | [现行流程](../knowledge/prospecting.md) · [保留定义](../../../TheWinterRescue/config/fhresearches/prospecting_upgrade.json) |
-| `rescue_plan_initiated` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/rescue_plan_initiated.json) |
-| `revolver` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/revolver.json) |
+| `rescue_plan_initiated` | 由救援物资新项目接替 | [现行流程](../knowledge/refugees-and-stories.md) · [原定义](../../../TheWinterRescue/config/fhresearches/rescue_plan_initiated.json) |
+| `revolver` | 由左轮手枪新项目接替 | [现行流程](../knowledge/refugees-and-stories.md) · [原定义](../../../TheWinterRescue/config/fhresearches/revolver.json) |
 | `rotary_kiln` | 由工业窑炉新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/rotary_kiln.json) |
 | `rubbing_tool` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/rubbing_tool.json) |
 | `sauna_vent` | 由桑拿新项目接替 | [现行流程](../knowledge/survival-gear.md) · [原定义](../../../TheWinterRescue/config/fhresearches/sauna_vent.json) |
@@ -160,7 +165,7 @@
 | `thermos_T1` | 由基础隔热容器新项目接替 | [正式流程](../knowledge/thermos.md) |
 | `thermos_T2` | 由高级保温杯新项目接替 | [现行流程](../knowledge/survival-gear.md) · [原定义](../../../TheWinterRescue/config/fhresearches/thermos_T2.json) |
 | `transmission_machinery` | 接续为阶段研究，保留旧成果映射 | [传动机械](../knowledge/transmission-machinery.md) · [原定义](../../../TheWinterRescue/config/fhresearches/transmission_machinery.json) |
-| `villager_language` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/villager_language.json) |
+| `villager_language` | 由听懂他们的话新项目接替 | [现行流程](../knowledge/refugees-and-stories.md) · [原定义](../../../TheWinterRescue/config/fhresearches/villager_language.json) |
 | `wind_utilize` | 由风力利用阶段研究接替，保留三个旧配方效果 | [正式流程](../knowledge/wind-utilize.md) |
 | `wool_armor` | 不再需要，6 条配方公开 | [原定义](../../../TheWinterRescue/config/fhresearches/wool_armor.json) |
 

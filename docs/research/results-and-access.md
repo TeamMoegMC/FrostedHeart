@@ -22,7 +22,7 @@ Five result definitions exist:
 | `design`       | `id`, nonempty `recipes`       |                      yes | recipe access                                                                                                           |
 | `construction` | `id`, nonempty `multiblocks`   |                      yes | multiblock formation access                                                                                             |
 | `procedure`    | `id`, nonempty `usable_blocks` |                      yes | right-click block access                                                                                                |
-| `prototype`    | `id`, `modifiers` (knowledge results) or `profile` (compatibility topics) | yes, as result knowledge | `KnowledgeProjection#modifier` sums `modifiers`, read by `KnowledgeModifiers` for the towers; the existing `/research result grant` command separately fabricates a physical shell |
+| `prototype`    | `id`, `modifiers` (knowledge results) or `profile` (compatibility topics) | yes, as result knowledge | `KnowledgeProjection#modifier` sums `modifiers`, read by `KnowledgeModifiers` for the towers and for what refugees think of the team; the existing `/research result grant` command separately fabricates a physical shell |
 
 Construction and Procedure are intentionally separate. Construction cannot declare `usable_blocks`; Procedure cannot declare `multiblocks`. Procedure currently means exactly the `RightClickBlock` permission already enforced by `ResearchHooks#canUseBlock`; it does not claim placement, breaking, capability, automation, maintenance, or numerical behavior.
 
@@ -77,7 +77,7 @@ See [knowledge state and API](../knowledge/state-and-api.md).
 
 Finding views use the same default-open contract (`isViewAllowed(viewId) = !isViewManaged(viewId) || hasView(viewId)`): when no enabled Finding declares a view family (or no declared view matches a specific crop block), consumers keep their existing unrestricted behavior.
 
-`FrostedHeart` resolves four informational view families in [`KnowledgeViews`](../../src/main/java/com/teammoeg/frostedheart/content/research/KnowledgeViews.java) (client facade [`ClientKnowledgeViews`](../../src/main/java/com/teammoeg/frostedheart/content/research/ClientKnowledgeViews.java)):
+`FrostedHeart` resolves five view families in [`KnowledgeViews`](../../src/main/java/com/teammoeg/frostedheart/content/research/KnowledgeViews.java) (client facade [`ClientKnowledgeViews`](../../src/main/java/com/teammoeg/frostedheart/content/research/ClientKnowledgeViews.java)):
 
 | Family | View IDs / Prefixes | Managed Default | Unlocked Behavior | Consumers |
 |---|---|---|---|---|
@@ -85,6 +85,7 @@ Finding views use the same default-open contract (`isViewAllowed(viewId) = !isVi
 | Crop cold tolerance | `frostedheart:crop_temperature` (wildcard), `frostedheart:crop_temperature/tag/<ns>/<path>`, `frostedheart:crop_temperature/block/<ns>/<path>` | Inventory `S` shows locked hint; Soil Thermometer still measures temperature and shows qualitative status, hiding exact °C bands & `Shift` details | Full exact °C survival/grow/fertilize/light ranges & `Shift` details for matching crops/trees | `PlantTempStats`, `CultivatedTreeTempStats`, `PlantOverlayInformation` |
 | Food nutrition & House menu advice | `frostedheart:food_nutrition` | Food `N` tooltip shows qualitative grades (`trace` / `moderate` / `rich` / `abundant`) without exact `%`; House UI hides four-channel deficit bars, specific nutrient notes, and menu recommendations; the mayor's seal (Town Hall) resident cards drop the four nutrient bars; unfit-worker notes on house, mine, hunting, transport and institute boards, Town Hall nutrition alerts/event log and town event tips say "malnourished" without naming the nutrient | Food `N` shows exact `%` & ratio bar; House Meal tab shows four-channel reserves, deficit diagnosis, and warehouse-based **Recommended Menu** (or nutrient stocking advice); every board names the short nutrient | `FoodNutritionStats`, `HouseViewPresenter`, `HouseScreen`, `TownHallPresenter`, `BoardPresenters#unfitNote`, `WorkPresenters#crewNotes`, `InstituteViewPresenter`, `TownSignalTipPresentation` |
 | Infrared scan radius | `frostedheart:infrared_view/tier_1`, `tier_2`, `tier_3` | Always toggleable via `I`; radius starts at `8` blocks (`FHConfig.SERVER.INFRARED_VIEW`) | `8 → 16 → 32 → 64` blocks with smooth tick-interpolated shader radius transition | `InfraredViewRenderer`, `FHConfig.Server.InfraredView` |
+| Refugee language | `frostedheart:refugee_language` | Refugees and villagers are not understood: −20 instead of +10 in what they think of the player, so they do not trade. A talk still leaves the idea for the study | They trade as their opinion allows. This is not an info lock: creative mode and `/knowledge info_locks` do not change it | `KnowledgeViews.speaksRefugeeLanguage`, `FHVillagerData.getRelationShip`, `WanderingRefugeeDiscussMessage` |
 
 ### Info-Lock Bypass (`KnowledgeInfoLocks`)
 
@@ -248,7 +249,7 @@ fabricates a prototype shell, and only logs unknown or rejected IDs so the story
 `the_winter_rescue:five_day_forecast` (`days_5`) from cold-wave/warm-current observation projects; see
 [weather forecast research](../knowledge/weather-forecast.md).
 
-TWR declares the other three families as well, so a new team starts with them locked:
+TWR declares the other four families as well, so a new team starts with them locked:
 
 - Crop ranges: `the_winter_rescue:field_crop_tolerance` views `frostedheart:crop_temperature/tag/minecraft/crops` (field
   crops only) and `the_winter_rescue:plant_hardiness` views the wildcard `frostedheart:crop_temperature`; see
@@ -257,6 +258,8 @@ TWR declares the other three families as well, so a new team starts with them lo
   [nutrition research](../knowledge/nutrition-research.md).
 - Infrared radius: `the_winter_rescue:heat_mapping`, `heat_field_survey` and `thermal_diagnostics` view
   `frostedheart:infrared_view/tier_1`, `tier_2` and `tier_3`; see [infrared research](../knowledge/infrared-research.md).
+- Refugee language: `the_winter_rescue:refugee_language` views `frostedheart:refugee_language`; see
+  [refugees and the revolver](../knowledge/refugees-and-stories.md).
 
 `knowledge_snapshot` (protocol suffix `:knowledge-views-1`) transports one logical full S2C replacement containing:
 

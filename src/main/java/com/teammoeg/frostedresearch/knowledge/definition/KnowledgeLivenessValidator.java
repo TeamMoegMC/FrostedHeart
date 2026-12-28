@@ -29,7 +29,7 @@ import java.util.*;
 /**
  * 知识图谱静态活性校验器。
  * <p>
- * 检查数据包中每个启用的想法是否具备可达获取路径与至少一条提示文案，并从 {@code initialKnowledge}
+ * 检查数据包中每个启用的想法是否具备可达获取路径与至少一条提示文案（写明 {@code hinted: false} 的除外），并从 {@code initialKnowledge}
  * 出发执行非观察前置的可达性不动点模拟，防止新增研究漏写提示或形成不可达死锁环。
  */
 public final class KnowledgeLivenessValidator {
@@ -99,7 +99,7 @@ public final class KnowledgeLivenessValidator {
                     if (rules.isEmpty() && idea.acquisition().triggers().isEmpty() && !hasReview) {
                         diagnostics.add(ideaId + ": enabled idea has no link rule, behavior trigger, or experiment review path");
                     }
-                    if (!hasLinkHint && !hasIdeaHint && !hasReview) {
+                    if (!hasLinkHint && !hasIdeaHint && !hasReview && idea.acquisition().hinted()) {
                         diagnostics.add(ideaId + ": enabled idea has no hints on its link rules or idea definition");
                     }
                 });

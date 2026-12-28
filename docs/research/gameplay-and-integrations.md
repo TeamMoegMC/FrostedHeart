@@ -226,8 +226,8 @@ The enum `ResearchVariant` documents common tokens but does not constrain `Effec
 | `generator_heat` | heat a tier two tower sends out, compared the same way |
 | `overdrive_recover` | generator overdrive recovery, compared the same way; also the town operational status |
 | `has_forecast` | no current consumer; forecast availability now comes from the `frostedheart:weather_forecast/days_1` Finding view |
-| `vlg_relationship` | villager relationship behavior |
-| `vlg_forgive` | villager forgiveness behavior |
+| `vlg_relationship` | what refugees and villagers think of the team, through `KnowledgeModifiers`; the larger of this and the learned [relief supplies](../knowledge/refugees-and-stories.md) counts |
+| `vlg_forgive` | how many killings they no longer hold against the player, compared the same way with the memorial and the changed face |
 | `max_energy` | enum token present; no current repository consumer found |
 | `max_energy_multiplier` | enum token present; no current repository consumer found |
 

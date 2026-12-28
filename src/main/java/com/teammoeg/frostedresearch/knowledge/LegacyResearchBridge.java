@@ -72,7 +72,9 @@ public final class LegacyResearchBridge {
                     return "requires a Procedure with a tool action: " + id;
             } else if (d.result() instanceof ResearchResult.Prototype r) {
                 if (r.modifiers().isEmpty()) return "requires a Prototype with modifiers: " + id;
-            } else return "requires Design, Construction, a tool Procedure or a Prototype: " + id;
+            } else if (d.result() instanceof ResearchResult.Finding r) {
+                if (r.views().isEmpty()) return "requires a Finding with a view: " + id;
+            } else return "requires Design, Construction, a tool Procedure, a Prototype or a Finding: " + id;
         }
         return null;
     }
