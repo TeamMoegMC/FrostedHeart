@@ -74,7 +74,12 @@ public class FHScenarioClient {
         client.registerCommand(cmdName, method);
     }
     static {
-        registerCommand("choice", (scene, rows) -> ClientUtils.getMc().pushGuiLayer(new ChoiceScreen(rows)));
+        registerCommand("choice", (scene, rows) -> {
+            var mc = ClientUtils.getMc();
+            var choices = new ChoiceScreen(rows);
+            if (mc.screen == null) mc.setScreen(choices);
+            else mc.pushGuiLayer(choices);
+        });
     	register(ClientControl.class);
     }
 }
