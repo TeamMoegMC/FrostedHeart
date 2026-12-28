@@ -91,10 +91,11 @@ public final class TrialKilnGameTests {
         return h.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(h.absolutePos(local)).inflate(1)).stream()
             .filter(e -> e.getItem().is(item)).mapToInt(e -> e.getItem().getCount()).sum();
     }
-    static final class PlayerFixture implements AutoCloseable {
-        final ServerPlayer player;
+    /** A survival player with its own team, standing in the test area until closed. */
+    public static final class PlayerFixture implements AutoCloseable {
+        public final ServerPlayer player;
         final io.netty.channel.embedded.EmbeddedChannel channel;
-        PlayerFixture(GameTestHelper h) {
+        public PlayerFixture(GameTestHelper h) {
             var server = h.getLevel().getServer(); player = new ServerPlayer(server, h.getLevel(), new GameProfile(UUID.randomUUID(), "m3-kiln"));
             var connection = new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND);
             channel = new io.netty.channel.embedded.EmbeddedChannel(connection); connection.setProtocol(net.minecraft.network.ConnectionProtocol.PLAY);

@@ -214,12 +214,13 @@ public final class KnowledgeJournalData {
     /** The current step, its outstanding research prerequisites and the ordered history shown in the journal. */
     public record Stage(String id, Component title, Component objective, Component method, boolean ready,
                         boolean last, boolean available, List<Component> conclusions, List<String> recipes,
-                        List<Component> waitingFor, List<StageInfo> stages) {
+                        List<String> multiblocks, List<Component> waitingFor, List<StageInfo> stages) {
         static Stage read(CompoundTag tag) {
             return new Stage(tag.getString("id"),KnowledgePresentation.text(tag.getString("title")),KnowledgePresentation.text(tag.getString("objective")),
                 KnowledgePresentation.text(tag.getString("method")),tag.getBoolean("ready"),tag.getBoolean("last"),tag.getBoolean("available"),
                 tag.getList("conclusions",Tag.TAG_STRING).stream().map(t -> KnowledgePresentation.text(t.getAsString())).toList(),
                 tag.getList("temporary_recipes",Tag.TAG_STRING).stream().map(Tag::getAsString).toList(),
+                tag.getList("temporary_multiblocks", Tag.TAG_STRING).stream().map(Tag::getAsString).toList(),
                 tag.getList("waiting_for", Tag.TAG_COMPOUND).stream().map(CompoundTag.class::cast)
                     .map(option -> KnowledgePresentation.t(option.getBoolean("project")
                         ? "research.wait.complete_project" : "research.wait.obtain_result",

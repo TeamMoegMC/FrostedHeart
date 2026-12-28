@@ -75,6 +75,10 @@ public final class ObservationPresentation {
         if (!lit.isEmpty()) lines.add(t(lit.equals("true") ? steamHeated ? "observation.heated" : "observation.lit"
                 : steamHeated ? "observation.unheated" : "observation.unlit"));
         if (open.equals("true")) lines.add(t("observation.open"));
+        String heating = string(o, "context.heating");
+        if (!heating.isEmpty()) lines.add(t(heating.equals("active") ? "observation.heated" : "observation.unheated"));
+        if (knownNumber(o, "field.machine_runs")) lines.add(integer(o, "field.machine_runs").equals("0")
+                ? t("observation.machine_new") : t("observation.machine_runs", integer(o, "field.machine_runs")));
         if ("boiling_water".equals(string(o, "context.stew_pot"))) lines.add(t("observation.boiling_water"));
         return List.copyOf(lines);
     }

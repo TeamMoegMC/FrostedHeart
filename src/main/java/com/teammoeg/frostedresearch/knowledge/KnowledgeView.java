@@ -397,13 +397,14 @@ public final class KnowledgeView {
                 }
             }
         });
-        var conclusions=new ListTag();var recipes=new ListTag();
+        var conclusions=new ListTag();var recipes=new ListTag();var multiblocks=new ListTag();
         for(String id:run.stageState().order()) {
             var visit=run.stageState().visits().get(id);if(visit==null || !visit.ready()) continue;
             project.stage(id).ifPresent(stage -> { if(!stage.conclusion().isBlank()) conclusions.add(StringTag.valueOf(stage.conclusion())); });
             visit.temporaryRecipes().forEach(recipe -> recipes.add(StringTag.valueOf(recipe.toString())));
+            project.stage(id).ifPresent(stage -> stage.completionMultiblocks().forEach(multiblock -> multiblocks.add(StringTag.valueOf(multiblock.toString()))));
         }
-        tag.put("conclusions",conclusions);tag.put("temporary_recipes",recipes);
+        tag.put("conclusions",conclusions);tag.put("temporary_recipes",recipes);tag.put("temporary_multiblocks",multiblocks);
         tag.put("stages", stages(service, run, project, pool));return tag;
     }
 

@@ -148,7 +148,7 @@ requirements for every channel with one rule:
 | `kind`    | When                                                                                                                  | `title`                                       |
 |-----------|-----------------------------------------------------------------------------------------------------------------------|-----------------------------------------------|
 | `result`  | an enabled knowledge result declares the target and a project the team knows lists that result                        | the result title                              |
-| `stage`   | recipes only: a known project's stage, or one of its variants, declares the recipe in `completion_recipes`            | the project title                             |
+| `stage`   | a known project's stage lists the recipe in `completion_recipes` (a variant's list counts too) or the multiblock in `completion_multiblocks` | the project title     |
 | `unknown` | every other source, including a project the team has not discovered, a topic-catalogue result, or no knowledge source | omitted, so the name never reaches the client |
 
 A project is known when it appears in the team's journal list: its access is discovered or the team has a run of it.
@@ -285,7 +285,7 @@ sent.
   and preserves produced results.
 - Existing third-party execution boundaries remain explicit integrations rather than automatic global interception.
 
-## Temporary stage recipe sources (M4, verified 2026-11-12)
+## Temporary stage sources (recipes verified 2026-11-12, multiblocks 2026-12-28)
 
 `AccessSource.TemporaryResearchSource(project, run, stage)` is an independent recipe source. All declared stage
 `completion_recipes` are managed even before a team starts; a ready visit grants its recorded recipes until that
@@ -293,6 +293,10 @@ run completes, is abandoned or receives legacy completion credit. Sources are un
 and other open runs. No stage mutates a global unlock list. The dedicated prototype-tuyere product is indexed on
 final recipe reload so its recipe stays managed if its project definition is removed. Missing content retains saved
 facts but contributes no current source. See [stage state and lifecycle](../knowledge/stages-and-airflow.md).
+
+A stage can lend multiblocks the same way with `completion_multiblocks`. `TechnologyAccessResolver.project` reads them from
+the current definition of every ready visit, so they need no saved list, and they end with the run. The multiblocks a stage
+declares are managed even before a team starts. Structures already formed keep running after the permission is taken back.
 
 Legacy mappings now accept a nonempty set of Design/Construction targets, including one Design owning both the
 ordinary tuyere and bloomery recipes. Completion/effect facts, per-result receipts and prerequisite equivalence

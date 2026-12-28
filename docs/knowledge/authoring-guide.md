@@ -113,7 +113,7 @@
 | 通过玩家行为获得想法 | 在 `acquisition.triggers` 配置成功右键 `block_interacted`、左键敲击 `block_attacked` 或其他已有事件。[树桩与工具示例](definitions.md) | 已有操作由服务端统一识别。自定义事件可通过 `IdeaAcquisitionService.emit` 上报 | 需要获得新的实际加工结果或其他尚未上报的行为 |
 | 联络必需知识与辅助知识 | LinkRule `inputs`、`optional_knowledge`；见 [正式联络规则](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/links/) | 通常不需要额外事件接点 | 新联络交互或新的匹配语义 |
 | 按知识开启研究 | `access.start_all`、`discover_any` 和 `groups`；见 [followup](example-datapack/data/example/frostedresearch/knowledge/projects/followup.json) | 无 | 新的启动流程或非知识条件门槛 |
-| 阶段提示和分支 | `stages`、`variants[].when.knowledge_all`、`tasks_all`、`omit_tasks`、`optional`、`completion_recipes`；见[阶段说明](stages-and-airflow.md)及[耐火砖正式项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/refractory_brick.json) | 任务所依赖的真实世界行为需已有提交接点 | 新阶段选择规则、新任务种类或新任务世界交互 |
+| 阶段提示和分支 | `stages`、`variants[].when.knowledge_all`、`tasks_all`、`omit_tasks`、`optional`、`completion_recipes`、`completion_multiblocks`；见[阶段说明](stages-and-airflow.md)及[耐火砖正式项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/refractory_brick.json) | 任务所依赖的真实世界行为需已有提交接点 | 新阶段选择规则、新任务种类或新任务世界交互 |
 | 观察物品、方块或实体 | `item_retrieval`、`observation.condition`、`experiment`、`team_current_run`；观察字段条件写在[身份与观察快照](definitions.md#身份与观察快照) | 实验或对象的特殊快照值需要已有观察/任务接点写入；土制炉通过 `item.trial_kiln_variant` 识别烧后配比 | 新观察字段的采集器、特殊检视方式或新任务证明机制 |
 | 比较多份观察证据 | `type: "evidence"` 的 `inputs`、`conditions`、`distinct`；支持已有跨记录关系，见[定义参考](definitions.md) | 所需时空、环境或扩展值必须已被采集 | 尚未支持的跨记录比较或新采样字段 |
 | 实验台计时与材料 | `type: "experiment"` 的 `duration`、`materials`、`space`；见[定义参考](definitions.md)中的 cold_trial 范例 | 需有实验台实际执行实验并提交进度 | 新实验设备或不同于现有实验台的运行规则 |

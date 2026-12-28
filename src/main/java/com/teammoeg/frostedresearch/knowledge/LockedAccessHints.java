@@ -58,7 +58,7 @@ public final class LockedAccessHints {
          */
         RESULT,
         /**
-         * A discovered project's stage that temporarily allows a recipe while the run is at that stage.
+         * A discovered project's stage that temporarily allows a recipe or multiblock until the run ends.
          */
         STAGE,
         /**
@@ -145,8 +145,13 @@ public final class LockedAccessHints {
      * What would let the team form a multiblock it cannot form now.
      */
     public static List<Need> multiblock(KnowledgeService service, ResourceLocation multiblock) {
-        return needs(service, result -> result instanceof ResearchResult.Construction construction
-                && construction.multiblocks().contains(multiblock));
+        Set<Need> needs = new LinkedHashSet<>(needs(service, result -> result instanceof ResearchResult.Construction construction
+                && construction.multiblocks().contains(multiblock)));
+        KnowledgeDefinitions.current().projects().forEach((id, project) -> {
+            if (project.orderedStages().stream().anyMatch(stage -> stage.completionMultiblocks().contains(multiblock)))
+                needs.add(known(service, id) ? new Need(Kind.STAGE, project.title()) : Need.UNDISCOVERED);
+        });
+        return ordered(needs);
     }
 
     /**

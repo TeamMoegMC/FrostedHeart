@@ -56,6 +56,8 @@ A powered `frostedheart:radiator` consumes 4 steam-network heat units per tick. 
 
 `RadiatorState.updateGameplayField` also sets a uniform temperature floor of **local natural temperature + 15°C** throughout a sphere centered on the bottom block. Its radius is `floor(8 × level)` blocks, including the boundary. At level 1, a natural temperature of −10°C gives a floor of +5°C through a radius of 8 blocks. Higher levels extend the radius with the same 15°C increase. Overlapping floors use the highest value. The floor is withdrawn when the steam buffer runs out, the master unloads or the structure is dismantled.
 
+A heater shows that it works: its blocks are lit (`active=true`, light level 15) and white steam rises from the top while it has heat, and for 40 ticks (`RadiatorLogic.GLOW_TICKS`) after the last heated tick. A network short of heat feeds a heater only on some ticks, and the delay keeps the light from switching with every gap. Heating itself follows the supply without delay. The master sends its state to clients when the light changes. A loaded heater starts dark and lights with its first heated tick.
+
 ### Furnace And Steam Powered Burner Self-Heating
 
 `BlockStatePhysicalSource` recognizes `minecraft:furnace`,

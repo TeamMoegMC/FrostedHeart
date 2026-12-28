@@ -8,7 +8,7 @@
 ## 阶段和任务
 
 `ProjectDefinition.stages` 与非空顶层 requirements 互斥；旧平铺任务适配为 main 单阶段，不增加推进点击。
-阶段包含 id/title/objective/method/conclusion、tasks、variants、completion_recipes 和可选的 `completion_findings`。
+阶段包含 id/title/objective/method/conclusion、tasks、variants、completion_recipes、可选的 `completion_multiblocks` 和可选的 `completion_findings`。
 Task 包装 requirement/optional/method；任务 ID 在项目内唯一，旧 calculation/evidence/experiment/sample 进度键不变。
 绘图台 `minigame` 任务由 `game` 选择盘面。`frostedresearch:airflow` 用于风道，`frostedresearch:steam_cylinder` 用于单作用汽缸，`frostedresearch:foldline` 用于[折线图纸校核](authoring-guide.md#折线图纸校核)。`frostedresearch:nesting_pack` 和 `frostedresearch:nesting_fill` 分别用于[布置零件和铺满凹槽](authoring-guide.md#方块排样)。图纸绘制使用图纸资源 ID，如 `frostedresearch:drafting/four_blade_pump`。每项小游戏通关一次即可完成对应任务，均支持[一键完成](../research/player-energy.md)。observation 的 observation 包含 condition、可选 experiment、team_current_run。
 专用试验关联不增加知识记录或 M3 样品字段。
@@ -34,7 +34,8 @@ StageRunState 保存 order/current/visits/completed_tasks；visit 保存 variant
 
 临时来源为 TemporaryResearchSource(project,run,stage)，与永久结果、旧研究和其它 run 取并集。
 首次必需任务全部成功就开放 completion_recipes，直至完成、放弃或旧完成承接；离线、关闭页面、区块卸载不撤销。
-所有声明配方都受管理，无来源时不可用。配方重载时补列一号风机产物配方和直制布质风机试转配方，确保缺少项目定义时依然需要临时授权。
+`completion_multiblocks` 用同样的时机借出多方块的搭建权限，写多方块的唯一名，如 `frostedheart:multiblocks/heat_radiator`。它不随变体替换，也不写进存档：已就绪的阶段按当前定义开放。收回以后，已经搭好的机器照常运转。研究页在阶段下面写出「这一阶段可以搭建：…」。
+所有声明配方和多方块都受管理，无来源时不可用。配方重载时补列一号风机产物配方和直制布质风机试转配方，确保缺少项目定义时依然需要临时授权。
 当前有效定义和真实 RecipeManager 均须认可记录的临时授权；缺内容保留历史，恢复后重建。
 
 ## 风道规划

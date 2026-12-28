@@ -431,7 +431,7 @@ KnowledgeState.upgrade对schema4及更早记录补main占位，定义暂缺时�
 有序多阶段旧存档首次采用首阶段，只有同ID任务保留原进度，不按进度百分比跳过；保存顺序不跟随定义重排。
 
 KnowledgeService统一当前选定任务的计算、证据、实验和样品提交；新recordMinigameWin/recordObservationTask也走同一进度更新。
-任务成功同次服务操作记录ready及completion_recipes；advanceStage(run,expectedStage)单独手动推进，最后finishResearch产出成果。
+任务成功同次服务操作记录ready及completion_recipes；`completion_multiblocks` 不另存，由ready和当前定义推出。advanceStage(run,expectedStage)单独手动推进，最后finishResearch产出成果。
 临时来源TemporaryResearchSource按project/run/stage归属，与成果/旧来源/其它run取并集，结束只撤自身。
 
 ObservationSessions完成真实采样后，在preview/receive之前调用observeResearchTarget；现场BlockPos或已核验ItemStack只用于本次动作。

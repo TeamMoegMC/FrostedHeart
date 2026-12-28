@@ -54,8 +54,9 @@ import static com.teammoeg.frostedresearch.knowledge.ElectronTubeContentGameTest
 import static com.teammoeg.frostedresearch.knowledge.ElectronTubeContentGameTests.withRecipes;
 
 /**
- * Exercises the companion pack's studies from the crushing wheels to the engineering blocks: how each one is found, what
- * its desk task lends, how its trial is judged, and what the 0.6 studies they replace carry over.
+ * Exercises the companion pack's studies from the crushing wheels to the engineering blocks, and the precision mechanism
+ * beside them: how each one is found, what its desk task lends, how its trial is judged, and what the 0.6 studies they
+ * replace carry over.
  */
 @GameTestHolder("frostedresearch_mainline_content")
 @PrefixGameTestTemplate(false)
@@ -96,7 +97,11 @@ public final class MainlineContentGameTests {
             new Study("industrial_structure", List.of("small_motor_design"),
                     List.of("item immersiveengineering:component_iron", "item kubejs:servo_core"), "drawing", "draw_frame",
                     id("drafting/machine_frame"), 0, false, Map.of("light_engineering_design", "research/light_engineering",
-                    "redstone_engineering_design", "research/rs_engineering")));
+                    "redstone_engineering_design", "research/rs_engineering")),
+            new Study("precision_mechanism", List.of("deployer_design"),
+                    List.of("block create:deployer", "item create:brass_sheet"), "layout", "fit_parts", NestingGame.PACK, 0, false,
+                    Map.of("precision_mechanism_design", "research/precision_mechanism",
+                            "speed_controller_design", "mechanical_crafting/rotation_speed_controller")));
 
     /** What a team brings from the studies before the route. */
     private static final List<String> EARLIER = List.of("mechanical_crafter_design", "powered_millstone_design", "bronze_steam_engine_design",
@@ -126,11 +131,13 @@ public final class MainlineContentGameTests {
                     Map.of("5d98e60b4c0a4a10", "small_motor_design")),
             new Old("electrolyzer", "electrolysis", Map.of("3f1dfd24a4324bae", "electrolyzer_design"), Map.of()),
             new Old("multiblock_structure", "industrial_structure", Map.of("d16d016f4df84131", "light_engineering_design",
-                    "ee10ccb46fc6449e", "redstone_engineering_design"), Map.of()));
+                    "ee10ccb46fc6449e", "redstone_engineering_design"), Map.of()),
+            new Old("precision_mechanism", "precision_mechanism", Map.of("a342be80757547d6", "precision_mechanism_design",
+                    "d0ec6c32ebb544e0", "speed_controller_design"), Map.of()));
 
     /** The replaced studies, and the earlier ones that open the route. */
     private static final List<String> LEGACY = List.of("crushing_wheel", "electromagnetics", "crucible", "assembly_line", "electrolyzer",
-            "multiblock_structure", "mechanical_crafter", "simple_machines", "steam_powerd", "heating_basin", "blast_furnace", "electron_tube");
+            "multiblock_structure", "precision_mechanism", "mechanical_crafter", "simple_machines", "steam_powerd", "heating_basin", "blast_furnace", "electron_tube");
 
     /** Install the pack's studies, and stand in for the KubeJS recipes their designs name. Permissions go by recipe ID alone. */
     private static void withRoute(GameTestHelper h, Runnable check) throws IOException {
@@ -253,12 +260,15 @@ public final class MainlineContentGameTests {
             case "industrial_structure" -> lab(h, service, run, "assemble", List.of(stack("immersiveengineering:plate_aluminum", 4),
                     stack("immersiveengineering:component_iron", 4), stack("immersiveengineering:ingot_steel", 1)), Set.of(),
                     product("immersiveengineering:light_engineering"), 2);
+            case "precision_mechanism" -> lab(h, service, run, "assemble", List.of(stack("create:brass_sheet", 1),
+                    stack("create:electron_tube", 1), stack("create:shaft", 1), stack("steampowered:bronze_cogwheel", 2)), Set.of(),
+                    product("create:precision_mechanism"), 1);
             default -> h.fail("no trial for " + study.name);
         }
     }
 
     /**
-     * One team works through all seven studies while another only watches. Each desk task lends its trial recipe to the working
+     * One team works through all the studies while another only watches. Each desk task lends its trial recipe to the working
      * team, dropping the study takes it back, and finishing keeps it, opens the next study and credits the old one.
      */
     @GameTest(template = "empty", batch = "mainline_content")

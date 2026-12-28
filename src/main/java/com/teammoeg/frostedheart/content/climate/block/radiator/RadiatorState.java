@@ -51,6 +51,9 @@ public class RadiatorState extends HeatingState implements HeatNetworkProvider, 
     private ThermalFieldKey fieldKey;
     private int publishedRadius;
 
+    /** Ticks left in which the heater still looks active; see {@link RadiatorLogic}. */
+    int glowTicks;
+
     HeatEndpoint network = HeatEndpoint.consumer(100, 4);
     StoredCapability<HeatEndpoint> heatCap=new StoredCapability<>(network);
 
@@ -84,6 +87,8 @@ public class RadiatorState extends HeatingState implements HeatNetworkProvider, 
     @Override
     public void readSaveNBT(CompoundTag nbt) {
         super.readSaveNBT(nbt);
+        // Lights up again with its first heated tick, also when an older save never lit the blocks.
+        setActive(false);
         network.deserializeNBT(nbt.getCompound("network"));
     }
 

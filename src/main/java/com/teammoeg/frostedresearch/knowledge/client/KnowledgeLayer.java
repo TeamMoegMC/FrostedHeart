@@ -20,6 +20,7 @@
 /* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedresearch.knowledge.client;
 
+import blusunrize.immersiveengineering.api.multiblocks.MultiblockHandler;
 import com.teammoeg.chorda.client.RenderingHint;
 import com.teammoeg.chorda.client.cui.base.*;
 import com.teammoeg.chorda.client.cui.widgets.TextBox;
@@ -39,6 +40,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.locale.Language;
 import net.minecraft.nbt.*;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentUtils;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -959,6 +961,10 @@ public final class KnowledgeLayer extends UILayer {
             }
             page.items(t("research.stage.recipes"), outputs, 14);
         }
+        var structures = stage.multiblocks().stream().map(ResourceLocation::tryParse).filter(Objects::nonNull)
+                .map(MultiblockHandler::getByUniqueName).filter(Objects::nonNull).map(MultiblockHandler.IMultiblock::getDisplayName).toList();
+        if (!structures.isEmpty())
+            page.paragraph(t("research.stage.multiblocks", ComponentUtils.formatList(structures, t("research.stage.multiblocks.and"))), PINE, 14);
         taskBlocks(page, run, run.requirements(), true);
         if (run.requirements().isEmpty() && stage.available() && stage.ready()) page.paragraph(t("research.stage_ready"), PINE, 14);
         page.gap(3);

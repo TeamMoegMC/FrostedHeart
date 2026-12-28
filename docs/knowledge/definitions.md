@@ -596,9 +596,9 @@ Construction 的每个 multiblock 必须能由 IE `MultiblockHandler.getByUnique
 ## 有序阶段（M4）
 
 项目可写 stages，不能同时写非空顶层 requirements。无 stages 的项目继续按 main 单阶段执行。
-每阶段声明 id/title/objective/method/conclusion、tasks、variants、completion_recipes，可选 `completion_findings`；任务为
+每阶段声明 id/title/objective/method/conclusion、tasks、variants、completion_recipes，可选 `completion_multiblocks`、`completion_findings`；任务为
 `{requirement: ProjectRequirement, optional: false, method: ""}`。任务ID在整个项目内唯一。
-变体包含 `id`、可选 `when`、`omit_tasks`、可选 `method`、`skip_stage`（默认 `false`）和可选 `completion_recipes`。变体的配方列表替换阶段默认列表，省略字段时沿用默认列表。
+变体包含 `id`、可选 `when`、`omit_tasks`、可选 `method`、`skip_stage`（默认 `false`）和可选 `completion_recipes`。变体的配方列表替换阶段默认列表，省略字段时沿用默认列表。`completion_multiblocks` 列出必做任务完成后临时允许搭建的多方块唯一名，例子见[蒸汽加热器](precision-and-steam-heating.md#蒸汽加热器)。
 最后无 `when` 的项是默认路径，按作者顺序首命中。条件可用 `knowledge_all`、`tasks_all` 和 `variants_all`。后两者分别引用先前阶段的可选任务和已保存的阶段变体，`variants_all` 写作阶段 ID 到变体 ID 的映射。省略的任务必须属于本阶段。除末阶段外可用 `skip_stage`。首阶段按条件直接跳过，进行中取得相应成果也可跳过首阶段，进入下一项任务。
 `stages[].completion_findings` 列出首次通过该阶段玩法验收时产出的队伍发现 ID。每个进入的变体都必须保留至少一个必做 `minigame`，本阶段的必做任务均须为 `minigame`。引用须指向数据包中的 `finding`。最后一个必做任务成功时，`KnowledgeService.recordMinigameWin` 记录阶段就绪后通过 `produce` 取得这些发现。同队已掌握时沿用档案去重。可跳过阶段继续使用现有 `skip_stage`。项目最终奖励仍由顶层 `results` 定义。
 

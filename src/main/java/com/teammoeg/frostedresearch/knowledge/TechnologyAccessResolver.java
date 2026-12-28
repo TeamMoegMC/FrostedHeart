@@ -107,6 +107,8 @@ public final class TechnologyAccessResolver {
         }));
         knowledge.research().values().forEach(run -> run.stageState().visits().values().forEach(v -> managedRecipes.addAll(v.temporaryRecipes())));
         Set<ResourceLocation> managedMultiblocks = new LinkedHashSet<>(catalog.managedMultiblocks());
+        KnowledgeDefinitions.current().projects().values().forEach(project -> project.orderedStages()
+                .forEach(stage -> managedMultiblocks.addAll(stage.completionMultiblocks())));
         Set<ResourceLocation> managedBlocks = new LinkedHashSet<>(catalog.managedBlocks());
         com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions.current().results().values().forEach(definition -> {
             ResearchResult result = definition.result();
@@ -133,6 +135,8 @@ public final class TechnologyAccessResolver {
                 var declaredRecipes=stage.completionRecipesFor(visit.variant());
                 for(var recipe:visit.temporaryRecipes()) if(declaredRecipes.contains(recipe) && BlastTrialBlock.recipeAvailable(recipe, knowledge) && server!=null && server.getRecipeManager().byKey(recipe).isPresent())
                     add(recipeSources,recipe,new AccessSource.TemporaryResearchSource(run.project(),run.id(),stageId));
+                for (var multiblock : stage.completionMultiblocks())
+                    add(multiblockSources, multiblock, new AccessSource.TemporaryResearchSource(run.project(), run.id(), stageId));
             }));
         }
         return TechnologyAccessProjection.create(managedRecipes, managedMultiblocks, managedBlocks,

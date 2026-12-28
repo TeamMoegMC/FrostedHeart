@@ -1,7 +1,7 @@
 # 旧研究目录与新项目衔接
 
 - Status: `Verified`（目录与现行替换映射）
-- Last verified: `2026-12-28`（粉碎轮至工业化结构）
+- Last verified: `2026-12-28`（粉碎轮至蒸汽加热器）
 - Scope: TWR 旧研究的当前处置、旧存档承接与验证边界。
 - Code anchors: [LegacyResearchBridge](../../src/main/java/com/teammoeg/frostedresearch/knowledge/LegacyResearchBridge.java)、[TeamResearchData](../../src/main/java/com/teammoeg/frostedresearch/data/TeamResearchData.java)、[KnowledgeService](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeService.java)。
 
@@ -32,11 +32,13 @@
 | coke_oven | the_winter_rescue:coke_oven | 5938110ad0154232→coke_brick_design，6d782276c0774dd4→coke_oven_construction |
 | blast_furnace | the_winter_rescue:blast_furnace | 7a59b074753747e6→blast_brick_design，8a9d01be7d574eaa→blast_furnace_construction |
 | crushing_wheel | the_winter_rescue:crushing_wheel | e2a9deee8e04a59→crushing_wheel_design |
-| electromagnetics | the_winter_rescue:induction_generation、the_winter_rescue:servo_control | 33b90660c1b843e6→alternator_design，deac752e9d6c4f95→small_motor_design。感应发电承担旧前置，旧投入引出「让引擎发出电来」想法 |
+| electromagnetics | the_winter_rescue:induction_generation、the_winter_rescue:servo_control | 33b90660c1b843e6→alternator_design，deac752e9d6c4f95→small_motor_design。感应发电承担旧前置，旧投入引出「线圈里的火花」想法 |
 | crucible | the_winter_rescue:steelmaking_crucible | 6e6cf95ee4324e31→burning_chamber_design。坩埚成形不设权限 |
 | assembly_line | the_winter_rescue:circuit_board、the_winter_rescue:servo_control | ebf7580a48194e65→circuit_base_design，5d98e60b4c0a4a10→small_motor_design。电路底板承担旧前置，旧投入引出「把导线铺在木板上」想法。三种蓄电池公开 |
 | electrolyzer | the_winter_rescue:electrolysis | 3f1dfd24a4324bae→electrolyzer_design |
 | multiblock_structure | the_winter_rescue:industrial_structure | d16d016f4df84131→light_engineering_design，ee10ccb46fc6449e→redstone_engineering_design |
+| precision_mechanism | the_winter_rescue:precision_mechanism | a342be80757547d6→precision_mechanism_design，d0ec6c32ebb544e0→speed_controller_design |
+| steam_heater | the_winter_rescue:steam_heater | 6931e12b7a594fea→steam_heater_construction。附送的康铜板金属在旧档案领取 |
 
 一个旧项目拆成多项研究时，如果旧档已领取主项目映射的全部效果，且主项目的所有成果仍有效，`LegacyResearchBridge.isPrerequisiteCompleted` 允许继续后继研究。这种情况只取得后继资格，仍保留旧项目原有的完成状态。只领取机械手或动力臂的队伍须另行取得电子管设计。伺服控制没有同名旧研究，用 `import_only` 接收 `electromagnetics` 的小型马达和 `assembly_line` 的伺服器控制器。完成过其中一项的队伍直接拥有小型马达设计，跳过伺服控制。
 
@@ -96,7 +98,7 @@
 | `iron` | 由冶铁炉新项目接替 | [原定义](../../../TheWinterRescue/config/fhresearches/iron.json) |
 | `lining_upgrade` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/lining_upgrade.json) |
 | `mechanical_bellows` | 已迁移 | [机械风箱研究](../knowledge/mechanical-bellows.md) |
-| `mechanical_calculator` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanical_calculator.json) |
+| `mechanical_calculator` | 移出主线，机械计算器配方公开，实物在旧档案领取 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanical_calculator.json) |
 | `mechanical_crafter` | [动力合成器](../knowledge/electron-tube.md#动力合成器) | [原定义](../../../TheWinterRescue/config/fhresearches/mechanical_crafter.json) |
 | `mechanical_press` | 由[机械冷成型](../knowledge/mechanical-press.md)接替 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanical_press.json) |
 | `mechanical_saw` | 由动力锯装配接替 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanical_saw.json) |
@@ -106,7 +108,7 @@
 | `millstone` | 退役，石磨配方公开 | [工作台配方](../../../TheWinterRescue/kubejs/server_scripts/src/recipes/shaped/new.js) |
 | `mixer` | 由新材料混合项目接替 | [现行流程](../knowledge/material-mixing.md) · [旧定义](../../../TheWinterRescue/config/fhresearches/mixer.json) |
 | `multiblock_structure` | 由工业化结构新项目接替 | [现行流程](../knowledge/circuits-and-electrolysis.md#工业化结构) · [原定义](../../../TheWinterRescue/config/fhresearches/multiblock_structure.json) |
-| `precision_mechanism` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/precision_mechanism.json) |
+| `precision_mechanism` | 由精密构件新项目接替 | [现行流程](../knowledge/precision-and-steam-heating.md#精密构件) · [原定义](../../../TheWinterRescue/config/fhresearches/precision_mechanism.json) |
 | `propaganda` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/propaganda.json) |
 | `prospecting_upgrade` | 已退役，原六项铁钢配方公开 | [现行流程](../knowledge/prospecting.md) · [保留定义](../../../TheWinterRescue/config/fhresearches/prospecting_upgrade.json) |
 | `rescue_plan_initiated` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/rescue_plan_initiated.json) |
@@ -116,9 +118,9 @@
 | `sauna_vent` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/sauna_vent.json) |
 | `sawmill` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/sawmill.json) |
 | `simple_machines` | 分别由动力石磨装配和鼓风机研究承接 | [原定义](../../../TheWinterRescue/config/fhresearches/simple_machines.json) |
-| `soil_thermometer` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/soil_thermometer.json) |
+| `soil_thermometer` | 由植物耐寒谱新项目接替 | [现行流程](../knowledge/crop-temperature-research.md) · [原定义](../../../TheWinterRescue/config/fhresearches/soil_thermometer.json) |
 | `squeezer` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/squeezer.json) |
-| `steam_heater` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/steam_heater.json) |
+| `steam_heater` | 由蒸汽加热器新项目接替 | [现行流程](../knowledge/precision-and-steam-heating.md#蒸汽加热器) · [原定义](../../../TheWinterRescue/config/fhresearches/steam_heater.json) |
 | `steam_powerd` | [蒸汽动力](../knowledge/steam-power.md) | [新项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/steam_powerd.json) |
 | `steam_turbine` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/steam_turbine.json) |
 | `stering_generator` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/stering_generator.json) |

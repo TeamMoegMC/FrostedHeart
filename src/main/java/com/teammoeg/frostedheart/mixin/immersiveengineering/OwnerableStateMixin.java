@@ -22,6 +22,7 @@ package com.teammoeg.frostedheart.mixin.immersiveengineering;
 import java.util.UUID;
 
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -30,8 +31,32 @@ import com.teammoeg.chorda.multiblock.components.IOwnerState;
 
 import blusunrize.immersiveengineering.api.multiblocks.blocks.env.IMultiblockContext;
 import blusunrize.immersiveengineering.api.multiblocks.blocks.logic.IMultiblockState;
+import blusunrize.immersiveengineering.common.blocks.multiblocks.logic.AdvBlastFurnaceLogic;
+import blusunrize.immersiveengineering.common.blocks.multiblocks.logic.AssemblerLogic;
+import blusunrize.immersiveengineering.common.blocks.multiblocks.logic.AutoWorkbenchLogic;
+import blusunrize.immersiveengineering.common.blocks.multiblocks.logic.CrusherLogic;
+import blusunrize.immersiveengineering.common.blocks.multiblocks.logic.FermenterLogic;
+import blusunrize.immersiveengineering.common.blocks.multiblocks.logic.MetalPressLogic;
+import blusunrize.immersiveengineering.common.blocks.multiblocks.logic.SqueezerLogic;
+import blusunrize.immersiveengineering.common.blocks.multiblocks.logic.arcfurnace.ArcFurnaceLogic;
+import blusunrize.immersiveengineering.common.blocks.multiblocks.logic.bottling_machine.BottlingMachineLogic;
+import blusunrize.immersiveengineering.common.blocks.multiblocks.logic.mixer.MixerLogic;
+import blusunrize.immersiveengineering.common.blocks.multiblocks.logic.sawmill.SawmillLogic;
 import net.minecraft.nbt.CompoundTag;
-@Mixin(blusunrize.immersiveengineering.common.blocks.multiblocks.logic.AssemblerLogic.State.class)
+
+/**
+ * Lets the machines that research unlocks remember the team that formed them. {@code TemplateMultiblockMixin} sets the
+ * owner when a player forms the structure; machines formed before this was added have none.
+ */
+@Pseudo // Immersive Industry is optional.
+@Mixin(value = {AssemblerLogic.State.class, MetalPressLogic.State.class, SqueezerLogic.State.class, FermenterLogic.State.class,
+        CrusherLogic.State.class, SawmillLogic.State.class, AutoWorkbenchLogic.State.class, AdvBlastFurnaceLogic.State.class,
+        ArcFurnaceLogic.State.class, BottlingMachineLogic.State.class, MixerLogic.State.class},
+        targets = {"com.teammoeg.immersiveindustry.content.carkiln.CarKilnState",
+        "com.teammoeg.immersiveindustry.content.rotarykiln.RotaryKilnState",
+        "com.teammoeg.immersiveindustry.content.chemical_reactor.ChemicalState",
+        "com.teammoeg.immersiveindustry.content.electrolyzer.IndustrialElectrolyzerState",
+        "com.teammoeg.immersiveindustry.content.steamturbine.SteamTurbineState"}, remap = false)
 public abstract class OwnerableStateMixin implements IMultiblockState,IOwnerState<Object> {
 	private UUID owner;
 	public OwnerableStateMixin() {
