@@ -15,14 +15,14 @@
    - 证据「暖区边界」：一条本队正在燃烧的一级或二级能量塔观察（`context.generator eq burning`、`context.multiblock_owner eq own`），再由近到远三处方块观察：塔旁 6 格内、离塔 8 到 16 格、离塔 24 格以外各一处，要一处比一处冷（`compare temperature gt`）。只比冷暖、不设温度门槛，所以在任何气候下都能做；但天气会变，最好一次测完。两级塔的成形方块分别为 `frostedheart:generator_t1`、`frostedheart:generator_t2`，瞄准塔的任何部位都能观察。
    - 实验「定点测温」：9×9×6 场地，场内含成形塔的部件（`#the_winter_rescue:heat_towers`），1 名学历 1 的研究员守着，24000 tick（只在工作时段推进）。完成时耗纸×8，体温计返还。
    - 演算 2 局，每局 5 张罗马数字牌，外加必需的居民协作：2 人 × 2 天，学历 1，每个满工日取纸×2。
-3. **热工诊断。** 同时掌握暖区勘测与[流体运输](fluid-transport.md)的机械泵设计（`mechanical_pump_design`）时出现。项目分三阶段：
+3. **热工诊断。** 同时掌握暖区勘测与[流体运输](fluid-transport.md)的动力泵设计（`mechanical_pump_design`）时出现。项目分三阶段：
    - 证据「全镇热况」：两座有蒸汽供暖的住宅（`context.town_building eq house`、`block_state.lit eq true`、`field.town_temperature gte 10`），相距至少 48 格，另有户外一处 ≤−25°C。住宅字段只在观察核心方块时出现。
    - 实验「热网巡检」：11×11×6 封闭场地，不低于 10°C，场内有 8 段 `create:fluid_pipe`，2 名学历 2 的研究员，48000 tick。完成时耗铜板×8、纸×16。
    - 演算 4 局，每局 5 张罗马数字牌，外加必需的居民协作：2 人 × 3 天，学历 2，每个满工日取纸×2。
 
 能量塔与住宅的观察字段见[观察字段贡献者](observations-and-notes.md#观察字段贡献者)。
 
-参见[第一档项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/heat_mapping.json)、[第二档项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/heat_field_survey.json)与[第三档项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/thermal_diagnostics.json)。`src/gametest/resources/twr-infrared-fixtures` 是这些定义的逐字副本，另带一级塔与机械泵两个前置成果的定义；活性检查把它们当作可达，流程测试则照常不给。修改 TWR 数据时同步更新，`./gradlew runGameTestServer -PgameTestNamespaces=frostedheart_knowledge_views` 会校验加载、可达性和整条研究链。
+参见[第一档项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/heat_mapping.json)、[第二档项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/heat_field_survey.json)与[第三档项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/thermal_diagnostics.json)。`src/gametest/resources/twr-infrared-fixtures` 是这些定义的逐字副本，另带一级塔与动力泵两个前置成果的定义；活性检查把它们当作可达，流程测试则照常不给。修改 TWR 数据时同步更新，`./gradlew runGameTestServer -PgameTestNamespaces=frostedheart_knowledge_views` 会校验加载、可达性和整条研究链。
 
 2026-12-11 已在开发客户端里实机看过几项：燃烧中的塔与接上蒸汽住宅的观察字段，8、16、32、64 格半径，以及热源测绘的开题与实验。
 

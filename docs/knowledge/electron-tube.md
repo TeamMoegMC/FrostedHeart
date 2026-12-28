@@ -49,7 +49,7 @@
 3. 进入试验阶段后，取两台上下排列、正面同向的动力合成器。示例搭法为两台箭头都朝上，在下方合成器旁放前后轴向的小齿轮，给小齿轮接入动力。上下各放一根铁棒可制得 8 根传动杆，各放一根铸铁棒可制得 12 根。两条配方均由[传动机械](transmission-machinery.md)开放，整合包默认启用 `allowRegularCraftingInCrafter`。
 4. [MechanicalCrafterBlockEntityMixin](../../src/main/java/com/teammoeg/frostedresearch/mixin/create/MechanicalCrafterBlockEntityMixin.java) 在输出端合成 `create:shaft` 时通知 [ResearchHooks](../../src/main/java/com/teammoeg/frostedresearch/ResearchHooks.java)，只为该机器所属队伍当前开放的 `frostedresearch:mechanical_crafter_shaft` 试验记一次成功。无需登记设备或提交成品。手工合成、取出现货和其他队伍的机器均不计。回绘图台定稿后永久开放动力合成器配方，保留试验设备和传动杆。
 
-T2 任务要求收齐 9 台，首批 3 台可以计入。任务与研究分别判定。蒸汽动力和机械手均不作为开题条件。
+T2 任务要求收齐 15 台，首批 3 台可以计入。学会动力合成器设计后，队伍直接想到[受热混合](heated-mixing.md)。任务与研究分别判定。蒸汽动力和机械手均不作为开题条件。
 
 ## 委托研究员
 

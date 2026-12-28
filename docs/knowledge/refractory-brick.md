@@ -1,7 +1,7 @@
 # 普通耐火砖与控温炉正式路线
 
 - Status: Current
-- Last verified: 2026-12-06
+- Last verified: 2026-12-27
 - Scope: 耐火砖构想、独立试烧、实物观察和研究发现。
 - Anchors: [控温实验炉](controlled-furnace.md)、[正式项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/refractory_brick.json)、[单件烧制配方](../../../TheWinterRescue/kubejs/data/the_winter_rescue/recipes/research/refractory_brick_trial.json)。
 
@@ -13,7 +13,7 @@
 
 准备阶段没有必需任务。准备好材料后手动进入烧制阶段，温度提示在进入时冻结：没有参考砖观察，提示从1100°C开始试验；有普通/高耐火砖 item 或 block 观察，提示精确1050–1150°C。进入后再补参考知识不改变本阶段提示；两条路径材料、时长与最终成果相同，均可第一次成功。
 
-动力搅拌机在工作盆中混合 4 份高岭土粉、4 份铝土矿粉和 1 个黏土球，产出 3 个耐火黏土球（`frostedheart:fire_clay_ball`）。炉体用 CCC/SFS/CCC，C黏土球、S沙、F营火，共6黏土球+2沙+1营火。把耐火黏土球放入样品格，每格一件，燃料格放一块木炭。可在任意时间使用炉子。设为 1050–1150°C（含端点）并烧超过 400 个加载刻，停炉后原格产出普通耐火砖。烧制时间超过阈值时，温区外产碎裂耐火砖。若时间在阈值以内，原料保持原样。填 21 秒可获得超过阈值的定时试烧。
+动力搅拌器在工作盆中混合 4 份高岭土粉、4 份铝土矿粉和 1 个黏土球，产出 3 个耐火黏土球（`frostedheart:fire_clay_ball`）。耐火黏土球没有别的配方，因此试烧前要先完成[材料混合](material-mixing.md)。炉体用 CCC/SFS/CCC，C黏土球、S沙、F营火，共6黏土球+2沙+1营火。把耐火黏土球放入样品格，每格一件，燃料格放一块木炭。可在任意时间使用炉子。设为 1050–1150°C（含端点）并烧超过 400 个加载刻，停炉后原格产出普通耐火砖。烧制时间超过阈值时，温区外产碎裂耐火砖。若时间在阈值以内，原料保持原样。填 21 秒可获得超过阈值的定时试烧。
 
 进入烧制阶段后，用放大镜或观察键现场观察一块完整普通耐火砖即可推进任务。任务检查实物品类，接受任何来源的完整砖，不消耗物品。项目结论是烧制条件，沿用既有的成果 ID `the_winter_rescue:controlled_refractory_production`。
 

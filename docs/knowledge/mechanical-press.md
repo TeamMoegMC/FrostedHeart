@@ -14,7 +14,7 @@
 ## 台架实验
 
 1. 在绘图台用辊压机想法和齿轮设计开题。做一次「用完零件的拼图」，确认后推进到首试。
-2. 在封闭实验室的实验台周围留出 5×5、高 5 格的场地。在场地里的两张实验桌上分别摆一根传动轴和一个普通齿轮，在实验台启动试验。计时 200 游戏刻，按 20 TPS 为 10 秒。两件试件在结算后留在原桌上。
+2. 在封闭实验室的实验台周围留出 5×5、高 5 格的场地。在场地里的两张实验桌上分别摆一根传动杆和一个普通齿轮，在实验台启动试验。计时 200 游戏刻，按 20 TPS 为 10 秒。两件试件在结算后留在原桌上。
 3. 首试结算时检查本队有效成果。有「曲柄滑块的往复运动」或「机械设计基础」即可直接回绘图台定稿。若都没有，压头会随轴摆动，实验台显示原因，本队得到往复运动想法。原研究显示「等待研究成果」，提示完成「旋转与直线往复运动」研究或取得「机械设计基础」。此时可在同一绘图台另开项目。
 4. 取得任一认可的 Finding 后，回辊压机项目推进，重新完成一次独立出题的「用完零件的拼图」，再带同样的两件试件完成复试。最后在绘图台定稿，解锁工作台合成辊压机的配方 `the_winter_rescue:research/mechanical_press`。[项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/mechanical_press.json) · [设计成果](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/results/mechanical_press_design.json)
 
@@ -26,6 +26,6 @@
 
 ## 生产与旧档
 
-正式配方自上而下使用传动轴、铸铁机壳、硬质金属块（例如铸铁块）。给压机接上动力，在工作盆中用 3 个铁锭可压出 2 张铁板。T2 任务书的辊压机物品任务在铸铁锭任务后开放，奖励全队 1 洞察。新研究开题只检查齿轮设计与想法。[机器配方](../../../TheWinterRescue/kubejs/server_scripts/src/recipes/shaped/change.js) · [板材压制](../../../TheWinterRescue/kubejs/server_scripts/src/recipes/metal.js) · [T2 任务](../../../TheWinterRescue/config/ftbquests/quests/chapters/t2.snbt)
+正式配方自上而下使用传动杆、铸铁机壳、硬质金属块（例如铸铁块）。给压机接上动力，在工作盆中用 3 个铁锭可压出 2 张铁板。T2 任务书的辊压机物品任务在铸铁锭任务后开放，奖励全队 1 洞察。新研究开题只检查齿轮设计与想法。[机器配方](../../../TheWinterRescue/kubejs/server_scripts/src/recipes/shaped/change.js) · [板材压制](../../../TheWinterRescue/kubejs/server_scripts/src/recipes/metal.js) · [T2 任务](../../../TheWinterRescue/config/ftbquests/quests/chapters/t2.snbt)
 
 0.6 的 `mechanical_press` 完成记录或已取得的效果 `1d1635e0077042fa` 对应辊压机设计，有部分投入时承接辊压机想法。往复运动单独研究。任务书沿用既有领奖状态。[旧档映射](../research/legacy-content-disposition.md)

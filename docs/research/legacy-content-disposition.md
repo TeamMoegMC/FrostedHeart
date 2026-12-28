@@ -1,7 +1,7 @@
 # 旧研究目录与新项目衔接
 
 - Status: `Verified`（目录与现行替换映射）
-- Last verified: `2026-12-26`（动力合成器）
+- Last verified: `2026-12-27`（受热混合）
 - Scope: TWR 旧研究的当前处置、旧存档承接与验证边界。
 - Code anchors: [LegacyResearchBridge](../../src/main/java/com/teammoeg/frostedresearch/knowledge/LegacyResearchBridge.java)、[TeamResearchData](../../src/main/java/com/teammoeg/frostedresearch/data/TeamResearchData.java)、[KnowledgeService](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeService.java)。
 
@@ -26,6 +26,7 @@
 | simple_machines | the_winter_rescue:powered_millstone、the_winter_rescue:encased_fan | dc0086f2b0a04669→动力石磨设计，3d71b57970614d47→鼓风机设计。动力石磨承担旧前置。旧项目完成时同时取得转子设计 |
 | electron_tube | the_winter_rescue:electron_tube、the_winter_rescue:mechanical_handling | b57d5551a07844b1→电子管，7f09f15f3749468c→机械手，41c6c03849954567→动力臂。电子管承担旧前置。旧投入引出玫瑰石英想法 |
 | mechanical_crafter | the_winter_rescue:mechanical_crafter | b9e9e9c71b7d416e→动力合成器设计。旧投入引出「自动合成与装配」想法，已完成的队伍保留配方和后继资格，不补发试制设备 |
+| heating_basin | the_winter_rescue:heated_mixing | 687b592d2b5c41df→blaze_burner_design。旧投入引出「在工作盆下面生火」想法 |
 | mechanical_press | the_winter_rescue:mechanical_press | 1d1635e0077042fa→辊压机设计。新项目直接要求齿轮设计 |
 | mechanical_saw | the_winter_rescue:mechanical_saw | 68704f366ba4fcd→动力锯设计。工业锯木机读取简单机械与重型工程完成 |
 | coke_oven | the_winter_rescue:coke_oven | 5938110ad0154232→coke_brick_design，6d782276c0774dd4→coke_oven_construction |
@@ -80,7 +81,7 @@
 | `geology_understanding` | 由探矿镐使用研究接替 | [正式流程](../knowledge/prospecting.md) |
 | `hand_warmer` | 由阴燃利用新项目接替 | [正式流程](../knowledge/hand-warmer.md) |
 | `heat_incubator` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/heat_incubator.json) |
-| `heating_basin` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/heating_basin.json) |
+| `heating_basin` | 由受热混合新项目接替 | [现行流程](../knowledge/heated-mixing.md) · [旧定义](../../../TheWinterRescue/config/fhresearches/heating_basin.json) |
 | `heating_vest` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/heating_vest.json) |
 | `heavy_engineering` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/heavy_engineering.json) |
 | `improve_energy` | 已退役 | [个人精力](player-energy.md) |

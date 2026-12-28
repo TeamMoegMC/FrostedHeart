@@ -6,6 +6,7 @@ import com.simibubi.create.AllBlocks;
 import com.simibubi.create.AllItems;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.simibubi.create.content.kinetics.crafter.MechanicalCrafterBlockEntity;
+import com.simibubi.create.content.kinetics.crafter.MechanicalCraftingRecipe;
 import com.simibubi.create.content.kinetics.motor.CreativeMotorBlockEntity;
 import com.teammoeg.frostedresearch.FHRegistry;
 import com.teammoeg.frostedresearch.FHResearch;
@@ -72,6 +73,9 @@ public final class ElectronTubeContentGameTests {
     private static final ResourceLocation HANDLING = id("mechanical_handling");
     private static final ResourceLocation CRAFTER = id("mechanical_crafter");
     private static final ResourceLocation GEAR = id("bronze_cogwheel_design");
+    private static final String OLD_HEATING = "heating_basin";
+    private static final ResourceLocation HEATING = id("heated_mixing");
+    private static final ResourceLocation MIXER = id("mechanical_mixer_design");
     private static final List<String> CHILDREN = List.of("mechanical_crafter", "precision_mechanism");
 
     private record Design(String nonce, ResourceLocation result, ResourceLocation recipe) {}
@@ -83,6 +87,8 @@ public final class ElectronTubeContentGameTests {
             new ResourceLocation("create:crafting/kinetics/mechanical_arm"));
     private static final Design CRAFTING = new Design("b9e9e9c71b7d416e", id("mechanical_crafter_design"),
             new ResourceLocation("create:crafting/kinetics/mechanical_crafter"));
+    private static final Design BURNER = new Design("687b592d2b5c41df", id("blaze_burner_design"),
+            id("mechanical_crafting/blaze_burner"));
     private static final Set<Design> DESIGNS = Set.of(ELECTRON, DEPLOYER, ARM);
 
     /** Install the live pack JSON for one synchronous test. Keep the original registry and its numeric IDs intact. */
@@ -94,7 +100,7 @@ public final class ElectronTubeContentGameTests {
             copy.deserialize(registry.serialize());
             registry.forEach(copy::register);
             var directory = KnowledgeGuidanceGameTests.findCompanionKnowledge().resolve("../../../../../config/fhresearches").normalize();
-            for (var name : List.of(OLD, CHILDREN.get(0), CHILDREN.get(1))) {
+            for (var name : List.of(OLD, CHILDREN.get(0), CHILDREN.get(1), OLD_HEATING)) {
                 var json = JsonParser.parseString(Files.readString(directory.resolve(name + ".json")));
                 var definition = Research.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow(false, h::fail);
                 definition.setId(name);
@@ -450,6 +456,104 @@ public final class ElectronTubeContentGameTests {
                 }
             }
         });
+    }
+
+    /** The dedicated GameTest server has no KubeJS. Stand in for the pack's 14-slot Blaze Burner grid. */
+    private static void withBurner(GameTestHelper h, Runnable check) {
+        var manager = h.getLevel().getRecipeManager();
+        var original = List.copyOf(manager.getRecipes());
+        try {
+            var cells = NonNullList.<Ingredient>create();
+            for (char cell : "BC CBBCDCBBAAAB".toCharArray())
+                cells.add(switch (cell) {
+                    case 'A' -> Ingredient.of(BuiltInRegistries.ITEM.get(new ResourceLocation("frostedheart:cast_iron_sheet")));
+                    case 'B' -> Ingredient.of(BuiltInRegistries.ITEM.get(new ResourceLocation("frostedheart:cast_iron_rod")));
+                    case 'C' -> Ingredient.of(BuiltInRegistries.ITEM.get(new ResourceLocation("immersiveengineering:plate_constantan")));
+                    case 'D' -> Ingredient.of(Items.LAVA_BUCKET);
+                    default -> Ingredient.EMPTY;
+                });
+            var recipes = new ArrayList<Recipe<?>>(original);
+            recipes.add(new MechanicalCraftingRecipe(BURNER.recipe, "", 5, 3, cells, AllBlocks.BLAZE_BURNER.asStack(), false));
+            manager.replaceRecipes(recipes);
+            LegacyResearchBridge.refreshDefinitions();
+            check.run();
+        } finally {
+            manager.replaceRecipes(original);
+        }
+    }
+
+    private static boolean burnerAllowed(ServerPlayer player) {
+        return TechnologyAccessResolver.project(ResearchDataAPI.getData(player).team()).recipe(BURNER.recipe).allowed();
+    }
+
+    /** Two routes to the idea. One packing puzzle lends the burner recipe until the team inspects a brick and drafts it. */
+    @GameTest(template = "empty", batch = "tube_content")
+    public static void burnerTrialAndPermanentDesign(GameTestHelper h) throws IOException {
+        withContent(h, () -> withBurner(h, () -> {
+            try (var actor = new TrialKilnGameTests.PlayerFixture(h); var other = new TrialKilnGameTests.PlayerFixture(h)) {
+                var service = KnowledgeService.forPlayer(actor.player);
+                var basin = observation(Observation.Type.BLOCK, "create:basin", Map.of());
+                var magma = ItemRetrieval.observe(actor.player, new ItemStack(Items.MAGMA_BLOCK));
+                service.produce(basin, SOURCE);
+                service.produce(magma, SOURCE);
+                h.assertTrue(service.link(HEATING, List.of(basin.key(), magma.key())).succeeded()
+                        && service.isActive(KnowledgeKey.idea(HEATING)), "a placed basin and a magma block in hand give the idea early");
+
+                service = KnowledgeService.forPlayer(other.player);
+                service.produce(KnowledgeElement.result(CRAFTING.result), SOURCE);
+                h.assertTrue(service.isActive(KnowledgeKey.idea(HEATING)) && service.startResearch(HEATING).isEmpty(),
+                        "the crafter design gives the idea, the study also needs the mixer design");
+                service.produce(KnowledgeElement.result(MIXER), SOURCE);
+                var dropped = service.startResearch(HEATING).orElseThrow();
+                h.assertTrue(!burnerAllowed(other.player), "recipe locked before the puzzle");
+                h.assertTrue(service.recordMinigameWin(dropped, "fit_parts", NestingGame.PACK).succeeded()
+                        && burnerAllowed(other.player) && !burnerAllowed(actor.player), "the puzzle lends the recipe to this team");
+                h.assertTrue(service.abandonResearch(dropped).succeeded() && !burnerAllowed(other.player), "abandoning returns it");
+
+                var run = service.startResearch(HEATING).orElseThrow();
+                h.assertTrue(service.recordMinigameWin(run, "fit_parts", NestingGame.PACK).succeeded()
+                        && service.advanceStage(run, "layout").succeeded() && burnerAllowed(other.player), "the trial keeps the recipe");
+                for (var name : List.of("refractory_brick", "high_refractory_brick")) {
+                    var brick = new ItemStack(BuiltInRegistries.ITEM.get(new ResourceLocation("frostedheart", name)));
+                    h.assertTrue(!brick.isEmpty(), "registered " + name);
+                    service.observeResearchTarget(other.player, ItemRetrieval.observe(other.player, brick).observation().orElseThrow(),
+                            null, brick);
+                    h.assertTrue(service.requirementsMet(run) == name.startsWith("high"), "only the high refractory brick counts, saw " + name);
+                }
+                service.finishResearch(run);
+                h.assertTrue(service.isActive(KnowledgeKey.result(BURNER.result)) && burnerAllowed(other.player)
+                        && LegacyResearchBridge.isPrerequisiteCompleted(ResearchDataAPI.getData(other.player).team(), OLD_HEATING),
+                        "permanent recipe and credit towards the old crucible study");
+            }
+        }));
+    }
+
+    /** Paying for the old heating study gives the idea. Its granted recipe and its completion carry over separately. */
+    @GameTest(template = "empty", batch = "tube_content")
+    public static void legacyHeatingProgress(GameTestHelper h) throws IOException {
+        withContent(h, () -> withBurner(h, () -> {
+            h.assertTrue(HEATING.equals(LegacyResearchBridge.replacements().get(OLD_HEATING))
+                    && FHResearch.getResearch(OLD_HEATING).getEffects().stream().anyMatch(e -> BURNER.nonce.equals(e.getNonce())),
+                    "original burner effect mapped");
+            for (var progress : List.of("paid", "granted", "finished")) {
+                try (var actor = new TrialKilnGameTests.PlayerFixture(h)) {
+                    var data = ResearchDataAPI.getData(actor.player);
+                    var service = KnowledgeService.forPlayer(actor.player);
+                    var raw = data.get().getData(OLD_HEATING);
+                    raw.setActive();
+                    boolean finished = progress.equals("finished");
+                    if (finished) raw.setFinished(true);
+                    if (progress.equals("granted")) raw.setEffectGranted(BURNER.nonce, true);
+                    LegacyResearchBridge.reconcile(data.team(), service);
+                    h.assertTrue(service.isActive(KnowledgeKey.idea(HEATING)) == !finished
+                            && service.isActive(KnowledgeKey.result(BURNER.result)) == !progress.equals("paid")
+                            && burnerAllowed(actor.player) == !progress.equals("paid")
+                            && service.legacyCompleted(HEATING) == finished
+                            && LegacyResearchBridge.isPrerequisiteCompleted(data.team(), OLD_HEATING) == finished
+                            && service.state().research().isEmpty(), "carry over a study that was " + progress);
+                }
+            }
+        }));
     }
 
     /** Check each independent 0.6 effect against the original two child definitions. */
