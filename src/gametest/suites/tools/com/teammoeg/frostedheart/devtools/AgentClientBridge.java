@@ -47,6 +47,8 @@ import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
+import net.minecraft.Util;
+import net.minecraft.client.GuiMessage;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
@@ -54,6 +56,7 @@ import net.minecraft.client.MouseHandler;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.DisconnectedScreen;
@@ -72,6 +75,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameRules;
@@ -92,6 +96,7 @@ import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.loading.FMLPaths;
+import net.minecraftforge.fml.util.ObfuscationReflectionHelper;
 import net.minecraftforge.registries.ForgeRegistries;
 import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
@@ -104,7 +109,8 @@ import org.slf4j.Logger;
  * Development client command bridge, enabled only with {@code -Dfrostedheart.agentBridge=true}. It takes one
  * command at a time from {@code <gameDir>/agent/inbox}, runs it on the client thread and writes a JSON result to
  * {@code <gameDir>/agent/outbox}, so a script or agent can drive the real client step by step (join, press keys,
- * click GUIs, take screenshots). Driven by {@code Scripts/agent_client.py}, which lists the commands.
+ * click GUIs, take screenshots). Driven by {@code Scripts/agent_client.py}, which lists the commands. The same class
+ * serves the development run and, as a jar of its own, a full modpack ({@code Scripts/pack_client.py}).
  */
 @Mod.EventBusSubscriber(modid = FHMain.MODID, value = Dist.CLIENT)
 public final class AgentClientBridge {
@@ -119,8 +125,12 @@ public final class AgentClientBridge {
     /** Ticks after the loading overlay closes before the first command runs, so start-up work settles first. */
     private static final int STARTUP_GRACE_TICKS = 40;
 
+    /** {@code ChatComponent.allMessages}. */
+    private static final Field CHAT_MESSAGES = ObfuscationReflectionHelper.findField(ChatComponent.class, "f_93760_");
+
     private static final List<String> messages = new ArrayList<>();
     private static long messageCount;
+    private static GuiMessage lastShown;
     private static int readyTicks;
     private static WeatherPose weatherPose;
     private static long savedWeatherTime;
@@ -139,8 +149,21 @@ public final class AgentClientBridge {
 
     private static Path root;
     private static Job current;
+    private static long lastCommand = -60_000; // none yet
 
     private AgentClientBridge() {}
+
+    /** @return whether an agent is at work: while a command runs and for a minute after it */
+    public static boolean driving() {
+        return ENABLED && (current != null || Util.getMillis() - lastCommand < 60_000);
+    }
+
+    /** @return false while an agent is at work; the log then tells what the user pressed in vain */
+    public static boolean acceptsRealInput(String kind, int code) {
+        if (!driving()) return true;
+        LOG.info("Agent bridge ignored {} {} pressed by the user; the window takes real input again a minute after the last command", kind, code);
+        return false;
+    }
 
     private interface Phase {
         /** @return true when the command has finished */
@@ -169,12 +192,17 @@ public final class AgentClientBridge {
 
     @SubscribeEvent
     public static void onClientTick(TickEvent.ClientTickEvent event) {
-        if (!ENABLED || event.phase != TickEvent.Phase.END) return;
+        if (!ENABLED) return;
         Minecraft mc = Minecraft.getInstance();
+        if (event.phase == TickEvent.Phase.START) {
+            HeldKeys.tick(mc);
+            return;
+        }
         if (mc.getOverlay() != null) return;
         Job job = current;
         try {
             if (root == null) start(mc);
+            readChat(mc);
             if (readyTicks < STARTUP_GRACE_TICKS) {
                 readyTicks++;
                 return;
@@ -222,8 +250,22 @@ public final class AgentClientBridge {
 
     @SubscribeEvent
     public static void onChat(ClientChatReceivedEvent event) {
-        if (!ENABLED) return;
-        messages.add(event.getMessage().getString());
+        // Messages above the hotbar never reach the chat list; readChat has all the others.
+        if (ENABLED && event instanceof ClientChatReceivedEvent.System system && system.isOverlay()) remember(event.getMessage());
+    }
+
+    /** Takes what the chat shows, so that replies of client commands and messages posted by mods count too. */
+    @SuppressWarnings("unchecked")
+    private static void readChat(Minecraft mc) throws IllegalAccessException {
+        var shown = (List<GuiMessage>) CHAT_MESSAGES.get(mc.gui.getChat()); // newest first
+        int fresh = 0;
+        while (fresh < shown.size() && shown.get(fresh) != lastShown) fresh++;
+        for (int i = fresh - 1; i >= 0; i--) remember(shown.get(i).content());
+        if (!shown.isEmpty()) lastShown = shown.get(0);
+    }
+
+    private static void remember(Component message) {
+        messages.add(message.getString());
         messageCount++;
         if (messages.size() > MESSAGE_HISTORY) messages.remove(0);
     }
@@ -233,6 +275,10 @@ public final class AgentClientBridge {
         Files.createDirectories(root.resolve("inbox"));
         Files.createDirectories(root.resolve("outbox"));
         Files.createDirectories(root.resolve("screenshots"));
+        // Lets the script tell a slow client from one that has exited.
+        Path pid = root.resolve("pid");
+        Files.writeString(pid, Long.toString(ProcessHandle.current().pid()));
+        pid.toFile().deleteOnExit();
         // The agent's window is usually unfocused; an automatic pause menu would swallow every step.
         mc.options.pauseOnLostFocus = false;
         LOG.info("Agent bridge reading commands from {}", root.resolve("inbox"));
@@ -259,6 +305,7 @@ public final class AgentClientBridge {
 
     private static void finish(Minecraft mc, Job job, Throwable failure) {
         if (current == job) current = null;
+        lastCommand = Util.getMillis();
         job.out.put("ok", failure == null);
         if (failure != null) {
             job.out.put("error", String.valueOf(failure));
@@ -283,9 +330,9 @@ public final class AgentClientBridge {
 
     private static void configure(Job job) {
         String line = job.line;
-        int space = line.indexOf(' ');
-        String verb = (space < 0 ? line : line.substring(0, space)).toLowerCase(Locale.ROOT);
-        String rest = space < 0 ? "" : line.substring(space + 1).strip();
+        String[] parts = line.split("\\s", 2);
+        String verb = parts[0].toLowerCase(Locale.ROOT);
+        String rest = parts.length < 2 ? "" : parts[1].strip();
         String[] args = rest.isEmpty() ? new String[0] : rest.split("\\s+");
         switch (verb) {
             case "roads" -> {
@@ -294,6 +341,46 @@ public final class AgentClientBridge {
                 job.tick = (mc, j) -> {
                     if (!result.isDone()) return false;
                     j.out.put("roads", result.join()); return true;
+                };
+            }
+            case "batch", "nbt", "dump", "tooltip", "resources" -> {
+                List<CompletableFuture<Map<String, Object>>> reply = new ArrayList<>(1);
+                job.timeout = 20 * 120;
+                job.tick = (mc, j) -> {
+                    if (reply.isEmpty()) reply.add(AgentWorldTools.run(mc, root, verb, rest));
+                    if (!reply.get(0).isDone()) return false;
+                    j.out.putAll(reply.get(0).join());
+                    return true;
+                };
+            }
+            case "reload" -> {
+                List<CompletableFuture<Void>> loaded = new ArrayList<>(1);
+                long[] mark = new long[1];
+                int[] settled = new int[1];
+                job.timeout = 20 * 300;
+                job.tick = (mc, j) -> {
+                    if (loaded.isEmpty()) {
+                        mark[0] = messageCount;
+                        loaded.add(AgentWorldTools.reload(mc));
+                    }
+                    if (!loaded.get(0).isDone()) return false;
+                    loaded.get(0).join();
+                    // KubeJS tells the chat about script errors a moment later.
+                    if (settled[0]++ < COMMAND_REPLY_TICKS) return false;
+                    j.out.put("messages", messagesSince(mark[0]));
+                    return true;
+                };
+            }
+            case "hold" -> {
+                InputConstants.Key key = parseKey(arg(args, 0, "key"));
+                String until = arg(args, 1, "on, off or a number of ticks");
+                int ticks = until.equals("on") || until.equals("off") ? 0 : Integer.parseInt(until);
+                job.timeout = ticks + DEFAULT_TIMEOUT_TICKS;
+                job.tick = (mc, j) -> {
+                    if (j.age == 0) HeldKeys.set(mc, key, !until.equals("off"));
+                    if (j.age < Math.max(2, ticks)) return false;
+                    if (ticks > 0) HeldKeys.set(mc, key, false);
+                    return true;
                 };
             }
             case "weatherpose" -> job.tick = (mc, j) -> {
@@ -724,16 +811,21 @@ public final class AgentClientBridge {
             }
             case "screenshot" -> {
                 String name = args.length > 0 ? args[0].replaceAll("[^A-Za-z0-9_-]", "_") : "shot";
+                int width = args.length > 1 ? Integer.parseInt(args[1]) : Integer.MAX_VALUE;
                 job.render = (mc, j) -> {
                     // Let at least two fresh frames render so the result reflects the preceding step.
                     if (++j.frames < 3) return false;
                     Path file = root.resolve("screenshots").resolve(j.id + "-" + name + ".png");
                     try (NativeImage image = Screenshot.takeScreenshot(mc.getMainRenderTarget())) {
-                        image.writeToFile(file);
+                        int w = Math.min(width, image.getWidth());
+                        try (NativeImage scaled = new NativeImage(w, image.getHeight() * w / image.getWidth(), false)) {
+                            image.resizeSubRectTo(0, 0, image.getWidth(), image.getHeight(), scaled);
+                            scaled.writeToFile(file);
+                        }
                         j.out.put("file", file.toString());
-                        j.out.put("pixels", List.of(image.getWidth(), image.getHeight()));
+                        j.out.put("pixels", List.of(w, image.getHeight() * w / image.getWidth()));
+                        j.out.put("guiScale", mc.getWindow().getGuiScale() * w / image.getWidth());
                     }
-                    j.out.put("guiScale", mc.getWindow().getGuiScale());
                     return true;
                 };
             }
@@ -847,13 +939,8 @@ public final class AgentClientBridge {
 
     private static String disconnectReason(DisconnectedScreen screen) {
         String title = screen.getTitle().getString();
-        try {
-            Field reason = DisconnectedScreen.class.getDeclaredField("reason");
-            reason.setAccessible(true);
-            return title + ": " + ((Component) reason.get(screen)).getString();
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            return title;
-        }
+        Component reason = ObfuscationReflectionHelper.getPrivateValue(DisconnectedScreen.class, screen, "f_95988_");
+        return reason == null ? title : title + ": " + reason.getString();
     }
 
     private static void disconnect(Minecraft mc) {
@@ -872,7 +959,13 @@ public final class AgentClientBridge {
         player.yHeadRotO = player.getYRot();
     }
 
+    /** Accepts a key such as {@code e} or {@code key.mouse.left}, or a control such as {@code key.forward} for the key bound to it. */
     private static InputConstants.Key parseKey(String name) {
+        for (KeyMapping mapping : Minecraft.getInstance().options.keyMappings) {
+            if (!mapping.getName().equals(name)) continue;
+            if (mapping.isUnbound()) throw new IllegalArgumentException(name + " has no key bound to it");
+            return mapping.getKey();
+        }
         String key = name.toLowerCase(Locale.ROOT);
         if (!key.startsWith("key.")) key = key.startsWith("mouse.") ? "key." + key : "key.keyboard." + key;
         return InputConstants.getKey(key);
@@ -888,20 +981,17 @@ public final class AgentClientBridge {
     }
 
     // Vanilla's GLFW callback targets, so Forge input events (mod hotkeys, JEI, CUI) see the same calls as real input.
-    // Official names; this class only runs in the development environment.
-    private static final Method MOUSE_PRESS = declared(MouseHandler.class, "onPress", long.class, int.class, int.class, int.class);
-    private static final Method MOUSE_SCROLL = declared(MouseHandler.class, "onScroll", long.class, double.class, double.class);
-    private static final Method MOUSE_MOVE = declared(MouseHandler.class, "onMove", long.class, double.class, double.class);
-    private static final Method KEYBOARD_CHAR = declared(KeyboardHandler.class, "charTyped", long.class, int.class, int.class);
+    // Packaged names; the helper turns them into the official ones in the development environment.
+    private static final Method MOUSE_PRESS = ObfuscationReflectionHelper.findMethod(MouseHandler.class, "m_91530_", long.class, int.class, int.class, int.class); // onPress
+    private static final Method MOUSE_SCROLL = ObfuscationReflectionHelper.findMethod(MouseHandler.class, "m_91526_", long.class, double.class, double.class); // onScroll
+    private static final Method MOUSE_MOVE = ObfuscationReflectionHelper.findMethod(MouseHandler.class, "m_91561_", long.class, double.class, double.class); // onMove
+    private static final Method KEYBOARD_CHAR = ObfuscationReflectionHelper.findMethod(KeyboardHandler.class, "m_90889_", long.class, int.class, int.class); // charTyped
 
-    private static Method declared(Class<?> owner, String name, Class<?>... parameters) {
-        try {
-            Method method = owner.getDeclaredMethod(name, parameters);
-            method.setAccessible(true);
-            return method;
-        } catch (NoSuchMethodException e) {
-            throw new IllegalStateException("agent bridge needs " + owner.getSimpleName() + "#" + name, e);
-        }
+    /** Delivers one press or release through vanilla's input handlers. */
+    static void edge(Minecraft mc, InputConstants.Key key, int action) {
+        if (key.getType() == InputConstants.Type.KEYSYM)
+            mc.keyboardHandler.keyPress(window(mc), key.getValue(), GLFW.glfwGetKeyScancode(key.getValue()), action, 0);
+        else invoke(MOUSE_PRESS, mc.mouseHandler, window(mc), key.getValue(), action, 0);
     }
 
     private static void invoke(Method method, Object target, Object... arguments) {
@@ -951,6 +1041,7 @@ public final class AgentClientBridge {
         state.put("user", mc.getUser().getName());
         state.put("screen", mc.screen == null ? null : typeName(mc.screen.getClass()));
         state.put("inWorld", mc.level != null && mc.player != null);
+        if (!HeldKeys.names().isEmpty()) state.put("held", HeldKeys.names());
         if (mc.getCurrentServer() != null) state.put("server", mc.getCurrentServer().ip);
         else if (mc.hasSingleplayerServer()) state.put("server", "singleplayer");
         LocalPlayer player = mc.player;
@@ -1001,6 +1092,7 @@ public final class AgentClientBridge {
                 Map<String, Object> s = new LinkedHashMap<>();
                 s.put("index", i);
                 s.put("xy", List.of(offX + slot.x, offY + slot.y));
+                if (slot.container instanceof Inventory) s.put("inventory", true);
                 ItemStack stack = slot.getItem();
                 if (!stack.isEmpty()) {
                     s.put("item", String.valueOf(ForgeRegistries.ITEMS.getKey(stack.getItem())));

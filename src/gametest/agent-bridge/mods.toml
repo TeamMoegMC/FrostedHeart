@@ -1,0 +1,16 @@
+modLoader = "javafml"
+loaderVersion = "[47,)"
+license = "GPL-3.0-only"
+
+[[mods]]
+modId = "frostedheart_agent_bridge"
+version = "1"
+displayName = "Frosted Heart Agent Bridge"
+description = "Test only. Lets a script drive the client; see docs/agent-client.md."
+
+[[dependencies.frostedheart_agent_bridge]]
+modId = "frostedheart"
+mandatory = true
+versionRange = "[0,)"
+ordering = "AFTER"
+side = "CLIENT"

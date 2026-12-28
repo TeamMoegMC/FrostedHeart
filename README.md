@@ -54,7 +54,8 @@ Once setup, you can run the following commands in the project:
 
 `./gradlew runClient -I Scripts/dev_client_bridge.init.gradle` starts a client that can be driven step by step
 (join, keys, GUI clicks, screenshots) with `python3 Scripts/agent_client.py "<command>" ...`; that script lists
-the commands.
+the commands. `python3 Scripts/pack_client.py start` starts the full modpack the same way, from a copy of your Prism
+instance. See [the guide](docs/agent-client.md) (Chinese).
 
 `gradle build` or `./gradlew build` will build the mod.
 
