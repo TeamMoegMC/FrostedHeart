@@ -58,6 +58,12 @@ A powered `frostedheart:radiator` consumes 4 steam-network heat units per tick. 
 
 A heater shows that it works: its blocks are lit (`active=true`, light level 15) and white steam rises from the top while it has heat, and for 40 ticks (`RadiatorLogic.GLOW_TICKS`) after the last heated tick. A network short of heat feeds a heater only on some ticks, and the delay keeps the light from switching with every gap. Heating itself follows the supply without delay. The master sends its state to clients when the light changes. A loaded heater starts dark and lights with its first heated tick.
 
+### Steam Core
+
+A `frostedheart:steam_core` turns network heat into rotation and warms nothing. It uses 8 heat units per tick (`steamCorePowerIntake`), stores up to 600 (`steamCoreMaxPower`) and takes up to 16 per tick.
+
+A stopped core starts again only when it holds 40 ticks of running (`SteamCoreTileEntity.RESTART_TICKS`), or a full buffer if that is smaller. A running core keeps going until a tick finds too little heat. On a short supply it therefore runs for a while and rests for a while. Create destroys a kinetic source that starts and stops many times a second, and a core that started on every mouthful of heat was torn out together with its shaft.
+
 ### Furnace And Steam Powered Burner Self-Heating
 
 `BlockStatePhysicalSource` recognizes `minecraft:furnace`,

@@ -85,7 +85,7 @@
 | 化学反应釜 | 流体从侧面和背面的口进，电从顶上接 |
 | 旋转窑 | 电从正面接。煤进去，焦煤和杂酚油出来 |
 | 工业电解槽 | 两根石墨电极在界面里放。用手拿着电极点机器，只会打开界面 |
-| 工业蒸汽轮机 | 只搭成就能交差。真要发电，蒸汽从正面进 |
+| 工业蒸汽轮机 | 只搭成就能交差。真要发电，蒸汽从正面进，高压接线器接在后端顶上。每刻至少要 48 mB 蒸汽。六台铸铁锅炉（每刻 144 mB）发出约 504 FE/t，转得越久越多 |
 | 锯木机 | 没装锯片时只会剥树皮，装上锯片才锯木板 |
 | 粉碎机 | 物品从顶上的料斗扔进去 |
 | 电弧炉 | 三根石墨电极在界面里放。铁锭加焦煤粉出钢锭和炉渣 |
@@ -125,6 +125,6 @@
 - `MainlineContentGameTests.calculationsStayWithinPenAndPaper` 检查整合包里每一局数字演算都有够用的笔和纸。
 - `ObservationFieldGameTests` 用真机器检查归属和次数。
 
-测试服没有装 Immersive Industry，反应釜、窑、工业电解槽和蒸汽轮机只在客户端里跑过。十四项研究在装有整个整合包的客户端里各走完一遍，机器都真正做出了东西，蒸汽轮机只搭成、没有发电。前置、材料、机器方块和供电用指令给出。
+测试服没有装 Immersive Industry，反应釜、窑、工业电解槽和蒸汽轮机只在客户端里跑过。十四项研究在装有整个整合包的客户端里各走完一遍，机器都真正做出了东西。蒸汽轮机在研究里只搭成，后来另外接上六台烧着的铸铁锅炉，把高压电容充上了电。前置、材料、机器方块和供电用指令给出，汽轮机的锅炉、燃料和水也是。
 
 [项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/) · [图纸](../../../TheWinterRescue/kubejs/data/the_winter_rescue/drafting/) · [工作台配方](../../../TheWinterRescue/kubejs/server_scripts/src/recipes/shaped/change.js) · [Immersive Industry 配方](../../../TheWinterRescue/kubejs/server_scripts/src/recipes_types/immersiveindustry/)

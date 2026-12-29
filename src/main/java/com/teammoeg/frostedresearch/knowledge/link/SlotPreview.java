@@ -76,9 +76,10 @@ public final class SlotPreview {
         pool.forEach(element -> unique.putIfAbsent(element.key(), element));
         List<LinkRule.Slot> slots = pattern.inputs();
         List<List<KnowledgeElement>> candidates = new ArrayList<>();
+        // Older notes take the slots first, so a new note does not push an old one off the page.
         for (LinkRule.Slot slot : slots)
             candidates.add(unique.values().stream().filter(element -> slot.matches(element, tags))
-                    .sorted(Comparator.comparing(element -> element.key().id())).toList());
+                    .sorted(BY_TIME.thenComparing(element -> element.key().id())).toList());
 
         Map<String, KnowledgeElement> best = LinkMatcher.find(List.copyOf(unique.values()), pattern, tags, steps).orElse(null);
         if (best == null) {

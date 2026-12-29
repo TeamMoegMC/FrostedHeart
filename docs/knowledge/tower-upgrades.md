@@ -3,7 +3,7 @@
 - 状态｜现行定义
 - 最后核对｜2026-12-28
 - 范围｜《冬季救援》三项能量塔改良和蒸汽核心的想法、做法、判定和旧档承接，以及改良的数值怎样算进塔里
-- 代码锚点｜`the_winter_rescue:generator_air_supply`、`the_winter_rescue:generator_insulation`、`the_winter_rescue:generator_heat_recovery`、`the_winter_rescue:steam_core`、`ResearchResult.Prototype`、`KnowledgeProjection.modifier`、`KnowledgeModifiers`、`GeneratorData.buyOutletHeat`、`LegacyResearchBridge`
+- 代码锚点｜`the_winter_rescue:generator_air_supply`、`the_winter_rescue:generator_insulation`、`the_winter_rescue:generator_heat_recovery`、`the_winter_rescue:steam_core`、`ResearchResult.Prototype`、`KnowledgeProjection.modifier`、`KnowledgeModifiers`、`GeneratorData.buyOutletHeat`、`SteamCoreTileEntity`、`LegacyResearchBridge`
 
 | 研究 | 想法 | 要先学会 | 可以联络的两条观察 | 成果 |
 |---|---|---|---|---|
@@ -57,7 +57,13 @@
 3. 等它转起来，检视它。判定看方块状态 `lit=true`。
 4. 回绘图台定稿，配方永久开放。
 
-蒸汽核心每刻用 8 份热，转速 32，每转带 32 SU，合 1024 SU，和青铜蒸汽引擎一样。满蒸汽的塔带三台。
+蒸汽核心每刻用 8 份热，转速 32，每转带 32 SU，合 1024 SU，和青铜蒸汽引擎一样。
+
+满蒸汽的塔带得动三台，一直不停。原来每刻送 25 份热是这样，做过余热回收送 30 份也是这样。
+
+热不够时，核心歇一阵、转一阵：停下的核心先攒够 40 刻用的热（`SteamCoreTileEntity.RESTART_TICKS`），再转起来，转到用完为止。塔送 25 份热时接第四台，它大约八分之一的时间在转。塔刚点火、蒸汽还没上来时，核心也是这样转的。
+
+这样做是因为机械动力不许动力源频繁启停。以前的核心每攒够一刻的热就转一下，一秒要启停好几次，核心和它的传动杆会被拆下来，掉在地上。
 
 ## 能量核心
 
@@ -78,7 +84,10 @@
 
 - `TowerUpgradeGameTests`（命名空间 `frostedresearch_tower_upgrades`）检查想法的两种来源、场地和研究员、数值的相加与取大、一级塔里一块煤的真实时长、城镇燃料天数、旧档承接，以及蒸汽核心配方的借出和收回。
 - `T2PressureGameTests.heatUpgradeSendsMoreFromTheSameFuel`（命名空间 `frostedheart_t2_pressure`）用真的二级塔状态比较升级前后每刻送出的热和用掉的燃料。
+- `T2PressureGameTests.starvedSteamCoreRunsAndRestsInTurns` 只给一台真的蒸汽核心八分之三的热，400 刻里它启停两到六次，传动杆一直都在。
 
 2026-12-28 在装有整个整合包的客户端里走完四项研究：木炭从 700 刻变成 800 刻、900 刻，四台蒸汽核心一起用热时，塔每刻送出的热从 25 变成 30。前置、材料、城镇的房子和居民用指令给出。炉壁保温和余热回收后来在一座小镇里重做：塔的两侧各摆一张实验台，四名研究员同时安装，各用了两个工作日，没有跳过。装完后塔的界面写「同样的燃料，能多烧29%」「送进热网的热，多出20%」。
+
+同一天还试了蒸汽核心的上限。锅炉重新点火，蒸汽从 0 涨到满，三台核心和传动杆一直都在。蒸汽满了以后，塔每刻送 30 份或 25 份热，三台都不停。接上第四台等了 3600 多刻，没有一台掉下来。锅炉的燃料和水用指令补，余热回收的成果用指令收走又给回。
 
 [项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/) · [塔的供热和热网](../climate/heat-production-and-network.md) · [城镇的燃料账](../town/town-model.md#52-燃料时长与-e_generator)

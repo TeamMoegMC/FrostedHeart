@@ -428,14 +428,14 @@ public final class StoryStudyGameTests {
         }));
     }
 
-    /** Six R5 chambers on a ring of R15, the R24 cylinder around them and the R3 axle. The compass finds the chambers by itself. */
+    /** Eight R5 chambers on a ring of R15, as many as the gun loads, the R24 cylinder around them and the R3 axle. */
     @GameTest(template = "empty", batch = "story_studies")
     public static void theCylinderFollowsItsDimensions(GameTestHelper h) throws IOException {
         var ink = new ArrayList<Curve>();
         ink.add(Curve.arc(new P(0, 0), 24, 0, 360));
         ink.add(Curve.arc(new P(0, 0), 3, 0, 360));
-        for (int step = 0; step < 6; step++)
-            ink.add(Curve.arc(new P(15 * Math.cos(Math.toRadians(60 * step)), 15 * Math.sin(Math.toRadians(60 * step))), 5, 0, 360));
+        for (int step = 0; step < 8; step++)
+            ink.add(Curve.arc(new P(15 * Math.cos(Math.toRadians(45 * step)), 15 * Math.sin(Math.toRadians(45 * step))), 5, 0, 360));
         complete(h, "revolver_cylinder", ink);
         h.succeed();
     }

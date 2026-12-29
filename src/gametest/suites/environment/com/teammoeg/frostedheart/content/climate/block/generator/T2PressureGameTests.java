@@ -23,16 +23,21 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.simibubi.create.AllBlocks;
 import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
 import com.teammoeg.frostedheart.FHMain;
+import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
+import com.teammoeg.frostedheart.bootstrap.common.FHCapabilities;
 import com.teammoeg.frostedheart.bootstrap.common.FHSpecialDataTypes;
 import com.teammoeg.frostedheart.content.climate.block.generator.t2.T2GeneratorState;
 import com.teammoeg.frostedheart.content.steamenergy.HeatEndpoint;
 import com.teammoeg.frostedheart.content.steamenergy.HeatNetwork;
+import com.teammoeg.frostedheart.content.steamenergy.steamcore.SteamCoreTileEntity;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import com.teammoeg.frostedresearch.FRSpecialDataTypes;
 import com.teammoeg.frostedresearch.data.ResearchVariant;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
@@ -41,6 +46,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
@@ -309,6 +316,34 @@ public final class T2PressureGameTests {
                 if (tick == 20) h.succeed();
             });
         }
+    }
+
+    /**
+     * A Steam Core on too little heat runs for a while and rests for a while. Create tears out a source, or the shaft on it,
+     * that keeps switching, so both must still stand after a long shortage.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 440)
+    public static void starvedSteamCoreRunsAndRestsInTurns(GameTestHelper h) {
+        BlockPos core = new BlockPos(5, 2, 5), shaft = core.south();
+        h.setBlock(core, FHBlocks.STEAM_CORE.getDefaultState().setValue(BlockStateProperties.FACING, Direction.SOUTH));
+        h.setBlock(shaft, AllBlocks.SHAFT.getDefaultState().setValue(BlockStateProperties.AXIS, Direction.Axis.Z));
+        float supply = FHConfig.SERVER.STEAM_CORE.steamCorePowerIntake.get().floatValue() * 3 / 8;
+        boolean[] running = {false};
+        int[] switches = {0};
+        h.onEachTick(() -> {
+            BlockEntity block = h.getBlockEntity(core);
+            h.assertTrue(block instanceof SteamCoreTileEntity, "the core must not be torn out");
+            FHCapabilities.HEAT_EP.getCapability(block, Direction.NORTH).ifPresent(store -> store.addHeat(supply));
+            if (((SteamCoreTileEntity) block).getGeneratedSpeed() != 0 != running[0]) {
+                running[0] = !running[0];
+                switches[0]++;
+            }
+        });
+        h.runAfterDelay(400, () -> {
+            h.assertTrue(switches[0] >= 2 && switches[0] <= 6, "a few long turns in 400 ticks, not " + switches[0]);
+            h.assertTrue(h.getBlockState(shaft).is(AllBlocks.SHAFT.get()), "its shaft is still there");
+            h.succeed();
+        });
     }
 
     @GameTest(template = EMPTY, timeoutTicks = 540)

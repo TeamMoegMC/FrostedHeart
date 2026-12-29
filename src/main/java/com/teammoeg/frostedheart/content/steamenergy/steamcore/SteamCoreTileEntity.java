@@ -47,6 +47,12 @@ import java.util.Objects;
 public class SteamCoreTileEntity extends GeneratingKineticBlockEntity implements
         CTickableBlockEntity, IHaveGoggleInformation,
         CBlockInterfaces.IActiveState, HeatNetworkProvider {
+    /**
+     * Ticks of running a stopped core stores before it starts again. On a short supply it then runs for a while and rests
+     * for a while. Starting on every mouthful of heat would switch it many times a second, and Create tears out a source
+     * that does that.
+     */
+    private static final int RESTART_TICKS = 40;
     HeatEndpoint network = new HeatEndpoint(10, FHConfig.SERVER.STEAM_CORE.steamCoreMaxPower.get().floatValue(), 0, FHConfig.SERVER.STEAM_CORE.steamCorePowerIntake.get().floatValue());
     LazyOptional<HeatEndpoint> heatcap = LazyOptional.of(() -> network);
 
@@ -70,7 +76,8 @@ public class SteamCoreTileEntity extends GeneratingKineticBlockEntity implements
         if (!level.isClientSide) {
             // ConfigValue.get() 为 spec 值表查询：同一 tick 内配置恒定，hoist 到局部变量
             float powerIntake = FHConfig.SERVER.STEAM_CORE.steamCorePowerIntake.get().floatValue();
-            if (network.tryDrainHeat(powerIntake)) {
+            boolean ready = generatingSpeed != 0 || network.getHeat() >= Math.min(network.getCapacity(), powerIntake * RESTART_TICKS);
+            if (ready && network.tryDrainHeat(powerIntake)) {
             	float targetSpeed=FHConfig.SERVER.STEAM_CORE.steamCoreGeneratedSpeed.get().floatValue();
                 if (generatingSpeed !=targetSpeed) {
                 	generatingSpeed=targetSpeed;

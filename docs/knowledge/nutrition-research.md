@@ -1,7 +1,7 @@
 # 食物营养研究
 
 - 状态 `Current`
-- 核对日期 `2026-12-28`（按 TWR 数据与 `NutritionResearchGameTests`、`ObservationFieldGameTests` 核对，并在整合包客户端里从检视食物做到研究完成）
+- 核对日期 `2026-12-28`（按 TWR 数据与 `NutritionResearchGameTests`、`ObservationFieldGameTests` 核对，并在整合包客户端里从检视食物做到研究完成，检视营养不良的住宅也得到了想法）
 - 范围为 TWR 的「寒冬膳食」研究：两种开题方式、四类食材证据、炖煮实验与必需的居民试吃。
 - 源码锚点为 `KnowledgeViews#isFoodNutritionUnlocked`、`TownBuildingObservationFields`、`FoodNutritionStats` 与 `HouseViewPresenter`。
 

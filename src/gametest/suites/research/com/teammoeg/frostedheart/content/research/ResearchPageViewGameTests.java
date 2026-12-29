@@ -163,9 +163,12 @@ public final class ResearchPageViewGameTests {
             service.receive(TwrKnowledgeFixtures.observation(Observation.Type.BLOCK, "minecraft:dandelion", Map.of(
                     "temperature", ObservationValue.known(-4), "biome", ObservationValue.known("minecraft:plains"),
                     "time", ObservationValue.known(1000))), SOURCE);
-            var newest = requirement(service, spectrum, "three_plants").slotViews().get(2);
+            var later = requirement(service, spectrum, "three_plants").slotViews();
+            var newest = later.get(2);
             helper.assertTrue(is(newest.candidate(), "minecraft:dandelion") && newest.field().equals("biome"),
                     "of several plants that repeat a biome the third slot names the one noted last: " + newest);
+            helper.assertTrue(later.get(0).record().key().equals(slots.get(0).record().key()) && later.get(1).record().key().equals(slots.get(1).record().key()),
+                    "a new note leaves the filled slots as they were: " + later);
 
             service.receive(plant("minecraft:moss_block", 4, "minecraft:snowy_plains"), SOURCE);
             var full = requirement(service, spectrum, "three_plants");
