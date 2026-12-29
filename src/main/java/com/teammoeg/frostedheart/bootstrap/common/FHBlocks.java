@@ -2498,6 +2498,13 @@ public class FHBlocks {
             .model(FHBlockStateGen.existingItemModel())
             .build()
             .register();
+    public static final BlockEntry<Block> ADIABATIC_WALL = REGISTRATE.block("adiabatic_wall", Block::new)
+            .properties(p -> p.mapColor(MapColor.COLOR_CYAN).strength(2, 10).sound(SoundType.STONE))
+            .blockstate(FHBlockStateGen.existed())
+            .item()
+            .model(FHBlockStateGen.existingItemModel())
+            .build()
+            .register();
     // DEBUG_HEATER
     public static final BlockEntry<DebugHeaterBlock> DEBUG_HEATER = REGISTRATE.block("debug_heater", DebugHeaterBlock::new)
             .properties(t -> t.mapColor(MapColor.STONE)

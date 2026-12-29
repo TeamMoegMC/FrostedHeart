@@ -1,4 +1,5 @@
 {
+  "block.frostedheart.adiabatic_wall": "绝热测试墙",
   "gui.frostedheart.town.stop.output_blocked": "产出堵塞",
   "gui.frostedheart.board.stop.output_blocked": "产出堵塞",
   "gui.frostedheart.board.work.yield.buffer": "待交付物品",

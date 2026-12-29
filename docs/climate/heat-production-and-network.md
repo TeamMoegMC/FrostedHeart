@@ -324,6 +324,8 @@ Each material has a base full-face conductance in W/K. The air-facing side uses 
 | Metal | 6.0 | 42.86 |
 
 A recipe's `conductance_w_per_k` supplies the base for both calculations. An explicit world-face entry in `face_conductance_w_per_k` supplies the final face value to both air and solid contacts. Face-adjacent material bodies currently use the full interface and the two opposing conductances.
+The functional-blocks tab includes `frostedheart:adiabatic_wall` for testing. Its full cube has zero ventilation and a heat capacity of 3900 J/K. The `state_transition/frostedheart/adiabatic_wall.json` recipe sets all six faces to 0 W/K for both air and solid contacts.
+
 The bundled bronze burner recipe uses `up` for the positive world Y face.
 `all_states` applies the entry to all orientations and both lit and unlit states.
 The same field is available to every block state with a material body.

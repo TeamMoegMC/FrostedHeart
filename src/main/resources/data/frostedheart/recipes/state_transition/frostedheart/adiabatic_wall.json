@@ -1,0 +1,13 @@
+{
+  "type": "frostedheart:state_transition",
+  "block": { "Name": "frostedheart:adiabatic_wall" },
+  "capacity_j_per_k": 3900,
+  "face_conductance_w_per_k": {
+    "down": 0,
+    "up": 0,
+    "north": 0,
+    "south": 0,
+    "west": 0,
+    "east": 0
+  }
+}

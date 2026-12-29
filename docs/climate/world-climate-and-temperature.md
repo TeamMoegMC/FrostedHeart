@@ -32,6 +32,8 @@
 
 预报栏当前温度读取 `FHClimatePacket` 新增的 `climateDeciC`（0.1°C的short），来自玩家区块的 `WorldClimate.getTemp(ChunkPos)`，客户端存于 `ClientClimateData.climateTemperatureC`。它含当前普通气候及该区块白幕的合成，排除维度、生物群系、海拔、局部篝火/房间与辐射；是天气系统的气候基准，不是叠加全部条件后的室外空气实测。沿用上述气候同步及登录/重生/切维度同步，数字表示上次同步的当前地点气候样本。以前这里复用了玩家局部空气，室内供暖会抬高天气栏读数；现已分开。温度球仍显示局部空气与辐射折算的合成值，见[玩家显示合同](player-temperature.md#player-facing-values)。
 
+`ForecastHandler.sendForecastMessages` 在玩家使用体温计、温度探针或土壤温度计时暂停向该玩家的动作栏发送暴风雪预警和消退提示。测温结束后按当时的天气恢复提示，早晚聊天预报照常发送。
+
 ## 2. 长期事件模型
 
 默认有三条独立 `ClimateEventTrack`。每条轨道串接冷期或暖期，再接平静期；事件温度由 `ClimateEventModel.temperatureAt` 使用端点导数为零的三次 Hermite 曲线：

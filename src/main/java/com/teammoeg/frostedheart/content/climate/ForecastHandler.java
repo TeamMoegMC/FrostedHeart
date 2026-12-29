@@ -23,6 +23,9 @@ import com.teammoeg.frostedheart.bootstrap.common.FHCapabilities;
 import com.teammoeg.frostedheart.content.climate.gamedata.climate.WorldClimate;
 import com.teammoeg.frostedheart.content.health.dailykitchen.DailyKitchen;
 import com.teammoeg.frostedheart.content.health.dailykitchen.WantedFoodCapability;
+import com.teammoeg.frostedheart.content.utility.SoilThermometer;
+import com.teammoeg.frostedheart.content.utility.TemperatureProbe;
+import com.teammoeg.frostedheart.content.utility.ThermometerItem;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import com.teammoeg.frostedheart.util.Lang;
 import com.teammoeg.frostedresearch.api.ResearchDataAPI;
@@ -38,24 +41,16 @@ public class ForecastHandler {
             ServerPlayer serverPlayer = (ServerPlayer) event.player;
             boolean configAllows = FHConfig.SERVER.WEATHER_FORECAST.enablesTemperatureForecast.get();
             if (configAllows && ResearchDataAPI.getVariants(serverPlayer).getDouble("has_forecast")>0) {
-                // Blizzard warning
-                //float thisHour = WorldClimate.getTemp(serverPlayer.world);
-                boolean thisHourB = WorldClimate.isBlizzard(serverPlayer.level());
-                //float nextHour = WorldClimate.getFutureTemp(serverPlayer.world, 1);
-                boolean nextHourB = WorldClimate.isFutureBlizzard(serverPlayer.level(), 1);
-                if (!thisHourB) { // not in blizzard yet
-                    if (nextHourB) {
-                        serverPlayer.displayClientMessage(Lang.translateMessage("forecast.blizzard_warning")
-                                .withStyle(ChatFormatting.DARK_RED).withStyle(ChatFormatting.BOLD), true);
-                        // serverPlayer.connection.sendPacket(new STitlePacket(STitlePacket.Type.TITLE,
-                        // GuiUtils.translateMessage("forecast.blizzard_warning")));
-                    }
-                } else { // in blizzard now
-                    if (!nextHourB) {
-                        serverPlayer.displayClientMessage(Lang.translateMessage("forecast.blizzard_retreating")
-                                .withStyle(ChatFormatting.GREEN).withStyle(ChatFormatting.BOLD), true);
-                        // serverPlayer.connection.sendPacket(new STitlePacket(STitlePacket.Type.TITLE,
-                        // GuiUtils.translateMessage("forecast.blizzard_retreating")));
+                // Leave the action bar to the active measurement, including offhand use.
+                var active = serverPlayer.getUseItem().getItem();
+                if (!(active instanceof ThermometerItem || active instanceof TemperatureProbe || active instanceof SoilThermometer)) {
+                    boolean now = WorldClimate.isBlizzard(serverPlayer.level());
+                    boolean next = WorldClimate.isFutureBlizzard(serverPlayer.level(), 1);
+                    if (now != next) {
+                        serverPlayer.displayClientMessage(Lang.translateMessage(
+                                next ? "forecast.blizzard_warning" : "forecast.blizzard_retreating")
+                                .withStyle(next ? ChatFormatting.DARK_RED : ChatFormatting.GREEN)
+                                .withStyle(ChatFormatting.BOLD), true);
                     }
                 }
 
