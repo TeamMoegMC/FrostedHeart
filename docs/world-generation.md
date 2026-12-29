@@ -134,3 +134,47 @@ Native evidence in the [solid ridge results](../../TheWinterRescue/Scripts/world
 On 2026-11-05 the unused earlier `deposit_core`/`deposit_preview_biomes` preview registrations and their extra `Source` wrapper were removed from the active preview JAR and launcher. The active core is four source files: `HydrothermalSampleLayout`, `HydrothermalSampleDensity`, `HydrothermalSampleFeature`, and `DepositPreviewTypes` (including the ordinary registered sample BiomeSource wrapper). Native probes, the camera driver and Python launch/inspection tools are validation tooling, not production runtime components. Pack-local result directories are Git-ignored and retained on disk.
 
 Release status: the latest ridge still resides outside FH's main source set and is not included in the ordinary production JAR. The older `DepositConfig`/`DepositPlan`/`DepositFeature`/`DepositWriter` production path remains separate. These paths have not been unified; the sample must not be presented or pushed as a completed production replacement. No new Mixin, block, item or perpetual runtime system is part of the ridge work.
+
+## Iron seams (2026-12-29, source review)
+
+Independent of the hydrothermal system. FHFeatures.ORE_SEAM registers OreSeamFeature. The forge:add_features modifier frostedheart:ore_seam runs its matching configured and placed feature at underground_ores in #frostedheart:ore_seam (minecraft:is_overworld plus the optional the_winter_rescue:deposit_generation tag). Keep placement empty to process the decorated chunk without random offsets or additional filters. OreSeamFeature.place checks the overworld dimension and passes the origin chunk to OreSeam.place. The biome tag controls scheduling only. Caves and earlier ores can interrupt the lens. OreSeam.site picks one center per 2672 × 2672 block cell from the world seed and cell coordinates, leaving 500 blocks on each side. This guarantees at least 1000 blocks between planned centers in XZ, with mean nearest-neighbor distance around 2000 blocks. Site.select then chooses one template by relative weight. Adding templates changes composition without changing site positions or density. These distances concern planned centers. Terrain, carving and mining can remove ores, and one seam can have several POIs. Existing chunks retain their old layout.
+
+The iron template produces a rotated ellipse with radii 96 and 44 blocks. Center Y is 14–37, with up to 8 blocks of tilt and undulation. The inner 45% by area is two blocks thick, the rest one. Only dry minecraft:base_stone_overworld blocks without block entities qualify.
+
+The iron_seam entry in FHBlocks.ORE_SEAMS reserves one iron ore per nonempty chunk for the frostedheart:iron_seam POI registered in FHFeatures.registerDepositCodecs. Other positions independently roll 10% copper and 90% iron. Later carving and mining can remove markers. To check a generated seam use `/locate poi frostedheart:iron_seam` near generated chunks. Ordinary ore has no such POI.
+
+### Adding a seam template
+
+Append a call to `FHBlocks.seam(id, primary, secondary, toolTier, salt, weight, majorRadius, minorRadius, minY, maxY, innerThickness, secondaryRarity)` in `FHBlocks.ORE_SEAMS`. Use distinct IDs and salts. Each entry registers a matching block and POI under frostedheart:<id>. Run block data generation and include the generated blockstate and tool tags. Use lazy block suppliers for both ores. Markers reuse the primary block/<id> model and loot table. Pass the primary harvest tier tag or null for wooden pickaxes.
+
+All distances are blocks. Major radius is capped at 500 so each lens stays in its cell. Heights are inclusive center heights. Thickness is 1–4 in the core and 1 at the edge. Positive weights 3 and 1 select templates in a 75% to 25% ratio. A secondaryRarity of 10 gives 10% secondary per non-marker block. Changes require rebuilding and affect newly generated chunks.
+
+### Prospecting (2026-12-29)
+
+ProspectorPick.doProspect and GeologistsHammer.doProspect use the same server-side OreSeam.nearest query on right-click. Horizontal distance starts at the player's block coordinates. The query reconstructs planned overworld centers from the seed, including across cell boundaries, without loading chunks. It can still detect exhausted, ungenerated or terrain-obstructed sites and cannot reconstruct old layouts.
+
+The pick reports distance rounded up within 800 + 100 × max(0, level − 1) blocks (copper 800, iron 900, steel 1000), replacing it with a nearby message at 200 or less. The hammer draws a private three-block END_ROD arrow from the clicked block, rounded to 16 directions, or a burst at zero distance. Range is 200 + 50 × max(0, level − 1) blocks (copper 200, iron 250, steel 300). Tetra uses ToolCompat.proPick and ToolCompat.geoHammer respectively. Both report misses and apply one point of tool wear per survey.
+
+### Town mining (2026-12-29)
+
+The template supplies ore blocks directly. The iron template allocates 90% of seam work to iron ore and 10% to copper ore. MineBaseBuilding.collectDrops rolls each block’s current loot table, so item counts can differ from these shares. Town mining requires actual nearby POIs. See [town reserve accounting](town/building-data.md#矿脉与采矿点).
+
+### Built-in seam presets (2026-12-29)
+
+FHBlocks.ORE_SEAMS models broad coal and salt beds, narrower deep metal lenses and small precious-metal occurrences. Depth, weight and grade are gameplay choices. The magnesite–halite association uses the pack’s brine deposit recipe. The 100 weight points describe the distribution of centers. The number of ore blocks also depends on area, thickness and available stone. Existing chunks retain their old ores. Material can change at old chunk borders because the site lottery now selects among 13 templates.
+
+| ID | Primary | Secondary | Weight | Diameters | Center Y | Core thickness | Secondary chance |
+|---|---|---|---:|---|---|---:|---:|
+| iron_seam | minecraft:iron_ore | minecraft:copper_ore | 16 | 192 × 88 | 14…37 | 2 | 1/10 |
+| coal_seam | minecraft:coal_ore | frostedheart:pyrite_ore | 15 | 256 × 128 | 18…48 | 1 | 1/20 |
+| copper_seam | minecraft:copper_ore | frostedheart:pyrite_ore | 13 | 188 × 76 | 10…32 | 2 | 1/8 |
+| halite_seam | frostedheart:halite_ore | frostedheart:sylvite_ore | 10 | 264 × 136 | 12…36 | 2 | 1/10 |
+| manganese_seam | frostedheart:pyrolusite_ore | minecraft:iron_ore | 7 | 180 × 84 | 12…30 | 1 | 1/8 |
+| tin_seam | frostedheart:deepslate_tin_ore | minecraft:deepslate_copper_ore | 7 | 168 × 44 | -36…-12 | 2 | 1/10 |
+| zinc_seam | create:zinc_ore | immersiveengineering:ore_lead | 8 | 172 × 68 | 10…24 | 2 | 1/6 |
+| lead_seam | immersiveengineering:deepslate_ore_lead | immersiveengineering:deepslate_ore_silver | 5 | 176 × 52 | -38…-12 | 2 | 1/16 |
+| nickel_seam | immersiveengineering:deepslate_ore_nickel | minecraft:deepslate_copper_ore | 5 | 164 × 60 | -50…-25 | 2 | 1/8 |
+| pyrite_seam | frostedheart:deepslate_pyrite_ore | minecraft:deepslate_gold_ore | 4 | 156 × 40 | -44…-16 | 2 | 1/40 |
+| silver_seam | immersiveengineering:deepslate_ore_silver | minecraft:deepslate_gold_ore | 2 | 144 × 32 | -48…-20 | 1 | 1/20 |
+| sylvite_seam | frostedheart:sylvite_ore | frostedheart:halite_ore | 4 | 216 × 104 | 10…26 | 1 | 1/5 |
+| magnesite_seam | frostedheart:magnesite_ore | frostedheart:halite_ore | 4 | 184 × 72 | 12…28 | 1 | 1/12 |

@@ -20,6 +20,16 @@
 package com.teammoeg.frostedheart.content.town.buildings.mine;
 
 import java.util.HashMap;
+import com.teammoeg.frostedheart.FHMain;
+import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
+import com.teammoeg.frostedheart.content.world.OreSeam;
+import com.teammoeg.frostedheart.content.town.TeamTown;
+import com.teammoeg.frostedheart.content.town.terrainresource.TerrainResourceType;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.ai.village.poi.PoiManager;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.ItemLike;
 import java.util.Map;
 
 import com.mojang.serialization.Codec;
@@ -47,13 +57,97 @@ public class MineBuilding extends AbstractTownBuilding {
                     strict(OccupiedZoneInfo.CODEC).optionalFieldOf("occupiedVolume",OccupiedZoneInfo.EMPTY).forGetter(o -> o.getOccupiedVolume()),
 					strict(Codec.DOUBLE).optionalFieldOf("rating",0D).forGetter(o -> o.getRating()),
 					strict(Codec.STRING).optionalFieldOf("biomePath","minecraft:plains")
-                            .forGetter(o -> o.getBiomePath().toString())
+                            .forGetter(o -> o.getBiomePath().toString()),
+                    strict(Codec.unboundedMap(Codec.STRING, Codec.LONG)).optionalFieldOf("seamCells", Map.of())
+                            .forGetter(o -> o.seamCells)
 					)
 			.apply(t, MineBuilding::new)));
         public static final Codec<MineBuilding> CODEC = MAP_CODEC.codec();
 
 
 	private static final Map<ResourceLocation, Map<Item,  Integer>> BIOME_RESOURCES = new HashMap<>();
+    private Map<String, Long> seamCells = Map.of();
+
+    /** Read POI sections only. Multiple markers of one seam do not increase its share. */
+    public void refreshSeams(ServerLevel level) {
+        Map<String, Long> found = new HashMap<>();
+        if (level.dimension() == Level.OVERWORLD) {
+            ChunkPos center = new ChunkPos(getPos());
+            var manager = level.getPoiManager();
+            var ids = FHBlocks.ORE_SEAMS.stream()
+                    .map(seam -> new ResourceLocation(FHMain.MODID, seam.id())).toList();
+            ChunkPos.rangeClosed(center, 2)
+                    .flatMap(chunk -> manager.getInChunk(type -> ids.stream().anyMatch(type::is),
+                            chunk, PoiManager.Occupancy.ANY))
+                    .forEach(poi -> {
+                        String id = poi.getPoiType().unwrapKey().orElseThrow().location().getPath();
+                        found.putIfAbsent(id, OreSeam.reserveKey(poi.getPos()).toLong());
+                    });
+        }
+        if (!seamCells.equals(found)) {
+            seamCells = Map.copyOf(found);
+            fireChange();
+        }
+    }
+
+    /** Ordinary reserves belong to chunks. Seam reserves belong to generation cells. */
+    public record Deposit(TerrainResourceType type, ChunkPos key) {
+        public double remaining(TeamTown town) {
+            return town == null ? type.getResourcePerSq() : town.getRemainingTerrainResource(type, key);
+        }
+    }
+
+    public boolean hasSeam() {
+        return !seamCells.isEmpty();
+    }
+
+    /** One key per shared reserve, regardless of the number of markers in range. */
+    public java.util.Set<Deposit> deposits() {
+        var keys = new java.util.HashSet<Deposit>();
+        keys.add(new Deposit(TerrainResourceType.ORE, new ChunkPos(getPos())));
+        for (long cell : seamCells.values())
+            keys.add(new Deposit(TerrainResourceType.ORE_SEAM, new ChunkPos(cell)));
+        return keys;
+    }
+
+    public double capacity() {
+        return deposits().stream().mapToDouble(source -> source.type().getResourcePerSq()).sum();
+    }
+
+    public double remaining(TeamTown town) {
+        return deposits().stream().mapToDouble(source -> source.remaining(town)).sum();
+    }
+
+    /** A biome recipe supplies an item directly. A seam supplies a block to mine at this site. */
+    public record MiningInput(ItemLike material, BlockPos origin) {}
+
+    /** Keep biome and seam outputs separate until their own virtual reserves are charged. */
+    public void collectWeights(TeamTown town, Map<Deposit, Map<MiningInput, Integer>> target) {
+        Deposit ordinary = new Deposit(TerrainResourceType.ORE, new ChunkPos(getPos()));
+        if (!hasSeam() || ordinary.remaining(town) > 0) {
+            var weights = target.computeIfAbsent(ordinary, ignored -> new HashMap<>());
+            getWeights(biomePath).forEach((item, weight) -> weights.merge(new MiningInput(item, getPos()), weight, Integer::sum));
+        }
+        if (!hasSeam()) return;
+        for (var seam : FHBlocks.ORE_SEAMS) {
+            Long cell = seamCells.get(seam.id());
+            if (cell == null) continue;
+            Deposit source = new Deposit(TerrainResourceType.ORE_SEAM, new ChunkPos(cell));
+            if (source.remaining(town) <= 0) continue;
+            var weights = target.computeIfAbsent(source, ignored -> new HashMap<>());
+            weights.merge(new MiningInput(seam.primary(), getPos()), seam.secondaryRarity() - 1, Integer::sum);
+            weights.merge(new MiningInput(seam.secondary(), getPos()), 1, Integer::sum);
+        }
+    }
+
+    public Map<Item, Integer> extractionWeights(TeamTown town) {
+        Map<Deposit, Map<MiningInput, Integer>> sources = new HashMap<>();
+        collectWeights(town, sources);
+        Map<Item, Integer> result = new HashMap<>();
+        sources.values().forEach(weights -> weights.forEach((input, weight) -> result.merge(input.material().asItem(), weight, Integer::sum)));
+        return result;
+    }
+
     private static Object loadedRecipeManager;
     public static final Map<Item, Integer> DEFAULT_RESOURCES = Map.of(
             Items.COBBLESTONE, 1,
@@ -97,12 +191,14 @@ public class MineBuilding extends AbstractTownBuilding {
      * @param isStructureValid whether the structure is valid
      * @param occupiedVolume the occupied area
      * @param rating the building rating
+     * @param seamCells nearby seam IDs mapped to packed generation cell keys
      * @param biomePathString the biome path as string
      */
     public MineBuilding(BlockPos pos, boolean initialized, 
                         boolean isStructureValid, OccupiedZoneInfo occupiedVolume,
-                        double rating, String biomePathString) {
+                        double rating, String biomePathString, Map<String, Long> seamCells) {
         super(pos);
+        this.seamCells = Map.copyOf(seamCells);
         this.setInitialized(initialized);
         this.setIsStructureValid(isStructureValid);
         this.internalSetOccupiedVolume(occupiedVolume);

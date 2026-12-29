@@ -28,7 +28,8 @@ public enum TerrainResourceType {
 	ORE(FHConfig.SERVER.TOWN.RESOURCE.oreRecoveryPerChunkDay,FHConfig.SERVER.TOWN.RESOURCE.oreReservePerChunk),
 	HUNT(FHConfig.SERVER.TOWN.RESOURCE.huntRecoveryPerSquareBlockDay,FHConfig.SERVER.TOWN.RESOURCE.huntReservePerSquareBlock),
 	POI(FHConfig.SERVER.TOWN.RESOURCE.poiRecovery,FHConfig.SERVER.TOWN.RESOURCE.poiCount),//鸭蛋：khj写的，不知道是啥
-	SALVAGE(FHConfig.SERVER.TOWN.RESOURCE.salvageRecovery,FHConfig.SERVER.TOWN.RESOURCE.salvageCount);//暂无用途
+	SALVAGE(FHConfig.SERVER.TOWN.RESOURCE.salvageRecovery,FHConfig.SERVER.TOWN.RESOURCE.salvageCount),//暂无用途
+    ORE_SEAM(() -> 0D, () -> 1_000_000D);
 	private final Supplier<Double> recoverSpeed;
 	private final Supplier<Double> resourcePerSq;
 	private TerrainResourceType(Supplier<Double> recoverSpeed, Supplier<Double> resourcePerSq) {

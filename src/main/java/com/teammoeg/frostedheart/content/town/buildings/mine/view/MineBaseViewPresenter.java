@@ -35,7 +35,6 @@ import com.teammoeg.frostedheart.content.town.building.TownProductionStopReason;
 import com.teammoeg.frostedheart.content.town.buildings.mine.MineBaseBuilding;
 import com.teammoeg.frostedheart.content.town.buildings.mine.MineBuilding;
 import com.teammoeg.frostedheart.content.town.resident.Resident;
-import com.teammoeg.frostedheart.content.town.terrainresource.TerrainResourceType;
 import com.teammoeg.frostedheart.content.town.ui.TownBuildingLabels;
 import com.teammoeg.frostedheart.content.town.ui.TownFormat;
 import com.teammoeg.frostedheart.content.town.ui.view.BoardPresenters;
@@ -51,7 +50,6 @@ import net.minecraft.Util;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.ChunkPos;
 
 /**
  * 采矿基地的玩家视图：矿工、人手、明天能挖多少、连着几座矿井、矿藏还够挖几天。纯函数，只出整数。
@@ -109,8 +107,7 @@ public final class MineBaseViewPresenter {
         List<Site> sites = new ArrayList<>();
         int usable = 0;
         double remainingTotal = 0;
-        Set<ChunkPos> counted = new HashSet<>();
-        double full = TerrainResourceType.ORE.getResourcePerSq();
+        Set<MineBuilding.Deposit> counted = new HashSet<>();
         List<BlockPos> linked = building.getLinkedMines().stream().sorted(Comparator.comparingLong(BlockPos::asLong)).toList();
         for (BlockPos minePos : linked) {
             Component coordinates = Component.literal(minePos.toShortString());
@@ -120,10 +117,11 @@ public final class MineBaseViewPresenter {
                 sites.add(new Site(icon, t("mines.missing.name"), coordinates, t("mines.missing"), Tone.BAD, -1));
                 continue;
             }
-            ChunkPos chunk = new ChunkPos(minePos);
-            double remaining = in.town() == null ? full : in.town().getRemainingTerrainResource(TerrainResourceType.ORE, chunk);
+            double full = mine.capacity();
+            double remaining = mine.remaining(in.town());
             int percent = full <= 0 ? 0 : TownFormat.percent(remaining / full);
-            if (counted.add(chunk)) remainingTotal += Math.max(0, remaining);
+            for (var source : mine.deposits())
+                if (counted.add(source)) remainingTotal += source.remaining(in.town());
             Component biome = Component.translatable(Util.makeDescriptionId("biome", mine.getBiomePath()));
             Component state;
             Tone tone;
@@ -204,7 +202,7 @@ public final class MineBaseViewPresenter {
                 : report.stopReason() != TownProductionStopReason.NONE ? b("work.yield.stopped", WorkPresenters.stopReason(report.stopReason()))
                 : b("work.yield.nothing");
         Component yieldNote = blocked ? b("stop.output_blocked")
-                : report.hasData() && report.extracted() > 1e-6 ? t("output.total", TownFormat.whole(report.extracted())) : Component.empty();
+                : report.hasData() && report.extracted() > 1e-6 ? t("output.total", TownFormat.whole(report.produced())) : Component.empty();
         List<Forecast> forecasts = new ArrayList<>();
         forecasts.add(new Forecast(t("forecast.tomorrow"), tomorrow > 0 ? t("stat.tomorrow.value", tomorrow) : b("work.stat.none"), tomorrowSub,
                 tomorrowStat.subTone(), List.of(t("stat.tomorrow.tooltip"))));

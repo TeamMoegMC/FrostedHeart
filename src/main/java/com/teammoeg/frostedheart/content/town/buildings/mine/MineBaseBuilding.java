@@ -41,19 +41,20 @@ import com.teammoeg.frostedheart.content.town.TeamTown;
 import com.teammoeg.frostedheart.content.town.TownMathFunctions;
 import com.teammoeg.frostedheart.content.town.block.OccupiedZoneInfo;
 import com.teammoeg.frostedheart.content.town.building.AbstractTownResidentWorkBuilding;
-import com.teammoeg.frostedheart.content.town.building.ITownBuilding;
 import com.teammoeg.frostedheart.content.town.building.TownProductionReportItem;
 import com.teammoeg.frostedheart.content.town.building.TownProductionStopReason;
 import com.teammoeg.frostedheart.content.town.resident.Resident;
-import com.teammoeg.frostedheart.content.town.terrainresource.TerrainResourceType;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 
 import lombok.Getter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.UUIDUtil;
-import net.minecraft.world.item.Item;
+import com.teammoeg.frostedheart.content.town.buildings.mine.MineBuilding.MiningInput;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.ChunkPos;
+import com.teammoeg.frostedheart.content.town.buildings.mine.MineBuilding.Deposit;
 import java.util.Collections;
 import java.util.Collection;
 
@@ -81,6 +82,10 @@ public class MineBaseBuilding extends AbstractTownResidentWorkBuilding {
             extracted = Math.min(requested, sanitize(extracted));
             items = List.copyOf(items);
             stopReason = stopReason == null ? TownProductionStopReason.NONE : stopReason;
+        }
+
+        public double produced() {
+            return items.stream().mapToDouble(TownProductionReportItem::produced).sum();
         }
 
         public double stored() {
@@ -189,7 +194,7 @@ public class MineBaseBuilding extends AbstractTownResidentWorkBuilding {
 	}
 
 	@Override
-	public boolean work(ITownWithBuildings town) {
+	public boolean work(ITownWithBuildings town, ServerLevel world) {
 
         if (!(town instanceof TeamTown teamTown)) {
             throw new IllegalArgumentException("MineBaseBuilding ERROR: Can't work in non-team town :" + town);
@@ -208,7 +213,7 @@ public class MineBaseBuilding extends AbstractTownResidentWorkBuilding {
                 .map(id -> teamTown.getResident(id).orElse(null))
                 .filter(Objects::nonNull)
                 .toList();
-        // 1. Requested output, measured in item units per town day.
+        // 1. Requested extraction units per town day, before block loot rolls.
         double totalProductivity = 0.0;
         for (Resident r : workingResidents) {
             double productivity = getResidentScore(r);
@@ -223,32 +228,8 @@ public class MineBaseBuilding extends AbstractTownResidentWorkBuilding {
             return false;
         }
 
-        // 2. 收集有效矿场并按区块分组
-        Map<ChunkPos, Double> chunkTotalWeight = new HashMap<>();
-        Map<ChunkPos, Map<Item, Integer>> chunkWeights = new HashMap<>();
-        double grandTotal = 0.0;
-
-        for (BlockPos minePos : linkedMines) {
-            ITownBuilding b = teamTown.getTownBuilding(minePos).orElse(null);
-            if (!(b instanceof MineBuilding mine) || !mine.isBuildingWorkable()) continue;
-
-            Map<Item, Integer> weights = MineBuilding.getWeights(mine.getBiomePath());
-            int sum = weights.values().stream().mapToInt(Integer::intValue).sum();
-            if (sum <= 0) continue;
-
-            ChunkPos chunk = new ChunkPos(minePos);
-
-            chunkWeights.compute(chunk, (k, existing) -> {
-                if (existing == null) {
-                    return new HashMap<>(weights);
-                }
-                weights.forEach((item, w) -> existing.merge(item, w, Integer::sum));
-                return existing;
-            });
-
-            chunkTotalWeight.merge(chunk, (double) sum, Double::sum);
-            grandTotal += sum;
-        }
+        var sources = miningSources(teamTown);
+        double grandTotal = sources.values().stream().mapToDouble(MineBaseBuilding::weightSum).sum();
         if (grandTotal <= 0.0) {
             setDailyReport(new MiningDailyReport(true, requestedOutputPerDay, 0.0, List.of(),
                     TownProductionStopReason.NO_USABLE_MINES));
@@ -258,24 +239,23 @@ public class MineBaseBuilding extends AbstractTownResidentWorkBuilding {
         // 3. 逐区块开采
         boolean performedWork = false;
         double extractedTotal = 0.0;
-        for (Map.Entry<ChunkPos, Map<Item, Integer>> entry : chunkWeights.entrySet()) {
-            ChunkPos chunk = entry.getKey();
-            Map<Item, Integer> weights = entry.getValue();
-            double weightSum = chunkTotalWeight.get(chunk);
+        for (var entry : sources.entrySet()) {
+            Deposit source = entry.getKey();
+            Map<MiningInput, Integer> weights = entry.getValue();
+            double weightSum = weightSum(weights);
             double desired = MiningDailyModel.weightedShare(
                     requestedOutputPerDay, weightSum, grandTotal);
 
             // 使用 TeamTown 的封装方法
-            double actual = teamTown.pickTerrainResource(TerrainResourceType.ORE, chunk, desired);
+            double actual = teamTown.pickTerrainResource(source.type(), source.key(), desired);
             if (actual <= 0.0) continue;
             performedWork = true;
             extractedTotal += actual;
 
-            for (Map.Entry<Item, Integer> wEntry : weights.entrySet()) {
-                Item item = wEntry.getKey();
-                double itemAmount = MiningDailyModel.weightedShare(
+            for (var wEntry : weights.entrySet()) {
+                double units = MiningDailyModel.weightedShare(
                         actual, wEntry.getValue(), weightSum);
-                outputBuffer.add(new ItemStackResourceKey(item), itemAmount);
+                collectDrops(world, wEntry.getKey(), units);
             }
         }
         var delivered = outputBuffer.deliver(teamTown.getResourceHolder());
@@ -306,6 +286,37 @@ public class MineBaseBuilding extends AbstractTownResidentWorkBuilding {
 		return performedWork;
 	}
 
+    /** Use the live block loot table without breaking blocks or spawning drops in the world. */
+    private void collectDrops(ServerLevel world, MiningInput input, double units) {
+        if (!(input.material() instanceof Block ore)) {
+            outputBuffer.add(new ItemStackResourceKey(input.material().asItem()), units);
+            return;
+        }
+        var state = ore.defaultBlockState();
+        var tool = new ItemStack(Items.NETHERITE_PICKAXE);
+        if (state.requiresCorrectToolForDrops() && !tool.isCorrectToolForDrops(state)) return;
+        // The town ledger supports fractional work. Roll the last fraction once and scale its stacks.
+        for (double left = units; left > 0; left -= 1) {
+            double share = Math.min(1, left);
+            for (var drop : Block.getDrops(state, world, input.origin(), null, null, tool)) {
+                if (!drop.isEmpty()) outputBuffer.add(new ItemStackResourceKey(drop), drop.getCount() * share);
+            }
+        }
+    }
+
+    private static double weightSum(Map<MiningInput, Integer> weights) {
+        return weights.values().stream().mapToDouble(Integer::doubleValue).sum();
+    }
+
+    private Map<Deposit, Map<MiningInput, Integer>> miningSources(TeamTown town) {
+        Map<Deposit, Map<MiningInput, Integer>> sources = new HashMap<>();
+        for (BlockPos pos : linkedMines) {
+            if (town.getTownBuilding(pos).orElse(null) instanceof MineBuilding mine && mine.isBuildingWorkable())
+                mine.collectWeights(town, sources);
+        }
+        return sources;
+    }
+
     public MiningForecast getForecast(TeamTown town) {
         if (outputBuffer.blocked()) return new MiningForecast(0, 0, 0, TownProductionStopReason.OUTPUT_BLOCKED);
         double totalProductivity = residentsID.stream()
@@ -323,28 +334,19 @@ public class MineBaseBuilding extends AbstractTownResidentWorkBuilding {
                     TownProductionStopReason.NO_ELIGIBLE_WORKERS);
         }
 
-        Map<ChunkPos, Double> chunkWeights = new HashMap<>();
-        double totalWeight = 0.0;
-        for (BlockPos minePos : linkedMines) {
-            ITownBuilding building = town.getTownBuilding(minePos).orElse(null);
-            if (!(building instanceof MineBuilding mine) || !mine.isBuildingWorkable()) continue;
-            double weight = MineBuilding.getWeights(mine.getBiomePath()).values().stream()
-                    .mapToDouble(Integer::doubleValue).sum();
-            if (weight <= 0.0) continue;
-            chunkWeights.merge(new ChunkPos(minePos), weight, Double::sum);
-            totalWeight += weight;
-        }
+        var sources = miningSources(town);
+        double totalWeight = sources.values().stream().mapToDouble(MineBaseBuilding::weightSum).sum();
         if (totalWeight <= 0.0) {
             return new MiningForecast(totalProductivity, requested, 0.0,
                     TownProductionStopReason.NO_USABLE_MINES);
         }
 
         double extractable = 0.0;
-        for (Map.Entry<ChunkPos, Double> entry : chunkWeights.entrySet()) {
+        for (var entry : sources.entrySet()) {
             double desired = MiningDailyModel.weightedShare(
-                    requested, entry.getValue(), totalWeight);
+                    requested, weightSum(entry.getValue()), totalWeight);
             extractable += Math.min(desired,
-                    town.getRemainingTerrainResource(TerrainResourceType.ORE, entry.getKey()));
+                    entry.getKey().remaining(town));
         }
         return new MiningForecast(totalProductivity, requested, extractable,
                 extractable + 1.0e-9 >= requested

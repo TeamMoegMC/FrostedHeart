@@ -1,5 +1,18 @@
 {
   "values": [
+    "frostedheart:coal_seam",
+    "frostedheart:copper_seam",
+    "frostedheart:halite_seam",
+    "frostedheart:manganese_seam",
+    "frostedheart:tin_seam",
+    "frostedheart:zinc_seam",
+    "frostedheart:lead_seam",
+    "frostedheart:nickel_seam",
+    "frostedheart:pyrite_seam",
+    "frostedheart:silver_seam",
+    "frostedheart:sylvite_seam",
+    "frostedheart:magnesite_seam",
+    "frostedheart:iron_seam",
     "frostedheart:rusted_sheetmetal",
     "frostedheart:heavily_rusted_sheetmetal",
     "frostedheart:scrap_metal_pile",

@@ -30,7 +30,6 @@ import com.teammoeg.frostedheart.content.town.TeamTown;
 import com.teammoeg.frostedheart.content.town.building.AbstractTownBuilding;
 import com.teammoeg.frostedheart.content.town.buildings.mine.MineBaseBuilding;
 import com.teammoeg.frostedheart.content.town.buildings.mine.MineBuilding;
-import com.teammoeg.frostedheart.content.town.terrainresource.TerrainResourceType;
 import com.teammoeg.frostedheart.content.town.ui.TownBuildingLabels;
 import com.teammoeg.frostedheart.content.town.ui.TownFormat;
 import com.teammoeg.frostedheart.content.town.ui.view.BoardPresenters;
@@ -83,8 +82,8 @@ public final class MineViewPresenter {
         }
         Map<BlockPos, AbstractTownBuilding> buildings = in.town() == null ? Map.of() : in.town().getTownBuildings();
         ChunkPos chunk = new ChunkPos(in.pos());
-        double full = TerrainResourceType.ORE.getResourcePerSq();
-        double remaining = in.town() == null ? full : in.town().getRemainingTerrainResource(TerrainResourceType.ORE, chunk);
+        double full = mine.capacity();
+        double remaining = in.town() == null ? full : mine.remaining(in.town());
         int percent = full <= 0 ? 0 : TownFormat.percent(remaining / full);
         MineBaseBuilding base = buildings.values().stream().filter(MineBaseBuilding.class::isInstance).map(MineBaseBuilding.class::cast)
                 .filter(candidate -> candidate.getLinkedMines().contains(mine.getPos()))
@@ -135,7 +134,7 @@ public final class MineViewPresenter {
         List<Note> talk = List.of(BoardPresenters.chat(t("talk.1"), signer), BoardPresenters.chat(t("talk.2"), signer));
 
         // ---- what the ground yields, by share of the weights
-        Map<Item, Integer> weights = MineBuilding.getWeights(mine.getBiomePath());
+        Map<Item, Integer> weights = mine.extractionWeights(in.town());
         double total = weights.values().stream().filter(weight -> weight > 0).mapToDouble(Integer::doubleValue).sum();
         List<ItemLine> composition = new ArrayList<>();
         weights.entrySet().stream().filter(entry -> entry.getValue() > 0)
@@ -145,7 +144,7 @@ public final class MineViewPresenter {
                     ItemStack stack = new ItemStack(entry.getKey());
                     composition.add(new ItemLine(stack, stack.getHoverName(), share < 1 ? t("share.rare") : Component.literal(share + "%"), Tone.NORMAL));
                 });
-        Component note = MineBuilding.hasBiomeRecipe(mine.getBiomePath()) ? t("composition.biome", biome) : t("composition.default");
+        Component note = mine.hasSeam() ? Component.translatable("gui.frostedheart.mine.seam") : MineBuilding.hasBiomeRecipe(mine.getBiomePath()) ? t("composition.biome", biome) : t("composition.default");
         return new MineView(header, List.of(deposit, feeds, ground), chips, notes, talk, composition, note, tips);
     }
 }

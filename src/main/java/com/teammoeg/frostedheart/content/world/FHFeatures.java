@@ -26,6 +26,7 @@ import com.mojang.serialization.Codec;
 import com.teammoeg.caupona.blocks.plants.BushLogBlock;
 import com.teammoeg.caupona.worldgen.LeavingLogReplacer;
 import com.teammoeg.frostedheart.FHMain;
+import com.teammoeg.frostedheart.content.world.features.OreSeamFeature;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.content.agriculture.WildRubberDandelionBlock;
 import com.teammoeg.frostedheart.content.world.features.FHFossilFeature;
@@ -99,10 +100,17 @@ public class FHFeatures {
     public static final DeferredRegister<Feature<?>> FEATURES = DeferredRegister.create(ForgeRegistries.FEATURES, FHMain.MODID);
 
     public static final RegistryObject<com.teammoeg.frostedheart.content.world.features.SaltpeterCrystalFeature> SALTPETER_CRYSTAL = register("saltpeter_crystal", com.teammoeg.frostedheart.content.world.features.SaltpeterCrystalFeature::new, NoneFeatureConfiguration.CODEC);
+    public static final RegistryObject<OreSeamFeature> ORE_SEAM = register("ore_seam", OreSeamFeature::new, NoneFeatureConfiguration.CODEC);
     public static final RegistryObject<DepositFeature> DEPOSIT = register("deposit", DepositFeature::new, DepositFeature.Config.CODEC);
 
     @net.minecraftforge.eventbus.api.SubscribeEvent
     public static void registerDepositCodecs(net.minecraftforge.registries.RegisterEvent event) {
+        event.register(Registries.POINT_OF_INTEREST_TYPE, helper -> {
+            for (var seam : FHBlocks.ORE_SEAMS)
+                helper.register(new net.minecraft.resources.ResourceLocation(FHMain.MODID, seam.id()),
+                        new net.minecraft.world.entity.ai.village.poi.PoiType(
+                                java.util.Set.of(seam.marker().get().defaultBlockState()), 0, 1));
+        });
         event.register(Registries.DENSITY_FUNCTION_TYPE, helper -> {
             helper.register(new net.minecraft.resources.ResourceLocation(FHMain.MODID, "deposit_regions"), DepositRegions.CODEC.codec());
             helper.register(new net.minecraft.resources.ResourceLocation(FHMain.MODID, "deposit_terrain"), DepositDensity.CODEC.codec());

@@ -73,6 +73,9 @@ public final class TownSettlement {
                 }
             }
             tickRefugeeSpawnAndDespawn(data, level, holder);
+            for (var building : data.buildings.values()) {
+                if (building instanceof MineBuilding mine && mine.isStructureValid()) mine.refreshSeams(level);
+            }
             linkMinesToBases(data);
             recalcOreChunkResources(data);
             data.residents.values().forEach(Resident::resetDailyProficiencyGrowth);
@@ -380,14 +383,20 @@ public final class TownSettlement {
 
     static void recalcOreChunkResources(TeamTownData data) {
         Set<ChunkPos> covered = new HashSet<>();
+        Set<ChunkPos> seams = new HashSet<>();
         for (AbstractTownBuilding b : data.buildings.values()) {
             if (b instanceof MineBaseBuilding base && base.isBuildingWorkable()) {
                 for (BlockPos minePos : base.getLinkedMines()) {
                     covered.add(new ChunkPos(minePos));
+                    if (data.buildings.get(minePos) instanceof MineBuilding mine && mine.hasSeam()) {
+                        for (var source : mine.deposits())
+                            if (source.type() == TerrainResourceType.ORE_SEAM) seams.add(source.key());
+                    }
                 }
             }
         }
         data.setTerrainResourceTypeActiveChunks(TerrainResourceType.ORE, covered);
+        data.setTerrainResourceTypeActiveChunks(TerrainResourceType.ORE_SEAM, seams);
     }
 
     static void buildingsWork(TeamTownData data, ServerLevel world){

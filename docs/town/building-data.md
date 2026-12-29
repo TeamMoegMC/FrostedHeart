@@ -273,3 +273,13 @@ store 以 `changeVersion` 与 `encodedVersion` 判断单栋缓存是否过期。
 `TownManagerItem.use` 在服务端按玩家脚部方块匹配本队建筑的 `OccupiedZoneInfo`，复用已加载核心的菜单打开房间界面；没有匹配时服务端发 `TownManagerOpenPacket`，客户端再打开城镇总览，两个界面不会同时弹出。在房间内潜行右键可直接打开总览。不主动加载区块。
 
 通过镇长印章创建的 `CBlockEntityMenu` 在菜单初始化前设置 `openedByMayorsSeal`，公共校验器与 `WorkshopMenu.stillValid` 跳过距离限制，仍检查核心存续与维度。直接点击核心打开的菜单保持原有距离限制；标记仅属于当前菜单实例。
+
+## 矿脉与采矿点
+
+2026-12-29，源码与隔离验证。MineBlockEntity.scanStructure 和 TownSettlement 每日生产前调用 MineBuilding.refreshSeams。主世界以采矿点所在区块为中心，X、Z 各向外 2 区块（含对角，共 5×5），通过 PoiManager.getInChunk 读取实际矿脉 POI，覆盖全部高度。无需生成地形。矿脉选址每个区域只有一条，当前相邻中心至少相隔 1000 格。多枚标记按模板去重。seamCells 保存模板 ID 和生成区域坐标，旧存档默认空，复扫后更新。范围内最后一个标记移除后，下次刷新取消开采资格。
+
+普通矿藏仍按采矿点区块扣减 ORE。矿脉按 OreSeam.reserveKey 共用城镇的 ORE_SEAM 虚拟储量，每条 1,000,000 单位，无恢复。共用同一矿脉的不同矿井、矿工之家及重建后的矿井共用已开采记录。城镇不会移除矿石或 POI。MineBaseBuilding.miningSources 供预测和结算共用，矿脉权重按 secondaryRarity − 1 与 1 分给主副矿石，和普通矿产共同分配原有工人产能。普通储量用尽后仍可开采矿脉。界面按来源汇总，矿工之家按储量键去重。
+
+### 城镇矿脉掉落
+
+2026-12-29。MineBuilding.MiningInput 保存矿石方块或普通配方物品与采矿点坐标。MineBaseBuilding.work 在服务器结算时扣除虚拟开采量。collectDrops 对每个完整矿石单位用无附魔下界合金镐、默认方块状态、采矿点位置调用 Block.getDrops。没有玩家或方块实体上下文。零掉落不补发，多个物品堆分别按数量和 NBT 入库。最后不足一单位时抽取一次并按小数比例计量。普通群系配方直接发放原物品。预报和矿点占比按开采量计算，日报产物合计使用 MiningDailyReport.produced。数据包重载后下次开采使用新掉落表，不会重抽待入库的物品。

@@ -1,5 +1,13 @@
 {
   "values": [
+    "frostedheart:copper_seam",
+    "frostedheart:halite_seam",
+    "frostedheart:manganese_seam",
+    "frostedheart:tin_seam",
+    "frostedheart:pyrite_seam",
+    "frostedheart:sylvite_seam",
+    "frostedheart:magnesite_seam",
+    "frostedheart:iron_seam",
     "frostedheart:tin_ore",
     "frostedheart:pyrite_ore",
     "frostedheart:halite_ore",

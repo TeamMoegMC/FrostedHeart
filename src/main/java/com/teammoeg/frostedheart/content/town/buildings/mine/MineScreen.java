@@ -43,7 +43,6 @@ import com.teammoeg.frostedheart.content.town.client.board.PaperCard;
 import com.teammoeg.frostedheart.content.town.ui.TownFormat;
 import com.teammoeg.frostedheart.content.town.ui.view.BoardView.Stat;
 import com.teammoeg.frostedheart.content.town.tabs.TownInfoPanel;
-import com.teammoeg.frostedheart.content.town.terrainresource.TerrainResourceType;
 
 import net.minecraft.Util;
 import net.minecraft.network.chat.Component;
@@ -195,10 +194,10 @@ public class MineScreen extends NoticeBoardBuildingScreen<MineMenu> {
         if (mine == null) return MineBaseScreen.missingBuildingRows();
         List<TownInfoPanel.Row> rows = new ArrayList<>();
         ChunkPos chunk = new ChunkPos(mine.getPos());
-        double maximum = TerrainResourceType.ORE.getResourcePerSq();
+        double maximum = mine.capacity();
         double remaining = town == null
                 ? maximum
-                : town.getRemainingTerrainResource(TerrainResourceType.ORE, chunk);
+                : mine.remaining(town);
         double ratio = maximum <= 0.0 ? 0.0 : remaining / maximum;
 
         rows.add(MineBaseScreen.title("gui.frostedheart.mine.chunk_deposit"));
@@ -221,8 +220,10 @@ public class MineScreen extends NoticeBoardBuildingScreen<MineMenu> {
         rows.add(TownInfoPanel.Row.empty());
         rows.add(MineBaseScreen.title("gui.frostedheart.mine.output_composition"));
 
-        Map<Item, Integer> weights = MineBuilding.getWeights(mine.getBiomePath());
-        if (!MineBuilding.hasBiomeRecipe(mine.getBiomePath())) {
+        Map<Item, Integer> weights = mine.extractionWeights(town);
+        if (mine.hasSeam()) {
+            rows.add(MineBaseScreen.text("gui.frostedheart.mine.seam"));
+        } else if (!MineBuilding.hasBiomeRecipe(mine.getBiomePath())) {
             rows.add(TownInfoPanel.Row.colored(
                     Component.translatable("gui.frostedheart.mine.default_composition"),
                     0xFFAAAAAA));

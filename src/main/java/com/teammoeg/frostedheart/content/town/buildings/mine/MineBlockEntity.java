@@ -52,6 +52,7 @@ public class MineBlockEntity extends AbstractTownBuildingBlockEntity<MineBuildin
         if (chunk == null) {
             return StructureScanResult.DATA_UNAVAILABLE;
         }
+        building.refreshSeams(serverLevel);
         Holder<Biome> biome = CUtils.fastGetBiome(chunk, worldPosition);
         building.setBiomePath(CRegistryHelper.getBiomeKeyRuntime(level, biome.value()));
         return StructureScanResult.VALID;

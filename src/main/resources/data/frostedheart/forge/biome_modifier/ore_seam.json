@@ -1,0 +1,6 @@
+{
+  "type": "forge:add_features",
+  "biomes": "#frostedheart:ore_seam",
+  "features": "frostedheart:ore_seam",
+  "step": "underground_ores"
+}

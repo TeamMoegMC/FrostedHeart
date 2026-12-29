@@ -1,5 +1,9 @@
 {
   "values": [
+    "frostedheart:zinc_seam",
+    "frostedheart:lead_seam",
+    "frostedheart:nickel_seam",
+    "frostedheart:silver_seam",
     "frostedheart:aluminum_block",
     "frostedheart:steel_block",
     "frostedheart:electrum_block",

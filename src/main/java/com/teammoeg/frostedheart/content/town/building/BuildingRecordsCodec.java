@@ -43,6 +43,7 @@ public final class BuildingRecordsCodec extends MapCodec<TownBuildingStore> {
             Map.entry("decorationRating", Codec.DOUBLE), Map.entry("decorationAmount", Codec.INT),
             Map.entry("tanningRackNum", Codec.INT), Map.entry("rating", Codec.DOUBLE), Map.entry("capacity", Codec.DOUBLE),
             Map.entry("bedPositions", Codec.LONG_STREAM), Map.entry("entrancePosition", Codec.LONG),
+            Map.entry("seamCells", Codec.unboundedMap(Codec.STRING, Codec.LONG)),
             Map.entry("biomePath", ResourceLocation.CODEC));
     private final Purpose purpose;
 

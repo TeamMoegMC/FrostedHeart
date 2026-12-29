@@ -102,6 +102,10 @@ import net.minecraft.advancements.critereon.StatePropertiesPredicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.data.loot.packs.VanillaBlockLoot;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.TagKey;
+import blusunrize.immersiveengineering.api.EnumMetals;
+import blusunrize.immersiveengineering.common.register.IEBlocks;
+import com.simibubi.create.AllBlocks;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
@@ -131,6 +135,7 @@ import net.minecraftforge.registries.RegistryObject;
 
 import java.util.HashMap;
 import java.util.List;
+import com.teammoeg.frostedheart.content.world.OreSeam;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -984,6 +989,54 @@ public class FHBlocks {
             .tag(Tags.Items.ORES)
             .model(FHBlockStateGen.existingItemModel())
             .build().register();
+
+    /** Shared placement lottery. Parameters after salt: weight, radii, Y interval, thickness, secondary denominator. */
+    public static final List<OreSeam> ORE_SEAMS = List.of(
+            seam("iron_seam", () -> Blocks.IRON_ORE, () -> Blocks.COPPER_ORE,
+                    BlockTags.NEEDS_STONE_TOOL, 0x741be91L, 16, 96, 44, 14, 37, 2, 10),
+            seam("coal_seam", () -> Blocks.COAL_ORE, () -> PYRITE_ORE.get(),
+                    null, 0x2653fa46L, 15, 128, 64, 18, 48, 1, 20),
+            seam("copper_seam", () -> Blocks.COPPER_ORE, () -> PYRITE_ORE.get(),
+                    BlockTags.NEEDS_STONE_TOOL, 0x456635fbL, 13, 94, 38, 10, 32, 2, 8),
+            seam("halite_seam", () -> HALITE_ORE.get(), () -> SYLVITE_ORE.get(),
+                    BlockTags.NEEDS_STONE_TOOL, 0x647871b0L, 10, 132, 68, 12, 36, 2, 10),
+            seam("manganese_seam", () -> PYROLUSITE_ORE.get(), () -> Blocks.IRON_ORE,
+                    BlockTags.NEEDS_STONE_TOOL, 0x838aad65L, 7, 90, 42, 12, 30, 1, 8),
+            seam("tin_seam", () -> DEEPSLATE_TIN_ORE.get(), () -> Blocks.DEEPSLATE_COPPER_ORE,
+                    BlockTags.NEEDS_STONE_TOOL, 0xa29ce91aL, 7, 84, 22, -36, -12, 2, 10),
+            seam("zinc_seam", () -> AllBlocks.ZINC_ORE.get(), () -> IEBlocks.Metals.ORES.get(EnumMetals.LEAD).get(),
+                    BlockTags.NEEDS_IRON_TOOL, 0xc1af24cfL, 8, 86, 34, 10, 24, 2, 6),
+            seam("lead_seam", () -> IEBlocks.Metals.DEEPSLATE_ORES.get(EnumMetals.LEAD).get(), () -> IEBlocks.Metals.DEEPSLATE_ORES.get(EnumMetals.SILVER).get(),
+                    BlockTags.NEEDS_IRON_TOOL, 0xe0c16084L, 5, 88, 26, -38, -12, 2, 16),
+            seam("nickel_seam", () -> IEBlocks.Metals.DEEPSLATE_ORES.get(EnumMetals.NICKEL).get(), () -> Blocks.DEEPSLATE_COPPER_ORE,
+                    BlockTags.NEEDS_IRON_TOOL, 0xffd39c39L, 5, 82, 30, -50, -25, 2, 8),
+            seam("pyrite_seam", () -> DEEPSLATE_PYRITE_ORE.get(), () -> Blocks.DEEPSLATE_GOLD_ORE,
+                    BlockTags.NEEDS_STONE_TOOL, 0x11ee5d7eeL, 4, 78, 20, -44, -16, 2, 40),
+            seam("silver_seam", () -> IEBlocks.Metals.DEEPSLATE_ORES.get(EnumMetals.SILVER).get(), () -> Blocks.DEEPSLATE_GOLD_ORE,
+                    BlockTags.NEEDS_IRON_TOOL, 0x13df813a3L, 2, 72, 16, -48, -20, 1, 20),
+            seam("sylvite_seam", () -> SYLVITE_ORE.get(), () -> HALITE_ORE.get(),
+                    BlockTags.NEEDS_STONE_TOOL, 0x15d0a4f58L, 4, 108, 52, 10, 26, 1, 5),
+            seam("magnesite_seam", () -> MAGNESITE_ORE.get(), () -> HALITE_ORE.get(),
+                    BlockTags.NEEDS_STONE_TOOL, 0x17c1c8b0dL, 4, 92, 36, 12, 28, 1, 12)
+    );
+
+    /** Markers borrow the primary ore's model and loot without accessing another mod during registration. */
+    private static OreSeam seam(String id, Supplier<? extends Block> primary, Supplier<? extends Block> secondary,
+                                TagKey<Block> toolTier, long salt, int weight, int majorRadius, int minorRadius,
+                                int minY, int maxY, int innerThickness, int secondaryRarity) {
+        var builder = REGISTRATE.block(id, Block::new)
+                .initialProperties(() -> maxY < 0 ? Blocks.DEEPSLATE_IRON_ORE : Blocks.IRON_ORE)
+                .properties(p -> p.lootFrom(primary))
+                .transform(pickaxeOnly())
+                .blockstate((ctx, gen) -> {
+                    var model = net.minecraftforge.registries.ForgeRegistries.BLOCKS.getKey(primary.get()).withPrefix("block/");
+                    gen.simpleBlock(ctx.get(), new net.minecraftforge.client.model.generators.ModelFile.UncheckedModelFile(model));
+                });
+        if (toolTier != null) builder.tag(toolTier);
+        var marker = builder.register();
+        return new OreSeam(id, marker::get, primary, secondary, salt, weight,
+                majorRadius, minorRadius, minY, maxY, innerThickness, secondaryRarity);
+    }
 
     // Additional soil, registrate
     public static final BlockEntry<Block> PEAT = REGISTRATE.block("peat_block", Block::new)

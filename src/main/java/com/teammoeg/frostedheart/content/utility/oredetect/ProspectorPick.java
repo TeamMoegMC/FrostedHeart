@@ -20,110 +20,64 @@
 package com.teammoeg.frostedheart.content.utility.oredetect;
 
 
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Random;
-
-import com.teammoeg.frostedheart.bootstrap.common.ToolCompat;
-import com.teammoeg.frostedheart.bootstrap.reference.FHTags;
+import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.content.utility.FHLeveledTool;
+import com.teammoeg.frostedheart.content.world.OreSeam;
 import com.teammoeg.frostedheart.util.Lang;
-
+import com.teammoeg.frostedheart.bootstrap.common.ToolCompat;
+import net.minecraftforge.common.ToolAction;
+import se.mickelus.tetra.properties.IToolProvider;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.tags.BlockTags;
-import net.minecraft.tags.TagKey;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraftforge.common.util.FakePlayer;
-import se.mickelus.tetra.properties.IToolProvider;
 
+/** Long-range survey of the nearest planned ore seam. */
 public class ProspectorPick extends FHLeveledTool {
-    public static InteractionResult doProspect(Player player, Level world, BlockPos blockpos, ItemStack is, InteractionHand h) {
-        if (player != null && (!(player instanceof FakePlayer))) {//fake players does not deserve XD
-            if (world.getBlockState(blockpos).is(FHTags.Blocks.ORES.tag)) {//early exit 'cause ore found
-                player.displayClientMessage(Lang.translateKey(world.getBlockState(blockpos).getBlock().getDescriptionId()).withStyle(ChatFormatting.GOLD), false);
+    private static final int BASE_RANGE = 800;
+
+    static int rangeForLevel(int level) {
+        return BASE_RANGE + 100 * Math.max(0, level - 1);
+    }
+
+    /** Read the level of the action used by this tool, including modular heads. */
+    static int surveyLevel(ItemStack stack, ToolAction action) {
+        if (stack.getItem() instanceof FHLeveledTool tool) return tool.getLevel();
+        return stack.getItem() instanceof IToolProvider provider ? provider.getToolLevel(stack, action) : 1;
+    }
+
+    public static InteractionResult doProspect(Player player, Level world, BlockPos pos, ItemStack stack, InteractionHand hand) {
+        int range = rangeForLevel(surveyLevel(stack, ToolCompat.proPick));
+        return survey(player, stack, hand, range, (server, bearing) -> {
+            var message = bearing.distance() <= GeologistsHammer.BASE_RANGE
+                    ? Lang.translateMessage("prospecting.nearby")
+                    : Lang.translateMessage("prospecting.distance", (int) Math.ceil(bearing.distance()));
+            server.displayClientMessage(message.withStyle(ChatFormatting.GOLD), true);
+        });
+    }
+
+    /** Common server-side use path for standard items and Tetra tool actions. */
+    static InteractionResult survey(Player player, ItemStack stack, InteractionHand hand, int range,
+                                    java.util.function.BiConsumer<ServerPlayer, OreSeam.Bearing> onFound) {
+        if (!(player instanceof ServerPlayer server) || player instanceof FakePlayer)
+            return InteractionResult.SUCCESS;
+        var level = server.serverLevel();
+        stack.hurtAndBreak(1, server, owner -> owner.broadcastBreakEvent(hand));
+        if (level.dimension() == Level.OVERWORLD && !FHBlocks.ORE_SEAMS.isEmpty()) {
+            var bearing = OreSeam.nearest(level.getSeed(), player.getBlockX(), player.getBlockZ(), range);
+            if (bearing.isPresent()) {
+                onFound.accept(server, bearing.get());
                 return InteractionResult.SUCCESS;
             }
-            int x = blockpos.getX();
-            int y = blockpos.getY();
-            int z = blockpos.getZ();
-            is.hurtAndBreak(1, player, (player2) -> player2.broadcastBreakEvent(h));
-            if (!world.isClientSide) {
-                Random rnd = new Random(BlockPos.asLong(x, y, z) ^ 0xf64128086dd425ffL);//randomize
-                //This is predictable, but not any big problem. Cheaters can use x-ray or other things rather then hacking in this.
-                float corr = getCorrectness(is);
-                if (rnd.nextInt((int) (10 * corr)) != 0) {//mistaken rate 10%
-                    BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos(x, y, z);
-                    BlockState ore;
-                    HashMap<String, Integer> founded = new HashMap<>();
-                    int rseed = 0;
-                    int hrange = getHorizonalRange(is);
-                    int vrange = getVerticalRange(is);
-                    for (int x2 = -hrange; x2 < hrange; x2++)
-                        for (int y2 = -vrange; y2 < vrange; y2++)
-                            for (int z2 = -hrange; z2 < hrange; z2++) {
-                                int BlockX = x + x2;
-                                int BlockY = y + y2;
-                                int BlockZ = z + z2;
-                                ore = world.getBlockState(mutable.set(BlockX, BlockY, BlockZ));
-                                if (ore.is(FHTags.Blocks.ORES.tag)) {
-                                    founded.merge(ore.getBlock().getDescriptionId(), 1, Integer::sum);
-                                    rseed++;
-                                }
-                            }
-
-                    if (!founded.isEmpty()) {
-                        int cnt = founded.values().stream().reduce(0, Integer::sum);
-                        rseed = rnd.nextInt(cnt);
-                        String ore_name = null;
-                        int count = 0;
-                        for (Map.Entry<String, Integer> me : founded.entrySet()) {
-                            rseed -= me.getValue();
-                            if (rseed <= 0) {
-                                ore_name = me.getKey();
-                                count = me.getValue();
-
-                            }
-                        }
-                        if (ore_name != null) {
-                            if (count < 10)
-                                player.displayClientMessage(Lang.translateMessage("vein_size.small").append(Lang.translateKey(ore_name)).withStyle(ChatFormatting.GOLD), false);
-                            else if (count < 20)
-                                player.displayClientMessage(Lang.translateMessage("vein_size.medium").append(Lang.translateKey(ore_name)).withStyle(ChatFormatting.GOLD), false);
-                            else {
-                                player.displayClientMessage(Lang.translateMessage("vein_size.large").append(Lang.translateKey(ore_name)).withStyle(ChatFormatting.GOLD), false);
-                            }
-                            return InteractionResult.SUCCESS;
-                        }
-                    }
-                }
-                player.displayClientMessage(Lang.translateMessage("vein_size.nothing").withStyle(ChatFormatting.GOLD), false);
-            }
         }
+        player.displayClientMessage(Lang.translateMessage("prospecting.none", range).withStyle(ChatFormatting.GRAY), true);
         return InteractionResult.SUCCESS;
-    }
-
-    public static float getCorrectness(ItemStack item) {
-        if (item.getItem() instanceof FHLeveledTool)
-            return 1;
-
-        return ((IToolProvider) item.getItem()).getToolEfficiency(item, ToolCompat.proPick) + 1;
-    }
-
-    public static int getHorizonalRange(ItemStack item) {
-        return getLevel(item) + 8;
-    }
-
-    public static int getVerticalRange(ItemStack item) {
-        return getLevel(item) + 3;
     }
 
     public ProspectorPick(int lvl, Properties properties) {
