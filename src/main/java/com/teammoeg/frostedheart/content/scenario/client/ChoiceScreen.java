@@ -4,27 +4,72 @@ import java.util.Map;
 
 import org.lwjgl.glfw.GLFW;
 
+import com.teammoeg.chorda.client.ClientUtils;
+import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.FHNetwork;
 import com.teammoeg.frostedheart.content.scenario.network.C2SLinkClickedPacket;
 
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
 import net.minecraft.util.Mth;
 
-/** Mandatory single-selection layer shared by HUD and full-screen dialogue. */
-final class ChoiceScreen extends Screen {
+/** A pending scenario choice can be dismissed and resumed from chat. */
+@Mod.EventBusSubscriber(modid = FHMain.MODID, value = Dist.CLIENT)
+public final class ChoiceScreen extends Screen {
+    private static final String REOPEN = "fh$scenario$choice:";
+    private static ChoiceScreen pending;
     private final Map<String, String> rows;
     private int first;
     private int visible;
 
-    ChoiceScreen(Map<String, String> rows) {
+    private ChoiceScreen(Map<String, String> rows) {
         super(Component.empty());
         this.rows = rows;
     }
 
-    @Override public boolean shouldCloseOnEsc() { return false; }
+    /** Publish each option once, even when the player later reopens the screen. */
+    static void show(Map<String, String> rows) {
+        var mc = ClientUtils.getMc();
+        if (mc.screen instanceof ChoiceScreen) mc.popGuiLayer();
+        pending = new ChoiceScreen(rows);
+        for (int i = 1; i <= rows.size() / 2; i++) {
+            var click = new ClickEvent(ClickEvent.Action.RUN_COMMAND, REOPEN + rows.get("link" + i));
+            mc.gui.getChat().addMessage(Component.literal("[" + i + "] " + rows.get("text" + i))
+                    .withStyle(style -> style.withColor(0x8adbd6).withUnderlined(true).withClickEvent(click)));
+        }
+        if (mc.screen == null) mc.setScreen(pending);
+        else mc.pushGuiLayer(pending);
+    }
+
+    /** Only links belonging to the current prompt may reopen it. */
+    static boolean reopen(ClickEvent click) {
+        if (!click.getValue().startsWith(REOPEN)) return false;
+        if (pending != null) {
+            String link = click.getValue().substring(REOPEN.length());
+            for (int i = 1; i <= pending.rows.size() / 2; i++) {
+                if (link.equals(pending.rows.get("link" + i))) {
+                    pending.first = i - 1;
+                    ClientUtils.getMc().setScreen(pending);
+                    break;
+                }
+            }
+        }
+        return true;
+    }
+
+    @SubscribeEvent
+    public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+        pending = null;
+    }
+
+    @Override public void onClose() { minecraft.popGuiLayer(); }
     @Override public boolean isPauseScreen() { return false; }
 
     @Override
@@ -52,7 +97,8 @@ final class ChoiceScreen extends Screen {
     }
 
     private void select(int index) {
-        if (minecraft.screen != this) return;
+        if (minecraft.screen != this || pending != this) return;
+        pending = null;
         minecraft.popGuiLayer();
         FHNetwork.INSTANCE.sendToServer(new C2SLinkClickedPacket(rows.get("link" + index)));
     }

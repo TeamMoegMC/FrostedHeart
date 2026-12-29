@@ -42,8 +42,9 @@ public class FHScenarioClient {
     /** Forward the opaque scenario link from either a chat line or a full-screen dialogue. */
     public static boolean clickLink(Style style) {
         var click = style == null ? null : style.getClickEvent();
-        if (click == null || click.getAction() != ClickEvent.Action.RUN_COMMAND
-                || !click.getValue().startsWith(LINK_SYMBOL)) return false;
+        if (click == null || click.getAction() != ClickEvent.Action.RUN_COMMAND) return false;
+        if (ChoiceScreen.reopen(click)) return true;
+        if (!click.getValue().startsWith(LINK_SYMBOL)) return false;
         FHNetwork.INSTANCE.sendToServer(new C2SLinkClickedPacket(click.getValue().substring(LINK_SYMBOL.length())));
         return true;
     }
@@ -74,12 +75,7 @@ public class FHScenarioClient {
         client.registerCommand(cmdName, method);
     }
     static {
-        registerCommand("choice", (scene, rows) -> {
-            var mc = ClientUtils.getMc();
-            var choices = new ChoiceScreen(rows);
-            if (mc.screen == null) mc.setScreen(choices);
-            else mc.pushGuiLayer(choices);
-        });
-    	register(ClientControl.class);
+        registerCommand("choice", (scene, rows) -> ChoiceScreen.show(rows));
+        register(ClientControl.class);
     }
 }
