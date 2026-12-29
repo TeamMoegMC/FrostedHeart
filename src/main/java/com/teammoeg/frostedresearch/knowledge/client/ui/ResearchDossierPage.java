@@ -171,7 +171,14 @@ public final class ResearchDossierPage extends UIElement {
 
     /** A label followed by item icons with their counts, starting where paragraphs of the same indent start. */
     public void items(Component label, List<ItemStack> items, int indent) {
-        if (!items.isEmpty()) blocks.add(new Items(label, List.copyOf(items), indent));
+        supplies(label, items.stream().map(stack -> new KnowledgeJournalData.Supply(stack.getCount() > 1
+                ? stack.getHoverName().copy().append(" ×" + stack.getCount()) : stack.getHoverName(), List.of(stack))).toList(), indent);
+    }
+
+    /** The same row for things that may be any member of a tag: the icon cycles by the second, the name stays the tag's. */
+    public void supplies(Component label, List<KnowledgeJournalData.Supply> supplies, int indent) {
+        List<KnowledgeJournalData.Supply> drawn = supplies.stream().filter(supply -> !supply.icons().isEmpty()).toList();
+        if (!drawn.isEmpty()) blocks.add(new Items(label, drawn, indent));
     }
 
     public void buttons(List<Button> buttons) {
@@ -623,7 +630,7 @@ public final class ResearchDossierPage extends UIElement {
         }
     }
 
-    private record Items(Component label, List<ItemStack> items, int indent) implements Block {
+    private record Items(Component label, List<KnowledgeJournalData.Supply> items, int indent) implements Block {
         @Override
         public int height(Font font, int width) {
             return 19;
@@ -639,8 +646,10 @@ public final class ResearchDossierPage extends UIElement {
             if (lw > 0) g.drawString(font, label, x + indent, y + 5, KnowledgeUiTheme.MUTED, false);
             for (int i = 0; i < items.size() && indent + lw + i * 18 + 16 <= w; i++) {
                 int ix = x + indent + lw + i * 18;
-                g.renderFakeItem(items.get(i), ix, y + 1);
-                g.renderItemDecorations(font, items.get(i), ix, y + 1);
+                List<ItemStack> icons = items.get(i).icons();
+                ItemStack icon = icons.get((int) (System.currentTimeMillis() / 1000 % icons.size()));
+                g.renderFakeItem(icon, ix, y + 1);
+                g.renderItemDecorations(font, icon, ix, y + 1);
             }
         }
 
@@ -648,10 +657,7 @@ public final class ResearchDossierPage extends UIElement {
         public void tooltip(TooltipBuilder tooltip, Font font, int mx, int my, int w) {
             int start = indent + labelWidth(font);
             int index = (mx - start) / 18;
-            if (mx >= start && index < items.size()) {
-                var stack = items.get(index);
-                tooltip.accept(stack.getCount() > 1 ? stack.getHoverName().copy().append(" ×" + stack.getCount()) : stack.getHoverName());
-            }
+            if (mx >= start && index < items.size()) tooltip.accept(items.get(index).name());
         }
     }
 

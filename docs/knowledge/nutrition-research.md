@@ -1,14 +1,14 @@
 # 食物营养研究
 
 - 状态 `Current`
-- 核对日期 `2026-12-14`（按 TWR 数据与 `NutritionResearchGameTests`、`ObservationFieldGameTests` 核对）
+- 核对日期 `2026-12-28`（按 TWR 数据与 `NutritionResearchGameTests`、`ObservationFieldGameTests` 核对，并在整合包客户端里从检视食物做到研究完成）
 - 范围为 TWR 的「寒冬膳食」研究：两种开题方式、四类食材证据、炖煮实验与必需的居民试吃。
 - 源码锚点为 `KnowledgeViews#isFoodNutritionUnlocked`、`TownBuildingObservationFields`、`FoodNutritionStats` 与 `HouseViewPresenter`。
 
 Finding `the_winter_rescue:winter_nutrition` 给视野 `frostedheart:food_nutrition`，研究页的成果卡片上显示面包（成果定义的 `icon`）。没掌握时：
 
-- 食物提示框只显示营养多少的等级，不显示精确百分比。
-- 住宅界面不显示四项营养条、缺口诊断和推荐菜单。
+- 食物提示框只显示营养多少的等级，不显示精确百分比，并写「各样养分到底有多少，还没研究过。」
+- 住宅界面不显示四项营养条、缺口诊断和推荐菜单，餐食页写「研究过寒冬膳食，才看得出大家缺哪样、该配什么菜。」
 - 镇长印章的居民卡片不显示营养条。
 - 各看板只说「营养不良」，不点明缺哪种营养。
 
@@ -23,7 +23,7 @@ Finding `the_winter_rescue:winter_nutrition` 给视野 `frostedheart:food_nutrit
 
 1. **证据「四类食材」。** 蛋白、主食、蔬菜、油脂和炖汤（`the_winter_rescue:research/stews`）各一条物品观察。
 2. **实验「炖煮配比」。** 5×5×5 封闭场地，不低于 5°C，场内有一口炖锅（`the_winter_rescue:research/cooking_pots`，即 Caupona 的炖锅），6000 tick。完成时消耗蛋白、主食、蔬菜各 2 份和油脂 1 份。
-3. **演算 2 局，每局 5 张罗马数字牌 与居民试吃。** 演算要求必需的居民协作：2 人 × 2 天，学历 1。每个满工日从仓库取蛋白、主食、蔬菜各 2 份和油脂 1 份。试吃与当天饭食抢同一批库存，备料时要多留一份。
+3. **演算 2 局，每局 5 张罗马数字牌 与居民试吃。** 演算要求必需的居民协作：2 人 × 2 天，学历 1。每个满工日从仓库取蛋白、主食、蔬菜各 2 份和油脂 1 份。试吃与当天饭食抢同一批库存，备料时要多留一份。研究页上的「每天取用」按类写名字（「蛋白类食物 ×2」），图标轮换这一类里的食物；类名是整合包语言文件里标签的译名（`tag.item.the_winter_rescue.research.protein_foods` 等）。
 
 四类食材按 Frosted Heart 的膳食数据划分。某类营养占一种食物膳食值至少四分之一，它就算这一类：
 - 苹果、干海带都算蔬菜。

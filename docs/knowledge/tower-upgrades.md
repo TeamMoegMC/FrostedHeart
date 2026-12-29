@@ -79,6 +79,6 @@
 - `TowerUpgradeGameTests`（命名空间 `frostedresearch_tower_upgrades`）检查想法的两种来源、场地和研究员、数值的相加与取大、一级塔里一块煤的真实时长、城镇燃料天数、旧档承接，以及蒸汽核心配方的借出和收回。
 - `T2PressureGameTests.heatUpgradeSendsMoreFromTheSameFuel`（命名空间 `frostedheart_t2_pressure`）用真的二级塔状态比较升级前后每刻送出的热和用掉的燃料。
 
-2026-12-28 在装有整个整合包的客户端里走完四项研究：木炭从 700 刻变成 800 刻、900 刻，四台蒸汽核心一起用热时，塔每刻送出的热从 25 变成 30。前置、材料、城镇的房子和居民用指令给出，两项 20000 刻的实验看过开工后用作弊按钮跳过。
+2026-12-28 在装有整个整合包的客户端里走完四项研究：木炭从 700 刻变成 800 刻、900 刻，四台蒸汽核心一起用热时，塔每刻送出的热从 25 变成 30。前置、材料、城镇的房子和居民用指令给出。炉壁保温和余热回收后来在一座小镇里重做：塔的两侧各摆一张实验台，四名研究员同时安装，各用了两个工作日，没有跳过。装完后塔的界面写「同样的燃料，能多烧29%」「送进热网的热，多出20%」。
 
 [项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/) · [塔的供热和热网](../climate/heat-production-and-network.md) · [城镇的燃料账](../town/town-model.md#52-燃料时长与-e_generator)

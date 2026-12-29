@@ -359,7 +359,8 @@ public final class ExperimentSite {
                     }
             for (int i = 0; i < have.length; i++) {
                 var block = space.blocks().get(i);
-                lines.add(new Line("site.block", List.of(blockName(block), Arg.text(have[i]), Arg.text(block.count())),
+                // Never more than asked for: one tower is eighteen blocks, and "18/1" tells the player nothing.
+                lines.add(new Line("site.block", List.of(blockName(block), Arg.text(Math.min(have[i], block.count())), Arg.text(block.count())),
                         have[i] >= block.count(), Tier.SPECIAL));
             }
         }
@@ -368,7 +369,7 @@ public final class ExperimentSite {
                     entity -> entity instanceof LivingEntity && !(entity instanceof Player) && entity.isAlive());
             for (var wanted : space.entities()) {
                 int have = (int) living.stream().filter(entity -> wanted.matches(entity.getType())).count();
-                lines.add(new Line("site.entity", List.of(entityName(wanted), Arg.text(have), Arg.text(wanted.count())),
+                lines.add(new Line("site.entity", List.of(entityName(wanted), Arg.text(Math.min(have, wanted.count())), Arg.text(wanted.count())),
                         have >= wanted.count(), Tier.SPECIAL));
             }
         }
@@ -408,7 +409,7 @@ public final class ExperimentSite {
         for (var entity : space.entities())
             lines.add(new Line("need.entity", List.of(entityName(entity), Arg.text(entity.count())), true, Tier.SPECIAL));
         space.researchers().ifPresent(researchers -> lines.add(new Line("need.researchers",
-                List.of(Arg.text(researchers.count()), Arg.text(researchers.education())), true, Tier.CREW)));
+                List.of(Arg.text(researchers.count()), Arg.education(researchers.education())), true, Tier.CREW)));
         return lines;
     }
 

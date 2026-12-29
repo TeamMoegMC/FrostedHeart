@@ -112,31 +112,28 @@ public final class ObservationSampling {
             values.put("hour", ObservationValue.known(calendar.get(Calendar.HOUR_OF_DAY)));
             values.put("time_period", ObservationValue.known(timePeriod((calendar.get(Calendar.HOUR_OF_DAY) + SUNRISE_HOUR) % 24)));
             values.put("climate", ObservationValue.known(climate.getClimate(new ChunkPos(position)).name().toLowerCase(Locale.ROOT)));
-            putClimateEvent(values, climate, climate.forecastBandNow(new ChunkPos(position)));
+            ChunkPos chunk = new ChunkPos(position);
+            putClimateEvent(values, climate.forecastBandNow(chunk), climate.forecastBandStart(chunk));
         }
         return values;
     }
 
     /**
      * 寒潮与暖流按玩家预报栏当前格的色带判定（{@link WorldClimate#forecastBandNow}）：冷色段为 {@code cold_wave}，
-     * 暖色段为 {@code warm_current}，其余为 {@code normal}。预报栏带滞后，色段会延续到气温回到常温附近，
-     * 所以不用当下气温的瞬时等级。{@code climate_event_start} 是对应气候事件的开始时间（气候秒），
-     * 同一场寒潮或暖流的观察读到相同值，供研究要求「来自不同事件」；平常天气或找不到来源事件时不适用。
+     * 暖色段为 {@code warm_current}，其余为 {@code normal}。{@code climate_event_start} 是这一段色带开始的时间（气候秒），
+     * 同一段里的观察读到相同值，供研究要求「来自不同的寒潮」；平常天气不适用。
      * <p>
      * Cold waves and warm currents follow the band the player's forecast bar shows for the current cell
      * ({@link WorldClimate#forecastBandNow}): a cold band is {@code cold_wave}, a warm band {@code warm_current}, anything
-     * else {@code normal}. The bar has hysteresis, so a band lasts until the temperature is back near normal; the instant
-     * level of the current temperature is not used. {@code climate_event_start} is the source event's start in climate
-     * seconds, equal for every observation of one event so research can ask for different events; it does not apply in
-     * normal weather or when no source event is found.
+     * else {@code normal}. {@code climate_event_start} is when that band began in climate seconds, equal for every
+     * observation within it so research can ask for different cold waves; it does not apply in normal weather.
      *
-     * @param band 预报栏色带等级 / forecast bar band level
+     * @param band  预报栏色带等级 / forecast bar band level
+     * @param start 色带开始时间，常温时为负 / when the band began, negative in normal weather
      */
-    public static void putClimateEvent(Map<String, ObservationValue> values, WorldClimate climate, int band) {
+    public static void putClimateEvent(Map<String, ObservationValue> values, int band, long start) {
         values.put("climate_level", ObservationValue.known(band));
         values.put("climate_event", ObservationValue.known(climateEvent(band)));
-        WorldClimate.EventSources sources = climate.eventSourcesAt(climate.getSec());
-        long start = band < 0 ? sources.coldStart() : band > 0 ? sources.warmStart() : -1;
         values.put("climate_event_start", start >= 0 ? ObservationValue.known(start)
                 : ObservationValue.notApplicable(ObservationValue.ValueType.NUMBER));
     }

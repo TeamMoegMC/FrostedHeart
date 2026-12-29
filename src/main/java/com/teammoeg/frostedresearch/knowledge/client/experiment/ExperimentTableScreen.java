@@ -720,7 +720,9 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
             var font = getFont();
             var detail = view.detail().orElse(null);
             if (detail == null) {
-                Component note = ExperimentTableBlockEntity.reviewMessage(table().message()).orElseGet(() -> t("empty.detail"));
+                var review = ExperimentTableBlockEntity.reviewMessage(table().message());
+                if (review.isEmpty() && view.rows().isEmpty()) return; // the empty list already says where experiments come from
+                Component note = review.orElseGet(() -> t("empty.detail"));
                 int height = Math.max(46, JournalDraw.wrap(getFont(), note, w - 20).size() * getFont().lineHeight + 20);
                 JournalDraw.pinnedCard(g, x, y + 6, w, height, JournalIcons.PIN_BRASS);
                 drawWrapped(g, note, x + 10, y + 16, w - 20, KnowledgeUiTheme.MUTED);

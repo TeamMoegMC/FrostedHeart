@@ -725,7 +725,7 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
     private Optional<Line> staffing(ProjectRequirement definition, boolean bound) {
         return definition.space().researchers().map(need -> {
             if (!bound)
-                return new Line("researchers.pending", List.of(Arg.text(need.count()), Arg.text(need.education())), true, Tier.CREW);
+                return new Line("researchers.pending", List.of(Arg.text(need.count()), Arg.education(need.education())), true, Tier.CREW);
             var team = team().orElse(null);
             return (team == null || !(level instanceof ServerLevel server) ? ExperimentStaffing.Status.noInstitute(need)
                     : ExperimentStaffing.status(team, server, worldPosition, need, false)).line();

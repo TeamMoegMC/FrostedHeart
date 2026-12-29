@@ -20,6 +20,7 @@
 package com.teammoeg.frostedheart.content.climate;
 
 import com.teammoeg.frostedheart.FHMain;
+import com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlock;
 import com.teammoeg.frostedheart.content.climate.data.PlantTempData;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -37,11 +38,12 @@ import java.util.Set;
 
 /**
  * 方块标签 {@code frostedheart:plant_temperature} 与已加载的植物温度数据一致：有数据的方块都在标签里（地面与动物方块
- * 除外），标签里的方块都有数据。标签由 {@code Scripts/derived_tags.py} 生成，植物温度数据改了要重新生成。
+ * 除外），玩家种下的栽培树苗也在，标签里的方块都有数据。标签由 {@code Scripts/derived_tags.py} 生成，植物温度数据改了要
+ * 重新生成。
  * <p>
  * The {@code frostedheart:plant_temperature} block tag agrees with the loaded plant temperature data: every block with
- * data is in it except ground and animal blocks, and every block in it has data. Regenerate it with
- * {@code Scripts/derived_tags.py} after changing the data.
+ * data is in it except ground and animal blocks, so are the cultivated saplings that a planted sapling turns into, and
+ * every block in it has data. Regenerate it with {@code Scripts/derived_tags.py} after changing the data.
  */
 @GameTestHolder("frostedheart_crop_temperature")
 @PrefixGameTestTemplate(false)
@@ -64,7 +66,10 @@ public final class PlantTemperatureTagGameTests {
                 wrong.add(id + (expected ? " missing from" : " should not be in") + " the tag");
         }
         for (var holder : BuiltInRegistries.BLOCK.getTagOrEmpty(PLANTS))
-            if (!PlantTempData.cacheList.containsKey(holder.value())) wrong.add(holder.unwrapKey().orElseThrow().location() + " has no plant data");
+            if (!PlantTempData.cacheList.containsKey(holder.value()) && !(holder.value() instanceof CultivatedOakBlock)) wrong.add(holder.unwrapKey().orElseThrow().location() + " has no plant data");
+        for (Block block : BuiltInRegistries.BLOCK)
+            if (block instanceof CultivatedOakBlock && !block.defaultBlockState().is(PLANTS))
+                wrong.add(BuiltInRegistries.BLOCK.getKey(block) + " is what a planted sapling turns into and is missing from the tag");
         helper.assertTrue(PlantTempData.cacheList.size() > 40, "the plant temperature data must be loaded, found " + PlantTempData.cacheList.size());
         helper.assertTrue(wrong.isEmpty(), "run Scripts/derived_tags.py, the plant tag disagrees with the plant data: " + wrong);
         helper.assertTrue(Blocks.GRASS.defaultBlockState().is(PLANTS) && Blocks.MOSS_BLOCK.defaultBlockState().is(PLANTS)

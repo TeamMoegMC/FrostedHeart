@@ -79,6 +79,12 @@ public record ExperimentReport(List<Line> lines) {
          * A tool action such as {@code prospector_pick}; any item that can do it counts.
          */
         public static final String TOOL = "~tool";
+        /**
+         * 研究员的教育等级（0 到 5），显示成居民名册里的叫法；0 级不作要求，什么也不写。
+         * A researcher's education level, 0 to 5, shown by its name on the residents' list; level 0 asks for nothing
+         * and shows as empty.
+         */
+        public static final String EDUCATION = "~education";
 
         public static Arg biomes(List<String> entries) {
             return new Arg(String.join(",", entries), false, BIOMES);
@@ -116,6 +122,10 @@ public record ExperimentReport(List<Line> lines) {
             return new Arg(action, false, TOOL);
         }
 
+        public static Arg education(int level) {
+            return new Arg(String.valueOf(level), false, EDUCATION);
+        }
+
         /**
          * Whether this argument names a registry tag.
          */
@@ -142,6 +152,9 @@ public record ExperimentReport(List<Line> lines) {
             if (tag.equals(BIOMES)) return biomeList(value, step);
             if (tag.equals(CELSIUS)) return temperature(value);
             if (tag.equals(TOOL)) return Component.translatable("knowledge.frostedresearch.tool_action." + value);
+            if (tag.equals(EDUCATION))
+                return value.equals("0") ? Component.empty() : Component.translatable("gui.frostedresearch.experiment.education",
+                        Component.translatable("gui.frostedheart.town_manager.education_level." + value));
             if (tag.equals(ITEM) || tag.equals(BLOCK) || tag.equals(ENTITY)) {
                 ResourceLocation id = ResourceLocation.tryParse(value);
                 var member = id == null ? Optional.<TagMembers.Member>empty()

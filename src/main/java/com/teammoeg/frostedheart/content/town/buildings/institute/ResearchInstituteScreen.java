@@ -240,8 +240,11 @@ public class ResearchInstituteScreen extends NoticeBoardBuildingScreen<ResearchI
         PaperCard card = new PaperCard(parent).tilt(tilt).frost(() -> frost).pin(warn ? NoticeBoardIcons.PIN_RED : NoticeBoardIcons.PIN_BLUE)
                 .painter((g, x, y, cw, ch) -> {
                     int px = x + 8, py = y + 6;
-                    int drawn = BoardDraw.text(g, post.title().copy().withStyle(ChatFormatting.BOLD), px, py, cw - 96, NoticeBoardTheme.INK);
-                    BoardDraw.chip(g, t("post.need", post.required(), post.education()), px + drawn + 6, py - 1, NoticeBoardTheme.MUTED);
+                    // The schooling asked for, if any; the title gives way to it, so that it ends left of the stamp.
+                    Component need = post.education() > 0 ? t("post.need", education(post.education())) : null;
+                    int drawn = BoardDraw.text(g, post.title().copy().withStyle(ChatFormatting.BOLD), px, py,
+                            cw - 58 - (need == null ? 0 : BoardDraw.chipWidth(need) + 6), NoticeBoardTheme.INK);
+                    if (need != null) BoardDraw.chip(g, need, px + drawn + 6, py - 1, NoticeBoardTheme.MUTED);
                     py += 12;
                     MutableComponent line = Component.empty().append(post.project()).append(b("separator")).append(post.where());
                     BoardDraw.text(g, line, px, py, cw - 96, NoticeBoardTheme.MUTED);

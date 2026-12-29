@@ -62,6 +62,11 @@ import net.minecraft.resources.ResourceKey;
  */
 public class ResearchInstituteBuilding extends AbstractTownResidentWorkBuilding implements ITownTemperatureBuilding {
     /**
+     * What one education level is worth when the town ranks applicants: more than the labor of any single researcher.
+     */
+    private static final double EDUCATION_RANK = 10;
+
+    /**
      * 最近一次结算：工作人数、各教育等级的研究人力与停止原因。 / The last settlement: researchers who worked, their labor
      * by education level and why work stopped, if it did.
      */
@@ -360,21 +365,30 @@ public class ResearchInstituteBuilding extends AbstractTownResidentWorkBuilding 
         return laborByEducation(eligibleResearchers(town).stream().filter(resident -> !posts.holds(resident.getUUID())).toList());
     }
 
+    /**
+     * 挑人先看教育等级，同级再看研究人力。有学历要求的岗位、协作和联想只有够格的人能做，反过来不成立，所以不让学历低但
+     * 干活快的居民占掉绘图台。人力本身见 {@link #getResearcherLabor}。
+     * <p>
+     * Applicants are ranked by education first and by research labor within a level. Posts, tasks and associations that
+     * ask for schooling can only be done by those who have it, while the schooled can do all the rest, so a quick but
+     * unschooled resident never takes a desk from them. The labor itself is {@link #getResearcherLabor}.
+     */
     @Override
     public double getResidentScore(Resident resident) {
         if (resident == null) return 0;
-        return ResearchInstituteDailyModel.researcherLabor(researcherInput(resident), decorationRating, parameters());
+        return ResearchInstituteDailyModel.tier(resident.getEducationLevel()) * EDUCATION_RANK + getResearcherLabor(resident);
     }
 
     /** Standard researchers this resident gives, at their education level. */
     public double getResearcherLabor(Resident resident) {
-        return getResidentScore(resident);
+        if (resident == null) return 0;
+        return ResearchInstituteDailyModel.researcherLabor(researcherInput(resident), decorationRating, parameters());
     }
 
     private List<Double> laborByEducation(List<Resident> researchers) {
         double[] labor = new double[ResearchInstituteDailyModel.MAX_EDUCATION + 1];
         for (Resident researcher : researchers)
-            labor[ResearchInstituteDailyModel.tier(researcher.getEducationLevel())] += getResidentScore(researcher);
+            labor[ResearchInstituteDailyModel.tier(researcher.getEducationLevel())] += getResearcherLabor(researcher);
         List<Double> result = new ArrayList<>(labor.length);
         for (double value : labor) result.add(value);
         return List.copyOf(result);

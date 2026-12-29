@@ -20,15 +20,19 @@
 package com.teammoeg.frostedheart.content.climate.gamedata.climate;
 
 import com.teammoeg.frostedheart.FHMain;
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
 import java.util.Iterator;
 
 /**
- * Checks the hourly wind that WorldClimate generates through the scripted opening blizzard of a new world.
+ * Checks the hourly wind that WorldClimate generates through the scripted opening blizzard of a new world, and that a
+ * reloaded world goes on with the same weather.
  */
 @GameTestHolder("frostedheart_climate_wind")
 @PrefixGameTestTemplate(false)
@@ -39,6 +43,10 @@ public final class ClimateWindGameTests {
     private static final int CORE_BUILD_HOURS = 4;
     private static final int LEAST_BUILT_CORE_WIND = 75;
     private static final int LEAST_CORE_LEAD_OVER_SHOULDERS = 10;
+    /** The scripted opening is coldest this many hours after the world began. */
+    private static final int COLD_PEAK_HOUR = 92;
+    /** A saved day keeps two decimals of its temperatures. */
+    private static final float SAVED_TEMPERATURE_STEP = .01F;
 
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
     public static void openingBlizzardCoreIsTheWindiest(GameTestHelper helper) {
@@ -92,6 +100,57 @@ public final class ClimateWindGameTests {
     public static void windRepeatsForTheSameClock(GameTestHelper helper) {
         WorldClimate first = openingClimate(helper);
         WorldClimate second = openingClimate(helper);
+        assertSameDays(helper, first, second);
+        helper.succeed();
+    }
+
+    /**
+     * The climate is saved while the opening cold wave blows. The reloaded one still takes it for the same cold wave,
+     * and after three more days both have drawn the same weather, far past the days that were cached when it was saved.
+     */
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void aReloadedWorldGoesOnWithTheSameWeather(GameTestHelper helper) {
+        WorldClimate played = openingClimate(helper);
+        ChunkPos chunk = new ChunkPos(helper.absolutePos(BlockPos.ZERO));
+        int warmBands = 0, coldBands = 0, lastSign = 0;
+        long lastStart = -1;
+        for (int hour = 0; hour <= COLD_PEAK_HOUR; hour++) {
+            advance(helper, played, hour);
+            int sign = Integer.signum(played.forecastBandNow(chunk));
+            long start = played.forecastBandStart(chunk);
+            if (sign == lastSign) {
+                helper.assertTrue(start == lastStart, "Hour " + hour + " is in the band since " + lastStart + " but reads " + start);
+            } else {
+                helper.assertTrue(sign == 0 ? start == -1 : start == hour * WorldClockSource.secondsPerHour,
+                        "Hour " + hour + " turns to " + sign + " but the band reads " + start);
+                if (sign > 0) warmBands++;
+                if (sign < 0) coldBands++;
+            }
+            lastSign = sign;
+            lastStart = start;
+        }
+        helper.assertTrue(warmBands == 1 && coldBands == 1,
+                "The opening is one warm current and one cold wave, not " + warmBands + " and " + coldBands);
+
+        CompoundTag saved = new CompoundTag();
+        played.save(saved, false);
+        WorldClimate reloaded = new WorldClimate();
+        reloaded.load(saved, false);
+        helper.assertTrue(reloaded.forecastBandStart(chunk) == lastStart,
+                "The cold wave began at " + lastStart + " and after the reload at " + reloaded.forecastBandStart(chunk));
+        for (WorldClimate climate : new WorldClimate[]{played, reloaded}) {
+            advance(helper, climate, COLD_PEAK_HOUR + 72);
+        }
+        assertSameDays(helper, played, reloaded);
+        helper.succeed();
+    }
+
+    private static void advance(GameTestHelper helper, WorldClimate climate, long hour) {
+        climate.clockSource.secs = hour * WorldClockSource.secondsPerHour;
+        climate.updateCache(helper.getLevel());
+    }
+
+    private static void assertSameDays(GameTestHelper helper, WorldClimate first, WorldClimate second) {
         helper.assertTrue(first.dailyTempData.size() == second.dailyTempData.size(),
                 "The two climates hold " + first.dailyTempData.size() + " and " + second.dailyTempData.size()
                         + " days");
@@ -100,7 +159,7 @@ public final class ClimateWindGameTests {
             DayClimateData other = secondDays.next();
             for (int hour = 0; hour < 24; hour++) {
                 helper.assertTrue(day.getType(hour) == other.getType(hour)
-                                && day.getTemp(hour) == other.getTemp(hour)
+                                && Math.abs(day.getTemp(hour) - other.getTemp(hour)) <= SAVED_TEMPERATURE_STEP
                                 && day.getWind(hour) == other.getWind(hour),
                         "Hour " + hour + " of day " + day.day + " is " + day.getType(hour) + " at "
                                 + day.getTemp(hour) + " with wind " + day.getWind(hour) + " in one climate and "
@@ -108,7 +167,6 @@ public final class ClimateWindGameTests {
                                 + other.getWind(hour) + " in the other");
             }
         }
-        helper.succeed();
     }
 
     /**

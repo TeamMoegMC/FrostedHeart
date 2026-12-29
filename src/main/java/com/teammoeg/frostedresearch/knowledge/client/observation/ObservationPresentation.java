@@ -76,11 +76,13 @@ public final class ObservationPresentation {
         if (!climate.isEmpty() && !climate.equals("none")) lines.add(named("climate", climate));
         String climateEvent = string(o, "climate_event");
         if (climateEvent.equals("cold_wave") || climateEvent.equals("warm_current")) lines.add(named("climate_event", climateEvent));
-        if (!temperature.isEmpty()) lines.add(named("temperature", temperature));
         String lit = string(o, "block_state.lit"), open = string(o, "block_state.open");
         // A town building core is lit while steam heats it, not while a fire burns in it.
-        if (!lit.isEmpty()) lines.add(string(o, "context.town_building").isEmpty() ? litLine(o.object(), lit.equals("true"))
-                : t(lit.equals("true") ? "observation.heated" : "observation.unheated"));
+        boolean building = !string(o, "context.town_building").isEmpty(), heated = building && lit.equals("true");
+        // The air reading leaves out the building's own steam: next to "warm inside" it would only contradict.
+        if (!temperature.isEmpty() && !heated) lines.add(named("temperature", temperature));
+        if (!lit.isEmpty()) lines.add(building ? t(heated ? "observation.heated" : "observation.unheated")
+                : litLine(o.object(), lit.equals("true")));
         if (open.equals("true")) lines.add(t("observation.open"));
         if (string(o, "block_state.state").equals("extended") || string(o, "block_state.extended").equals("true"))
             lines.add(t("observation.extended"));
@@ -112,7 +114,8 @@ public final class ObservationPresentation {
         List<Component> lines = new ArrayList<>();
         if (knownNumber(o, "x") && knownNumber(o, "y") && knownNumber(o, "z"))
             lines.add(t("observation.position", integer(o, "x"), integer(o, "y"), integer(o, "z")));
-        if (knownNumber(o, "temperature"))
+        // A town building brings its indoor temperature as a field of its own.
+        if (knownNumber(o, "temperature") && !knownNumber(o, "field.town_temperature"))
             lines.add(t("observation.measured_temperature", String.format(Locale.ROOT, "%.1f", o.value("temperature").number().orElseThrow())));
         lines.add(t("observation.author", KnowledgePresentation.observer(o.source().originalObserver())));
         for (var entry : o.values().entrySet()) {

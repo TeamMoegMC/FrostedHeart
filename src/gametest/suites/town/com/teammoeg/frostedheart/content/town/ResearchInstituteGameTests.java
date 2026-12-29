@@ -20,6 +20,7 @@
 package com.teammoeg.frostedheart.content.town;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -30,11 +31,13 @@ import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.bootstrap.common.FHSpecialDataTypes;
 import com.teammoeg.frostedheart.content.town.building.ITownBuilding;
+import com.teammoeg.frostedheart.content.town.building.ITownResidentWorkBuilding;
 import com.teammoeg.frostedheart.content.town.building.TownProductionStopReason;
 import com.teammoeg.frostedheart.content.town.buildings.institute.ResearchInstituteBlockEntity;
 import com.teammoeg.frostedheart.content.town.buildings.institute.ResearchInstituteBuilding;
 import com.teammoeg.frostedheart.content.town.buildings.institute.ResearchInstituteDailyModel;
 import com.teammoeg.frostedheart.content.town.buildings.institute.TownResearchSupplies;
+import com.teammoeg.frostedheart.content.town.model.TownAssignmentModel;
 import com.teammoeg.frostedheart.content.town.resident.Resident;
 import com.teammoeg.frostedheart.content.town.resource.VirtualResourceType;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
@@ -226,6 +229,22 @@ public final class ResearchInstituteGameTests {
         helper.assertTrue(!institute.work(town, helper.getLevel())
                         && institute.getDailyReport().stopReason() == TownProductionStopReason.BUILDING_UNWORKABLE,
                 "a dark institute reports why it stopped");
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 40)
+    public static void theInstitutePicksSchoolingBeforeSpeed(GameTestHelper helper) {
+        ResearchInstituteBuilding institute = new ResearchInstituteBuilding(BlockPos.ZERO);
+        Resident quick = researcher("Quick", 100, 0), schooled = researcher("Schooled", 0, 2), slow = researcher("Slow", 0, 1);
+        helper.assertTrue(institute.getResearcherLabor(quick) > institute.getResearcherLabor(schooled),
+                "the unschooled resident is the faster worker");
+        var plan = TownAssignmentModel.<Resident, ITownResidentWorkBuilding>plan(
+                List.of(quick, slow, schooled),
+                List.of(new TownAssignmentModel.Workplace<>(institute, 2, 0, true)),
+                resident -> null, (building, resident) -> true, ITownResidentWorkBuilding::getResidentScore,
+                Comparator.comparing(Resident::getUUID));
+        var chosen = plan.assignments().stream().map(assignment -> assignment.resident().getFirstName()).toList();
+        helper.assertTrue(chosen.equals(List.of("Schooled", "Slow")), "two desks go to the schooled, best schooling first: " + chosen);
         helper.succeed();
     }
 

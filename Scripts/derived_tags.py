@@ -5,7 +5,8 @@ Nutrition: a food belongs to a channel when that channel is at least a quarter o
 src/main/resources/data/frostedheart/tags/items/nutrition/{carbohydrate,protein,vegetable,fat}.json.
 
 Plants: every block with plant temperature data, except ground and animal blocks that only carry the data for
-spreading or growth. Written to src/main/resources/data/frostedheart/tags/blocks/plant_temperature.json.
+spreading or growth, and the saplings a player plants, which become cultivated saplings with their own temperatures in
+data/frostedheart/cultivated_trees. Written to src/main/resources/data/frostedheart/tags/blocks/plant_temperature.json.
 
 Items or blocks from mods other than Minecraft and Frosted Heart are optional entries, so a pack without that mod
 still loads. Run it after changing the diet values or the plant temperature data, whether datagen wrote them to
@@ -21,6 +22,7 @@ import os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RECIPES = [os.path.join(ROOT, folder, "data/frostedheart/recipes") for folder in ("src/generated/resources", "src/main/resources")]
 TAGS = os.path.join(ROOT, "src/main/resources/data/frostedheart/tags")
+TREES = os.path.join(ROOT, "src/main/resources/data/frostedheart/cultivated_trees/*.json")
 CHANNELS = ("carbohydrate", "protein", "vegetable", "fat")
 SHARE = 0.25
 REQUIRED_NAMESPACES = {"minecraft", "frostedheart"}
@@ -65,6 +67,7 @@ def nutrition():
 
 def plants():
     blocks = [recipe["block"] for recipe in recipes("plant_temperature") if recipe["block"] not in NOT_PLANTS]
+    blocks += ["frostedheart:cultivated_%s_sapling" % os.path.basename(path)[:-5] for path in glob.glob(TREES)]
     write(os.path.join(TAGS, "blocks", "plant_temperature.json"), blocks)
 
 

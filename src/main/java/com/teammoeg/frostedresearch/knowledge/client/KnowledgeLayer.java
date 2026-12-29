@@ -1092,7 +1092,7 @@ public final class KnowledgeLayer extends UILayer {
         page.progress(days, fraction, fraction >= 0.999f ? t("research.labor.complete") : t("research.labor.day_progress", whole, days), PINE);
         page.line(labor.education() > 0 ? t("research.labor.daily_educated", labor.workers(), education(labor.education()))
                 : t("research.labor.daily", labor.workers()), null, MUTED);
-        page.items(t("research.labor.daily_items"), labor.stacks(), 0);
+        page.supplies(t("research.labor.daily_items"), labor.items(), 0);
         if (!labor.required() && labor.shares() > 0) page.line(t("research.labor.shares", labor.shares()), null, MUTED);
         if (fraction < 0.999f) page.line(lastLaborDay(run, r), null, MUTED);
         page.endNote();
@@ -1169,7 +1169,11 @@ public final class KnowledgeLayer extends UILayer {
         } else if (object) {
             if (operator.equals("ne")) return t("research.evidence.slot.same_object", name);
             if (operator.equals("eq")) return t("research.evidence.slot.other_object", name, other);
-        }
+        } else if (view.field().equals("temperature")) {
+            if (operator.equals("gt") || operator.equals("gte")) return t("research.evidence.slot.not_warmer", name, other);
+            if (operator.equals("lt") || operator.equals("lte")) return t("research.evidence.slot.not_colder", name, other);
+        } else if (view.field().equals("climate_event_start") && operator.equals("ne"))
+            return t("research.evidence.slot.same_spell", name, other);
         return t("research.evidence.slot.mismatch", name, other);
     }
 

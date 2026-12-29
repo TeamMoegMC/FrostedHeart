@@ -52,10 +52,16 @@ public final class SlotPreview {
         CONFLICT
     }
 
+    /** The time a record notes; older ones without it come first. */
+    private static final Comparator<KnowledgeElement> BY_TIME = Comparator.comparingDouble(element -> element.observation()
+            .flatMap(observation -> observation.value("time").number()).orElse(0D));
+
     /**
-     * One slot. {@code candidate} is a record that meets the slot but could not be used; for a conflict,
+     * One slot. {@code candidate} is a record that meets the slot but could not be used, the newest one because that is
+     * the note the player has just made; for a conflict,
      * {@code kind}/{@code field}/{@code operator}/{@code other} name the first cross condition it fails and the slot it
-     * fails against (0-based), {@code -1} when no single condition explains it. {@code field} is read on the candidate.
+     * fails against (0-based), {@code -1} when no single condition explains it. {@code field} is read on the candidate
+     * and {@code operator} is what the candidate would have to meet, whichever side of the condition its slot is on.
      */
     public record Slot(String name, Reason reason, @Nullable KnowledgeElement record, int candidates,
                        @Nullable KnowledgeElement candidate, @Nullable LinkRule.CrossCondition.Kind kind, String field,
@@ -96,7 +102,7 @@ public final class SlotPreview {
                 result.add(new Slot(slot.name(), Reason.NONE, null, 0, null, null, "", null, -1));
                 continue;
             }
-            KnowledgeElement free = eligible.stream().filter(element -> !used.contains(element.key())).findFirst().orElse(null);
+            KnowledgeElement free = eligible.stream().filter(element -> !used.contains(element.key())).max(BY_TIME).orElse(null);
             if (free == null) {
                 result.add(new Slot(slot.name(), Reason.SHARED, null, eligible.size(), eligible.get(0), null, "", null, -1));
                 continue;
@@ -115,7 +121,7 @@ public final class SlotPreview {
                 field = left ? failing.field() : failing.otherField();
             }
             result.add(new Slot(slot.name(), Reason.CONFLICT, null, eligible.size(), free,
-                    failing == null ? null : failing.kind(), field, failing == null ? null : failing.operator(), other));
+                    failing == null ? null : failing.kind(), field, failing == null ? null : failing.operatorFor(slot.name()), other));
         }
         return List.copyOf(result);
     }

@@ -1,7 +1,7 @@
 # 世界气候与环境温度
 
 - Status: `Current`
-- Last verified: `2026-12-20` (sections 6 and 7: open-sky `20 W/K` + lateral `12 W/K` far-field cooling with `1.0..2.5x` wind scaling, explicit per-tile `skyY`, spatially-bucketed order-preserving analytic field index, and decoupled `1,800 s` sensible / `30 s` phase dormant half-lives); `2026-11-28` (section 3, the wind), `2026-11-20`（第5、8节和气温计小节的取温接口），`2026-11-19`（统一背景、材料读数、固体接触与相变），`2026-11-17`（第7节：能量塔中心额外5°C、到边缘归零的平滑增温及消费者接线）；`2026-11-15`（第4–6节：连续海拔、覆盖层气候滞后、逐格热场背景）
+- Last verified: `2026-12-20` (sections 6 and 7: open-sky `20 W/K` + lateral `12 W/K` far-field cooling with `1.0..2.5x` wind scaling, explicit per-tile `skyY`, spatially-bucketed order-preserving analytic field index, and decoupled `1,800 s` sensible / `30 s` phase dormant half-lives); `2026-12-28` (section 9: climate tracks and forecast band in the save); `2026-11-28` (section 3, the wind), `2026-11-20`（第5、8节和气温计小节的取温接口），`2026-11-19`（统一背景、材料读数、固体接触与相变），`2026-11-17`（第7节：能量塔中心额外5°C、到边缘归零的平滑增温及消费者接线）；`2026-11-15`（第4–6节：连续海拔、覆盖层气候滞后、逐格热场背景）
 - Scope: 逻辑气候时钟、长期事件、局部白幕、覆盖层气候滞后、自然/mesh/analytic 温度合成、红外视野、方块状态消费者
 - Primary code anchors: `WorldClockSource`, `WorldClimate`, `CoveredClimateHistory`, `ClimateCover`, `ClimateCoverColumns`, `LevelChunkMixin_ClimateCover`, `NaturalProfile`, `MinecraftEnvironmentCapture.naturalProfile`, `ClimateEventModel`, `ClimateEventTrack`, `InterpolationClimateEvent`, `WhiteCurtainDescriptor`, `WhiteCurtainFieldModel`, `WhiteCurtainInfo`, `WorldTemperature.getTempAtBlock/naturalAir`, `ThermalAnalyticField`, `ThermalAnalyticFieldIndex`, `MinecraftThermalInput.sampleAirTemperature`, `MinecraftThermalInput.captureInfraredSnapshot`, `BlockScanner.RoomData.calculateTemperature`, `TownThermalProjection`, `MinecraftThermalInput.sampleWeightedAirTemperature`, `InfraredViewRenderer`
 
@@ -91,6 +91,8 @@ wind(h) = clamp((int) (0.5 * baseWind(h) + 0.5 * wind(h - 1)) + (int) (gaussian 
 local climate type = merge(global type, white-curtain type)
 local climate temp = min(global temp, white-curtain temp)
 ```
+
+没有白幕经过的区块，`white-curtain temp` 取 `ClimateResult.EMPTY` 的 0 °C（`WorldClimate.getTemp`、`getCoveredTemp` 和 `OPEN_CLIMATE` 都是这样），所以普通气候只能降温：暖流的正温度被抹成 0，地面不会变暖，预报栏旁边的气温也停在 0 °C。2026-02-10 引入白幕以前没有这个限制，2026-12-28 在客户端里核对到，尚未修。
 
 权限等级 2 可用 `/climate white_curtain query` 按玩法优先级查询当前区块全部白幕走廊、方向、相位、最低温和到达时间。用 `/climate white_curtain add [x y z] [strength <5..8>] [delay <seconds>]` 创建。省略位置使用执行位置，T5–T8 最低温依次为 −40、−50、−60、−70°C。delay 为目标区块首次进入 BLIZZARD 前的非负气候秒数（每气候小时 50 秒），0 表示立即到达。省略参数沿用原生成规则。将 add 换成 force 可保留已有白幕并插入列表首位，重叠区玩法采样优先使用新走廊，即使它尚未到达。
 
@@ -443,7 +445,7 @@ publication，未命中时使用已加载 chunk 的 dormant 温度，再回退 `
 
 ## 9. 持久化与当前约束
 
-`WorldClimate.save` 当前保存 `WorldClockSource`、`dailyTempData`、`whitecurtains` 和 `isInitialEventAdded`；存盘（不是网络包）还保存覆盖层气候历史 `coveredClimate`，见4.1节。`ClimateEventTrack` 流本身没有写入该 NBT；载入后现有小时缓存先继续使用，轨道在需要生成更远日期时从当前时刻重新增长。预报帧不持久化，而是从缓存重建。
+`WorldClimate.save` 当前保存 `WorldClockSource`、`dailyTempData`、`whitecurtains` 和 `isInitialEventAdded`；存盘（不是网络包）还保存覆盖层气候历史 `coveredClimate`（见4.1节）、各条 `ClimateEventTrack` 的事件流 `climateTracks`，以及预报栏当前是冷是暖和从何时开始（`forecastBand`、`forecastBandStart`，供研究辨认同一场寒潮）。载入时先还原轨道再补日期，之后的天气与没有退出时一样，由 `ClimateWindGameTests.aReloadedWorldGoesOnWithTheSameWeather` 核对。2026-12-28 之前的存档没有轨道：已缓存的日期照常用完，轨道在第一次补更远的日期时从当前时刻重新增长，接缝处气温会跳一次。预报帧不持久化，而是从缓存重建。
 
 `WorldTemperature.worldCache` 和 `biomeCache` 分别按 `Level` 和 `Biome` 缓存数据配方结果。当前数据重载监听器会替换 `WorldTempData.cacheList`/`BiomeTempData.cacheList`，但源码中没有调用 `WorldTemperature.clear()`；已缓存的维度和群系值可能在 `/reload` 后继续沿用到进程或对应对象生命周期结束。
 

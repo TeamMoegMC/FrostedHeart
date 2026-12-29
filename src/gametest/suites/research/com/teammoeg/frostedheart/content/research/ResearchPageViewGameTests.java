@@ -160,6 +160,13 @@ public final class ResearchPageViewGameTests {
                             && third.candidate() != null && !is(third.candidate(), "minecraft:grass_block"),
                     "the third slot names a plant that repeats a plant or a biome, never the grass block: " + third);
 
+            service.receive(TwrKnowledgeFixtures.observation(Observation.Type.BLOCK, "minecraft:dandelion", Map.of(
+                    "temperature", ObservationValue.known(-4), "biome", ObservationValue.known("minecraft:plains"),
+                    "time", ObservationValue.known(1000))), SOURCE);
+            var newest = requirement(service, spectrum, "three_plants").slotViews().get(2);
+            helper.assertTrue(is(newest.candidate(), "minecraft:dandelion") && newest.field().equals("biome"),
+                    "of several plants that repeat a biome the third slot names the one noted last: " + newest);
+
             service.receive(plant("minecraft:moss_block", 4, "minecraft:snowy_plains"), SOURCE);
             var full = requirement(service, spectrum, "three_plants");
             helper.assertTrue(full.ready() && full.slotViews().stream().allMatch(KnowledgeJournalData.SlotView::filled),

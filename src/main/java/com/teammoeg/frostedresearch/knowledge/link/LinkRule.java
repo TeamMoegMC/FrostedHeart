@@ -291,6 +291,18 @@ public record LinkRule(List<Slot> inputs, List<CrossCondition> conditions, Resou
             return rightField.isEmpty() ? field : rightField;
         }
 
+        /** The operator as {@code slot} has to meet it: a comparison turns around for the right slot, a distance does not. */
+        public FieldCondition.Operator operatorFor(String slot) {
+            if (kind == Kind.DISTANCE || slot.equals(left)) return operator;
+            return switch (operator) {
+                case LT -> FieldCondition.Operator.GT;
+                case LTE -> FieldCondition.Operator.GTE;
+                case GT -> FieldCondition.Operator.LT;
+                case GTE -> FieldCondition.Operator.LTE;
+                default -> operator;
+            };
+        }
+
         public Set<String> fieldsRead() {
             return kind == Kind.DISTANCE ? Set.of("dimension", "x", "y", "z") : Set.copyOf(List.of(field, otherField()));
         }

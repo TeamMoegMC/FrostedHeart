@@ -390,7 +390,7 @@ public final class InstituteViewPresenter {
             MutableComponent items = Component.empty();
             for (int i = 0; i < labor.items().size(); i++) {
                 if (i > 0) items.append(t("order.item_separator"));
-                items.append(labor.items().get(i));
+                items.append(labor.items().get(i).name());
             }
             details.add(t("order.daily", items));
         }
@@ -551,7 +551,10 @@ public final class InstituteViewPresenter {
                         t("note.full.action", config.inboxObservationsPerBookshelf.get(), config.archiveObservationsPerBookshelf.get()), signer));
         }
         WorkOrder blocked = research.orders().stream().filter(o -> o.stamp() == OrderStamp.STOP).findFirst().orElse(null);
-        if (blocked != null || (bestEducation >= 0 && bestEducation < minEducation))
+        if (blocked != null && bestEducation < 0)
+            // Nobody works here at all; the next morning sends idle residents, so schooling is not the reason.
+            notes.add(BoardPresenters.improve("nobody", t("assoc.none.nobody"), t("assoc.none.nobody.action"), signer));
+        else if (blocked != null || (bestEducation >= 0 && bestEducation < minEducation))
             // The note names the schooling the stopped task itself asks for.
             notes.add(BoardPresenters.improve("education", blocked != null
                             ? t("note.education", blocked.title(), education(blocked.education()))

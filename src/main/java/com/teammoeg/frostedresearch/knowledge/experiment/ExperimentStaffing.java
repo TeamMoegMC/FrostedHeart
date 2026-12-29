@@ -86,7 +86,7 @@ public final class ExperimentStaffing {
          * The researcher line of the table's check.
          */
         public Line line() {
-            List<Arg> args = new ArrayList<>(List.of(Arg.text(assigned), Arg.text(required), Arg.text(education)));
+            List<Arg> args = new ArrayList<>(List.of(Arg.text(assigned), Arg.text(required), Arg.education(education)));
             if (state == State.OFF_SHIFT) args.add(Arg.text(clock(shiftStart)));
             return new Line(state.key, args, working(), Tier.CREW);
         }

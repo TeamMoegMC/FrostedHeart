@@ -1,7 +1,7 @@
 # 红外半径研究
 
 - 状态 `Current`
-- 核对日期 `2026-12-14`（按 TWR 数据与 `InfraredViewResearchGameTests`、`ObservationFieldGameTests` 核对）
+- 核对日期 `2026-12-28`（按 TWR 数据与 `InfraredViewResearchGameTests`、`ObservationFieldGameTests` 核对，三档都在整合包客户端里从想法做到完成）
 - 范围为 TWR 的热源测绘 → 暖区勘测 → 热工诊断三档研究，以及它们用到的能量塔与住宅观察字段。
 - 源码锚点为 `KnowledgeViews#infraredScanRadius`、`InfraredViewRenderer`、`MultiblockObservationFields` 与 `TownBuildingObservationFields`。
 
@@ -23,6 +23,8 @@
 能量塔与住宅的观察字段见[观察字段贡献者](observations-and-notes.md#观察字段贡献者)。
 
 参见[第一档项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/heat_mapping.json)、[第二档项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/heat_field_survey.json)与[第三档项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/thermal_diagnostics.json)。`src/gametest/resources/twr-infrared-fixtures` 是这些定义的逐字副本，另带一级塔与动力泵两个前置成果的定义；活性检查把它们当作可达，流程测试则照常不给。修改 TWR 数据时同步更新，`./gradlew runGameTestServer -PgameTestNamespaces=frostedheart_knowledge_views` 会校验加载、可达性和整条研究链。
+
+2026-12-28 在整合包客户端的一座小镇里把三档连着做完：测温布点、定点测温、两名研究员值守四个多工作日的热网巡检和研究所协作都等足了时间。场地温度只在开工时检查，寒潮里大厅低于 −18°C 开不了工，寒潮过去后回到 16°C 才开始；之后再来寒潮也不会打断。
 
 2026-12-11 已在开发客户端里实机看过几项：燃烧中的塔与接上蒸汽住宅的观察字段，8、16、32、64 格半径，以及热源测绘的开题与实验。
 

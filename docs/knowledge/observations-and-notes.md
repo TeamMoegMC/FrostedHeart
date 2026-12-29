@@ -1,7 +1,7 @@
 # 观察、实物检索与研究笔记
 
 - Status: `Current`
-- Last verified: `2026-12-14`（汤锅、多方块、城镇建筑与观察记录）
+- Last verified: `2026-12-28`（寒潮与暖流的身份、供暖建筑的札记）；`2026-12-14`（汤锅、多方块、城镇建筑与观察记录）
 - Scope: 世界、手持与容器观察、放大镜、间接记录预览、研究笔记身份和物品检索；不包含后续研究项目的证据提交规则。
 - Code anchors: [
   `ObservationSampling`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/observation/ObservationSampling.java)、[
@@ -58,7 +58,7 @@ ID。
 | `biome`                        | 目标采样方块坐标的生物群系注册 ID                                                                              |
 | `climate`                      | `WorldClimate.getClimate(new ChunkPos(target))`，包含目标附近白幕影响；明确无事件为 `none`                        |
 | `temperature`                  | `WorldTemperature.getTempAtBlock(world, targetBlockPos)`，有效读数为有限的摄氏度数值                                    |
-| `climate_event`, `climate_level`, `climate_event_start` | 读目标所在区块预报栏当前格的色带（`WorldClimate#forecastBandNow`），冷色段为寒潮 `cold_wave`，暖色段为暖流 `warm_current`，其余为 `normal`。事件开始时间取 `WorldClimate.eventSourcesAt`，平常天气不适用。记录窗口在寒潮或暖流期间多显示一行 |
+| `climate_event`, `climate_level`, `climate_event_start` | 读目标所在区块预报栏当前格的色带（`WorldClimate#forecastBandNow`），冷色段为寒潮 `cold_wave`，暖色段为暖流 `warm_current`，其余为 `normal`。开始时间是预报栏上这一段冷色或暖色开始的时间（`WorldClimate#forecastBandStart`），平常天气不适用。记录窗口在寒潮或暖流期间多显示一行 |
 | `temperature_type`             | 与数值温度同一次采样；分类阈值见下文                                                                              |
 | `time_period`                  | 由 `WorldClockSource` 的小时加六得到钟表上的钟点再分类：气候时钟的 0 时是日出，相当于早上六点                                                                   |
 | `block_state.<property>`       | 仅方块观察，完成时实际 `BlockState` 每个属性的名称和值                                                              |
@@ -107,7 +107,7 @@ ID。
 | `field.town_lowest_nutrition` | 仅住宅：住户四项营养里的最低值，无住户时未知。不显示 |
 | `context.refugee_word` | 流浪难民和村民：他管玩家手里的东西叫什么，`bread`、`water`、`fire`、`none` 或 `too_young`。摘要写成「看见吃的，他说：“Khleb。”」一类的话，见[难民与左轮](refugees-and-stories.md#他说的是哪个词) |
 
-标「不显示」的字段只供研究条件判断：多方块唯一名是内部 ID；两项营养字段不显示，是为了保留营养视野的锁定。`block_state.lit` 平常写成「当时正燃着火。」或「当时没有燃火。」。`block_state.state=extended` 和 `block_state.extended=true` 写成「活塞杆伸在外面。」。不靠火发亮的东西另有说法：城镇建筑核心写「当时屋里通着蒸汽，挺暖和。」，蒸汽核心写「当时正转着。」。要给别的方块换说法，在语言文件里加 `gui.frostedresearch.journal.observation.lit.<命名空间>.<路径>` 和对应的 `unlit` 两行。城镇字段只在观察核心方块时出现，观察房间里的其他方块读不到所属建筑。居民目前不能被观察。
+标「不显示」的字段只供研究条件判断：多方块唯一名是内部 ID；两项营养字段不显示，是为了保留营养视野的锁定。`block_state.lit` 平常写成「当时正燃着火。」或「当时没有燃火。」。`block_state.state=extended` 和 `block_state.extended=true` 写成「活塞杆伸在外面。」。不靠火发亮的东西另有说法：城镇建筑核心写「当时屋里通着蒸汽，挺暖和。」，这时不再写四周的冷热和测得的气温，因为那是没算上供暖的读数，室温另有一行；蒸汽核心写「当时正转着。」。要给别的方块换说法，在语言文件里加 `gui.frostedresearch.journal.observation.lit.<命名空间>.<路径>` 和对应的 `unlit` 两行。城镇字段只在观察核心方块时出现，观察房间里的其他方块读不到所属建筑。居民目前不能被观察。
 
 ### 汤锅里的水正在沸腾
 

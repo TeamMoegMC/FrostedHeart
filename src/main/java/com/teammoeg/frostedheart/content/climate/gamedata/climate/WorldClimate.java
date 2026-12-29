@@ -35,6 +35,7 @@ import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import lombok.Setter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -114,6 +115,9 @@ public class WorldClimate implements NBTSerializable {
     @Setter
     private transient long seed;
     WeatherForecast forecast=new WeatherForecast();
+    /** Whether the forecast bar's current cell is cold (-1), normal (0) or warm (1), and since when in climate seconds. */
+    private int bandSign;
+    private long bandStart;
     
 	/**
      * Get ClimateData attached to this world
@@ -547,7 +551,7 @@ public class WorldClimate implements NBTSerializable {
         lasthour = -1;
         lastday = -1;
         this.updateCache(w);
-        forecast.updateFrames(clockSource.getHours(),this.getFrames());
+        updateForecast(clockSource.getHours());
     }
 
 
@@ -672,39 +676,6 @@ public class WorldClimate implements NBTSerializable {
         return clockSource.getTimeSecs();
     }
 
-    /**
-     * 某时刻寒潮与暖流各自来自哪场气候事件：气温取各轨道「最高正贡献 + 最低负贡献」，因此贡献最低（为负）的轨道事件
-     * 是寒潮来源、贡献最高（为正）的是暖流来源；值为事件开始的气候秒，没有对应贡献时为 {@code -1}。用作观察中的事件身份，
-     * 同一场事件的多次观察得到相同值。
-     * <p>
-     * Which climate events the cold and the warm part of the temperature come from at {@code secs}. Temperature is the
-     * highest positive plus the lowest negative track contribution, so the track event contributing the lowest
-     * (negative) value is the cold-wave source and the highest (positive) one the warm-current source. Values are the
-     * events' start times in climate seconds, or {@code -1} without such a contribution. Observations use them as event
-     * identities: every observation of one event reads the same value.
-     */
-    public EventSources eventSourcesAt(long secs) {
-        long coldStart = -1, warmStart = -1;
-        float lowest = 0, highest = 0;
-        for (ClimateEventTrack track : tracks) {
-            ClimateEvent event = track.eventAt(secs).orElse(null);
-            if (event == null) continue;
-            float temperature = event.getHourTemp(secs);
-            if (temperature < lowest) {
-                lowest = temperature;
-                coldStart = event.getStartTime();
-            }
-            if (temperature > highest) {
-                highest = temperature;
-                warmStart = event.getStartTime();
-            }
-        }
-        return new EventSources(coldStart, warmStart);
-    }
-
-    /** Start times (climate seconds) of the cold-wave and warm-current source events, {@code -1} when absent. */
-    public record EventSources(long coldStart, long warmStart) {
-    }
     public long getClockDayTime() {
         return clockSource.getSourceDayTime();
     }
@@ -894,7 +865,7 @@ public class WorldClimate implements NBTSerializable {
         long date = clockSource.getDate();
         updateDayCache(date);
         updateHourCache(hours);
-        forecast.updateFrames(clockSource.getHours(),this.getFrames());
+        updateForecast(clockSource.getHours());
     }
 
     public void rebuildCache(ServerLevel w) {
@@ -903,7 +874,17 @@ public class WorldClimate implements NBTSerializable {
         lastday = -1;
         this.populateDays();
         this.updateCache(w);
-        forecast.updateFrames(clockSource.getHours(),this.getFrames());
+        updateForecast(clockSource.getHours());
+    }
+
+    /** Draws the forecast anew and notes when its current cell turns cold, warm or back to normal. */
+    private void updateForecast(long hours) {
+        forecast.updateFrames(hours, this.getFrames());
+        int sign = Integer.signum(currentBand(forecast.getFrames()));
+        if (sign != bandSign) {
+            bandSign = sign;
+            bandStart = clockSource.getTimeSecs();
+        }
     }
 
     public List<ForecastFrame> getFrames(){
@@ -918,7 +899,7 @@ public class WorldClimate implements NBTSerializable {
         lastday = -1;
         this.populateDays();
         this.updateCache(w);
-        forecast.updateFrames(clockSource.getHours(),this.getFrames());
+        updateForecast(clockSource.getHours());
     }
 
 
@@ -1015,7 +996,7 @@ public class WorldClimate implements NBTSerializable {
             coveredClimate.recordThrough(hours, ClimateCover.limit(), this::globalTemperatureAtHour);
             whitecurtainCache.clear();
             if(forecast.shouldUpdateNewFrames(hours))
-            	forecast.updateFrames(hours,this.getFrames());
+            	updateForecast(hours);
         }
         if (hourChanged || clockDiscontinuityPending) {
             for (ServerPlayer player : serverWorld.players()) {
@@ -1078,7 +1059,20 @@ public class WorldClimate implements NBTSerializable {
         nbt.put("hourlyTempStream", CodecUtil.toNBTList(dailyTempData, DayClimateData.CODEC));
         nbt.put("whiteCurtainInfos", CodecUtil.toNBTList(whitecurtains, WhiteCurtainInfo.CODEC));
         nbt.putBoolean("isInitialEventAdded", isInitialEventAdded);
-        if (!isPacket) nbt.put("coveredClimate", coveredClimate.save());
+        if (!isPacket) {
+            nbt.put("coveredClimate", coveredClimate.save());
+            nbt.putInt("forecastBand", bandSign);
+            nbt.putLong("forecastBandStart", bandStart);
+            // The cached days were drawn from these events. Without them a reloaded world starts unrelated ones and its
+            // weather jumps where the cached days end.
+            ListTag savedTracks = new ListTag();
+            for (ClimateEventTrack track : tracks) {
+                CompoundTag savedTrack = new CompoundTag();
+                track.save(savedTrack);
+                savedTracks.add(savedTrack);
+            }
+            nbt.put("climateTracks", savedTracks);
+        }
 	}
 
 	@Override
@@ -1090,7 +1084,14 @@ public class WorldClimate implements NBTSerializable {
         whitecurtains.addAll(CodecUtil.fromNBTList(nbt.getList("whiteCurtainInfos", Tag.TAG_COMPOUND), WhiteCurtainInfo.CODEC));
         invalidateWhiteCurtainCache();
         setInitialEventAdded(nbt.getBoolean("isInitialEventAdded"));
-        if (!isPacket) coveredClimate.load(nbt.getCompound("coveredClimate"));
+        if (!isPacket) {
+            coveredClimate.load(nbt.getCompound("coveredClimate"));
+            bandSign = nbt.getInt("forecastBand");
+            bandStart = nbt.getLong("forecastBandStart");
+            // Before readCache, which may draw another day. A save without them has empty tracks that start anew.
+            ListTag savedTracks = nbt.getList("climateTracks", Tag.TAG_COMPOUND);
+            for (int i = 0; i < tracks.size(); i++) tracks.get(i).load(savedTracks.getCompound(i));
+        }
         readCache();
 	}
 
@@ -1123,17 +1124,38 @@ public class WorldClimate implements NBTSerializable {
 
 	/**
 	 * 这个区块的预报栏在当前三小时格显示的冷暖等级，与玩家看到的色带一致：负数是寒潮色段，正数是暖期色段，0 是常温。
-	 * 预报栏带滞后，一段寒潮或暖期会延续到气温回到常温附近，不等于当下气温的瞬时等级。
+	 * 这一格每三小时按前一小时的气温重画，两次重画之间不变，所以不一定等于当下气温的等级。
 	 * <p>
 	 * The band this chunk's forecast bar shows for the current three-hour cell, as the player sees it: negative is a
-	 * cold band, positive a warm one, 0 normal. The bar has hysteresis, so a band lasts until the temperature is back
-	 * near normal; it is not the instant level of the current temperature.
+	 * cold band, positive a warm one, 0 normal. The cell is drawn anew every three hours from the temperature of the
+	 * hour before and stays in between, so it may differ from the level of the current temperature.
 	 */
 	public int forecastBandNow(ChunkPos pos) {
-		short[] frames = getForecastFrames(pos);
+		return currentBand(getForecastFrames(pos));
+	}
+
+	private static int currentBand(short[] frames) {
 		if (frames == null || frames.length == 0) return 0;
 		ForecastFrame frame = ForecastFrame.unpack(frames[0]);
 		return frame == null ? 0 : frame.toState;
+	}
+
+	/**
+	 * 这个区块的预报栏当前这一段冷色或暖色从什么时候开始（气候秒），常温时为 {@code -1}。预报栏上连成一段的冷色就是一场寒潮，
+	 * 隔开的下一段是另一场；同一段里读到的值始终相同，重进存档也不变。只有白幕经过的区块显示的冷色取白幕自己的开始时间。
+	 * <p>
+	 * Since when, in climate seconds, this chunk's forecast bar has shown its current cold or warm band; {@code -1} in
+	 * normal weather. One unbroken cold band is one cold wave and the next one after a gap is another, so every reading
+	 * within a band is equal, also after the world was reloaded. A cold band that only chunks under a white curtain show
+	 * takes the start of that curtain.
+	 */
+	public long forecastBandStart(ChunkPos pos) {
+		int sign = Integer.signum(forecastBandNow(pos));
+		if (sign == 0) return -1;
+		if (sign == bandSign) return bandStart;
+		for (WhiteCurtainInfo curtain : whitecurtains)
+			if (curtain.isAffected(pos)) return curtain.descriptor().climate().getStartTime();
+		return -1;
 	}
 	public boolean addWhiteCurtain(RandomSource rs,BlockPos center) {
 		WhiteCurtainInfo wci=WhiteCurtainInfo.generateWhiteCurtain(rs, clockSource.getTimeSecs(), center);

@@ -172,11 +172,22 @@ public final class KnowledgeJournalData {
     }
 
     /**
+     * 研究所每天从仓库取用的一样东西：名字和数量，以及代表它的图标；写成标签的，每个成员一个图标。
+     * One thing the institute draws from the town's store each day: its name with the count, and the icons that stand
+     * for it, one per member of an item tag.
+     */
+    public record Supply(Component name, List<ItemStack> icons) {
+        public Supply {
+            icons = List.copyOf(icons);
+        }
+    }
+
+    /**
      * Town labor a requirement asks for: researchers per day of at least {@code education}, days per share, the daily
      * items and, once a run exists, the worker-days put in, still useful and the finished optional shares.
      */
-    public record Labor(boolean required, int workers, int days, int education, List<Component> items,
-                        double done, double remaining, int shares, List<ItemStack> stacks) {
+    public record Labor(boolean required, int workers, int days, int education, List<Supply> items,
+                        double done, double remaining, int shares) {
         public double share() {
             return (double) workers * days;
         }
@@ -616,28 +627,16 @@ public final class KnowledgeJournalData {
     }
 
     private static Labor labor(CompoundTag tag) {
-        List<Component> items = new ArrayList<>();
-        List<ItemStack> stacks = new ArrayList<>();
+        List<Supply> items = new ArrayList<>();
         for (Tag raw : tag.getList("items", Tag.TAG_COMPOUND)) {
             CompoundTag item = (CompoundTag) raw;
-            Component name = item.contains("item")
-                    ? BuiltInRegistries.ITEM.getOptional(ResourceLocation.tryParse(item.getString("item"))).map(i -> i.getDescription())
-                    .orElse(Component.literal(item.getString("item")))
-                    : tagName(item.getString("tag"));
-            items.add(KnowledgePresentation.t("research.labor.item", name, item.getInt("count")));
-            // The daily items as icons with their counts; a tag shows its first member.
-            ItemStack icon = item.contains("item")
-                    ? BuiltInRegistries.ITEM.getOptional(ResourceLocation.tryParse(item.getString("item"))).map(ItemStack::new).orElse(ItemStack.EMPTY)
-                    : com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.Arg.tag("item", item.getString("tag")).icons().stream().findFirst().orElse(ItemStack.EMPTY);
-            if (!icon.isEmpty()) stacks.add(icon.copyWithCount(Math.max(1, item.getInt("count"))));
+            var good = arg(item);
+            int count = Math.max(1, item.getInt("count"));
+            items.add(new Supply(KnowledgePresentation.t("research.labor.item", good.component(), count),
+                    good.icons().stream().map(icon -> icon.copyWithCount(count)).toList()));
         }
         return new Labor(tag.getBoolean("required"), tag.getInt("workers"), tag.getInt("days"), tag.getInt("education"), List.copyOf(items),
-                tag.getDouble("done"), tag.getDouble("remaining"), tag.getInt("shares"), List.copyOf(stacks));
-    }
-
-    /** An item tag by its translation, or by its members ("Copper Plate or 2 more"); #id only when it is empty. */
-    private static Component tagName(String id) {
-        return com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.Arg.tag("item", id).component();
+                tag.getDouble("done"), tag.getDouble("remaining"), tag.getInt("shares"));
     }
 
     /**

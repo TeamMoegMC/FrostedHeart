@@ -242,31 +242,33 @@ public final class WeatherForecastResearchGameTests {
         WorldClimate climate = WorldClimate.get(helper.getLevel());
         helper.assertTrue(climate != null, "the test level has a climate");
         Map<String, ObservationValue> normal = new HashMap<>();
-        ObservationSampling.putClimateEvent(normal, climate, 0);
+        ObservationSampling.putClimateEvent(normal, 0, -1);
         helper.assertTrue(normal.get("climate_event").equals(ObservationValue.known("normal"))
                         && normal.get("climate_level").equals(ObservationValue.known(0))
                         && normal.get("climate_event_start").equals(ObservationValue.notApplicable(ObservationValue.ValueType.NUMBER)),
                 "normal weather has no event identity: " + normal);
         Map<String, ObservationValue> cold = new HashMap<>();
-        ObservationSampling.putClimateEvent(cold, climate, -2);
+        ObservationSampling.putClimateEvent(cold, -2, 4200);
         helper.assertTrue(cold.get("climate_event").equals(ObservationValue.known("cold_wave"))
-                        && cold.get("climate_level").equals(ObservationValue.known(-2)),
+                        && cold.get("climate_level").equals(ObservationValue.known(-2))
+                        && cold.get("climate_event_start").equals(ObservationValue.known(4200L)),
                 "a cold band is a cold wave: " + cold);
         Map<String, ObservationValue> warm = new HashMap<>();
-        ObservationSampling.putClimateEvent(warm, climate, 1);
+        ObservationSampling.putClimateEvent(warm, 1, 6000);
         helper.assertTrue(warm.get("climate_event").equals(ObservationValue.known("warm_current")),
                 "a warm band is a warm current, whatever the temperature reads: " + warm);
         // A real sample reads the band the forecast bar shows for that chunk.
         BlockPos here = helper.absolutePos(new BlockPos(1, 1, 1));
         Map<String, ObservationValue> sampled = ObservationSampling.environment(
                 net.minecraftforge.common.util.FakePlayerFactory.getMinecraft(helper.getLevel()), net.minecraft.world.phys.Vec3.atLowerCornerOf(here));
-        int band = climate.forecastBandNow(new net.minecraft.world.level.ChunkPos(here));
+        var chunk = new net.minecraft.world.level.ChunkPos(here);
+        int band = climate.forecastBandNow(chunk);
+        long start = climate.forecastBandStart(chunk);
         helper.assertTrue(sampled.get("climate_level").equals(ObservationValue.known(band))
                         && sampled.get("climate_event").equals(ObservationValue.known(ObservationSampling.climateEvent(band))),
                 "a sampled observation follows the forecast bar band " + band + ": " + sampled);
-        WorldClimate.EventSources sources = climate.eventSourcesAt(climate.getSec());
-        helper.assertTrue(sources.coldStart() <= climate.getSec() && sources.warmStart() <= climate.getSec(),
-                "event identities are start times of events covering now: " + sources);
+        helper.assertTrue(band == 0 ? start < 0 : start >= 0 && start <= climate.getSec(),
+                "only a cold or warm band has a start, and it lies behind us: band " + band + " since " + start);
         helper.succeed();
     }
 }

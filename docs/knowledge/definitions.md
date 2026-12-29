@@ -93,7 +93,7 @@ subject 描述当次行为载荷，required / optional 查询有效档案；不�
 | `temperature`                                                       | 数值     | 观察现场的 `WorldTemperature.block` 温度，摄氏度 |
 | `climate_event`                                                     | 字符串    | 现场是否处在寒潮或暖流：`cold_wave`、`warm_current`、`normal`，按预报栏当前格的色带判定，见[天气预报研究](weather-forecast.md#寒潮与暖流的判定) |
 | `climate_level`                                                     | 数值     | 现场所在区块预报栏当前格的色带等级，负数为寒潮色段，正数为暖期色段 |
-| `climate_event_start`                                               | 数值     | 当前寒潮或暖流所属气候事件的开始时间（气候秒），同一场事件相同；平常天气不适用 |
+| `climate_event_start`                                               | 数值     | 预报栏当前这一段冷色或暖色开始的时间（气候秒），同一场寒潮或暖流里相同；平常天气不适用 |
 | `block_state.<property>`                                            | 字符串    | 仅方块观察，目标方块状态属性                         |
 | `entity_instance`                                                   | 字符串    | 仅实体观察，具体实体 UUID                        |
 | `item_block`                                                        | 字符串    | 仅物品观察，方块物品对应的方块标识                      |
