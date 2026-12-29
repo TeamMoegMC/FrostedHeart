@@ -1,0 +1,12 @@
+{
+  "replace": false,
+  "values": [
+    "create:brass_block",
+    "create:andesite_alloy_block",
+    "create:fluid_pipe",
+    "immersiveengineering:fluid_pipe",
+    "create:industrial_iron_block",
+    "minecraft:hopper",
+    "#forge:sheetmetals"
+  ]
+}
