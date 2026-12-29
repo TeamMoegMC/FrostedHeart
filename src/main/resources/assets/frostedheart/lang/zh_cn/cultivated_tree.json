@@ -16,6 +16,7 @@
   "message.frostedheart.cultivated_oak.square": "等待同种 2×2 树苗",
   "message.frostedheart.cultivated_oak.progress": "生长进度",
   "message.frostedheart.cultivated_oak.current_temperature": "当前温度",
+  "message.frostedheart.cultivated_oak.yield_hint": "温度只影响木材产量，不改变生长速度。累积产量决定树高。",
   "message.frostedheart.cultivated_oak.ideal_temperature": "理想温度",
   "message.frostedheart.cultivated_oak.stage.0": "萌芽",
   "message.frostedheart.cultivated_oak.stage.1": "幼苗",

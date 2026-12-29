@@ -16,6 +16,7 @@
   "message.frostedheart.cultivated_oak.square": "Waiting for a same-species 2x2 square",
   "message.frostedheart.cultivated_oak.progress": "Growth progress",
   "message.frostedheart.cultivated_oak.current_temperature": "Current temperature",
+  "message.frostedheart.cultivated_oak.yield_hint": "Temperature affects wood yield only. Accumulated yield determines tree height.",
   "message.frostedheart.cultivated_oak.ideal_temperature": "Ideal temperature",
   "message.frostedheart.cultivated_oak.stage.0": "Sprouting",
   "message.frostedheart.cultivated_oak.stage.1": "Seedling",

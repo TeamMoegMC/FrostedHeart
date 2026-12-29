@@ -46,6 +46,7 @@ public final class CultivatedTreeTempStats {
                 .add(Component.translatable("message.frostedheart.cultivated_oak.current_temperature").withStyle(ChatFormatting.GRAY))
                 .add(Lang.text(" " + temperatureBar).style(temperatureColor)).addTo(rows);
         if (expanded) {
+            rows.add(Component.translatable("message.frostedheart.cultivated_oak.yield_hint").withStyle(ChatFormatting.GRAY));
             rows.add(Component.empty());
             Lang.translate("tooltip", "temp.plant.grow").style(ChatFormatting.GRAY).addTo(rows);
             PlantTempStats.getTempProgressBar(tree.minTemperature(), tree.maxTemperature(), false).addTo(rows);

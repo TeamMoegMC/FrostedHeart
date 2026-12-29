@@ -38,8 +38,8 @@ public class NutritionBarWidget extends AbstractWidget {
     public static float progress;
 
     private static final Font font = Minecraft.getInstance().font;
-    private static final int w = 32;
-    private static final int h = 32;
+    private static final int w = 94;
+    private static final int h = 24;
 
     private final Component icon;
     private final Component desc;
@@ -54,7 +54,7 @@ public class NutritionBarWidget extends AbstractWidget {
     }
 
     public NutritionBarWidget(int pX, int pY,float min,float max, Component icon,Component desc,int color) {
-        super(pX-w/2, pY-h/2, w, h, Component.empty());
+        super(pX-40, pY-h/2, w, h, Component.empty());
         this.icon = icon;
         this.desc = desc;
         this.color = color;
@@ -62,29 +62,22 @@ public class NutritionBarWidget extends AbstractWidget {
         this.max=Mth.clamp(max, 0, 1.2f)/1.2f;
     }
 
-    private static final float end = 160;
-    private static final float start = 20;
-
     private void renderBar(GuiGraphics guiGraphics, int mouseX, int mouseY){
-
-        int x = this.getX()+this.getWidth()/2;
-        int y = this.getY()+this.getHeight()/2;
-
+        int x = getX() + 22;
+        int y = getY() + getHeight() / 2;
+        int length = Math.round((getWidth() - 22) * progress);
         PoseStack pose = guiGraphics.pose();
         pose.pushPose();
-        pose.pushPose();
-        pose.translate(hoverProgress*3,0,0);
-        pose.scale(2.0f,2.0f,1.0f);
-        guiGraphics.drawCenteredString(font, icon, x/2, y/2-font.lineHeight/2, 0xFFFFFF);
+        pose.translate(x - 12, y, 0);
+        pose.scale(2.0f, 2.0f, 1.0f);
+        guiGraphics.drawCenteredString(font, icon, 0, -font.lineHeight / 2, 0xFFFFFF);
         pose.popPose();
-        pose.translate(hoverProgress*5,0,0);
-        if(min>0)
-        	FGuis.drawRing(guiGraphics, x,  y, 9, 16, start,start+min*(end-start) * progress, 0xB0d4a31c);
-        FGuis.drawRing(guiGraphics, x,  y, 9, 16, start+min*(end-start) * progress,start+max*(end-start) * progress, 0x40FFFFFF);
-        if(max<1.2f)
-        	FGuis.drawRing(guiGraphics, x,  y, 9, 16, start+max*(end-start) * progress,start+(end-start) * progress, 0xB0FF1111);
-        FGuis.drawRing(guiGraphics, x,  y, 10, 15, start,start+(end-start) * progress, 0x80FFFFFF);
-        FGuis.drawRing(guiGraphics, x,  y, 10.5f, 14.5f, start,start+Mth.clamp(value, 0, 1.2f)/1.2f *(end-start) * progress, color);
+        guiGraphics.fill(x - 1, y - 5, x + length + 1, y + 5, 0x80000000);
+        guiGraphics.fill(x, y - 4, x + length, y + 4, 0x40FFFFFF);
+        guiGraphics.fill(x, y - 4, x + Math.round(length * min), y + 4, 0xB0D4A31C);
+        guiGraphics.fill(x + Math.round(length * max), y - 4, x + length, y + 4, 0xB0FF1111);
+        int filled = Math.round(length * Mth.clamp(value, 0, 1.2f) / 1.2f);
+        guiGraphics.fill(x, y - 2, x + filled, y + 2, color);
         if(hoverProgress>0) {
 
             RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, hoverProgress);
@@ -92,13 +85,12 @@ public class NutritionBarWidget extends AbstractWidget {
             Component desc = Screen.hasShiftDown()?Component.literal(df.format(value)):this.desc;
             int fw = font.width(desc);
             RenderSystem.enableBlend();
-            FGuis.fillRoundRect(guiGraphics, x + 16, y - font.lineHeight / 2 - 3, fw + 2, font.lineHeight + 5, 0.2f, 0x80000000);
+            FGuis.fillRoundRect(guiGraphics, x, y - font.lineHeight / 2 - 3, fw + 2, font.lineHeight + 5, 0.2f, 0x80000000);
             RenderSystem.disableBlend();
-            guiGraphics.drawString(font, desc, x + 18, y - font.lineHeight / 2, 0xFFFFFF);
+            guiGraphics.drawString(font, desc, x + 2, y - font.lineHeight / 2, 0xFFFFFF);
             RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
         }
 
-        pose.popPose();
     }
 
     @Override

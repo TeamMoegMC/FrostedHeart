@@ -159,6 +159,7 @@ public class WorkshopScreen extends NoticeBoardBuildingScreen<WorkshopMenu> {
     }
     public WorkshopScreen(WorkshopMenu menu) {
         super(menu);
+        activeTab = 1;
     }
     private static Component t(String key, Object... args) { return Component.translatable("workshop.frostedheart." + key, args); }
     @Override protected void addTabs(List<Tab> tabs, boolean detailed) {

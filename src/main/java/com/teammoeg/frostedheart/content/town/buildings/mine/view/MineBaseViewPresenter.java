@@ -113,10 +113,11 @@ public final class MineBaseViewPresenter {
         double full = TerrainResourceType.ORE.getResourcePerSq();
         List<BlockPos> linked = building.getLinkedMines().stream().sorted(Comparator.comparingLong(BlockPos::asLong)).toList();
         for (BlockPos minePos : linked) {
+            Component coordinates = Component.literal(minePos.toShortString());
             AbstractTownBuilding value = buildings.get(minePos);
             ItemStack icon = new ItemStack(FHBlocks.MINE.get());
             if (!(value instanceof MineBuilding mine)) {
-                sites.add(new Site(icon, t("mines.missing.name"), Component.empty(), t("mines.missing"), Tone.BAD, -1));
+                sites.add(new Site(icon, t("mines.missing.name"), coordinates, t("mines.missing"), Tone.BAD, -1));
                 continue;
             }
             ChunkPos chunk = new ChunkPos(minePos);
@@ -137,7 +138,7 @@ public final class MineBaseViewPresenter {
                 state = percent < LOW_DEPOSIT ? t("mines.low") : t("mines.ok");
                 tone = percent < LOW_DEPOSIT ? Tone.WARN : Tone.GOOD;
             }
-            sites.add(new Site(icon, TownBuildingLabels.name(buildings, minePos, mine), biome, state, tone, percent));
+            sites.add(new Site(icon, TownBuildingLabels.name(buildings, minePos, mine), coordinates.copy().append(" · ").append(biome), state, tone, percent));
         }
 
         // ---- status: mine bases have no size minimum, so only the checks every room shares apply
