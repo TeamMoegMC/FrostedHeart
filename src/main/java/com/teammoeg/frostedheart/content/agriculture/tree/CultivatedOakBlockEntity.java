@@ -27,8 +27,8 @@ public final class CultivatedOakBlockEntity extends BlockEntity {
     public static final double INCREASING_BONUS_SCALE = .2;
     /** Retained share of the original acceleration bonus above baseline speed. */
     public static final double ACCELERATED_BONUS_SCALE = .3;
-    /** Shared calibration by growth step; no per-sapling state or NBT. */
-    private static final java.util.Map<Double, Double> MATURITY_SLOPES = new java.util.concurrent.ConcurrentHashMap<>();
+    /** One conditional probability table per cycle length and speed, with no per-sapling storage. */
+    private static final java.util.Map<MaturityCurve, double[]> MATURITY_CHANCES = new java.util.concurrent.ConcurrentHashMap<>();
     private short progress;
     private short yieldCredit;
     private int growthTenths;
@@ -92,7 +92,7 @@ public final class CultivatedOakBlockEntity extends BlockEntity {
         int previousProgress = progress;
         progress = mature ? progress : (short)Math.min(maximumProgress, progress + delta);
         if (!mature && progress > previousProgress) {
-            double probability = maturityProbability((double)progress / total, (double)step / total);
+            double probability = maturityProbability(progress, step, total);
             mature = probability >= 1 || random.nextDouble() < probability;
         } else if (!mature && progress >= maximumProgress) {
             mature = true;
@@ -110,40 +110,60 @@ public final class CultivatedOakBlockEntity extends BlockEntity {
         // Failed placement retains age=4 for later retries without another maturity draw.
     }
 
-    /** Linear per-opportunity hazard after 3/4 progress, capped at certainty. */
-    private static double maturityProbability(double progress, double step) {
-        if (progress <= .75 || step <= 0) return 0;
-        if (progress >= 1.5) return 1;
-        double slope = MATURITY_SLOPES.computeIfAbsent(step, CultivatedOakBlockEntity::calibrateMaturitySlope);
-        return Math.min(1, slope * (progress - .75));
+    /** Conditional chance for a still-growing sapling, using the actual fixed-point progress. */
+    static double maturityProbability(int progress, int step, int total) {
+        if (progress <= total * 3 / 4) return 0;
+        if (progress >= total * 3 / 2) return 1;
+        var curve = new MaturityCurve(total, step);
+        return MATURITY_CHANCES.computeIfAbsent(curve, MaturityCurve::chances)[progress - total * 3 / 4 - 1];
     }
 
-    /**
-     * Solves E[K * step] = step * sum(P(K > k)) = 1 for a fixed growth step.
-     * The last opportunity at 1.5 is forced, as in the growth ledger.
-     * If a custom step skips past 1
-     * before the first eligible tick, the earliest possible maturity is used.
-     */
-    private static double calibrateMaturitySlope(double step) {
-        int firstTick = (int)Math.floor(.75 / step + 1e-9) + 1;
-        double low = 0;
-        double high = 1 / (firstTick * step - .75);
-        for (int iteration = 0; iteration < 60; iteration++) {
-            double slope = (low + high) / 2;
-            double survival = 1;
-            double mean = 0;
-            int lastTick = (int)Math.ceil(1.5 / step);
-            for (int tick = 1; tick <= lastTick; tick++) {
-                mean += step * survival;
-                double progress = Math.min(1.5, tick * step);
-                double hazard = tick == lastTick ? 1
-                        : Math.min(1, Math.max(0, slope * (progress - .75)));
-                survival *= 1 - hazard;
-            }
-            if (mean > 1) low = slope;
-            else high = slope;
+    /** Discrete bell-shaped maturity times, shared across saplings with the same speed and cycle. */
+    private record MaturityCurve(int total, int step) {
+        private static final double SPREAD = .12;
+        private static final double EARLY_WEIGHT = .8;
+
+        private double weight(int progress, double center) {
+            double z = ((double)progress / total - center) / SPREAD;
+            return Math.exp(-.5 * z * z) * (progress < total ? EARLY_WEIGHT : 1);
         }
-        return high;
+
+        /** Shift the center until the weighted mean time equals one standard cycle. */
+        private double calibratedCenter(int first, int last) {
+            double low = 0, high = 1.5;
+            for (int iteration = 0; iteration < 50; iteration++) {
+                double center = (low + high) / 2;
+                double deviation = 0;
+                for (int p = first; p <= last; p += step)
+                    deviation += (p - total) * weight(p, center);
+                if (deviation > 0) high = center;
+                else low = center;
+            }
+            return (low + high) / 2;
+        }
+
+        /** Divide each tick's weight by the remaining mass, including the forced final tick. */
+        private double[] chances() {
+            int start = total * 3 / 4 + 1, limit = total * 3 / 2;
+            int first = (start + step - 1) / step * step;
+            double[] result = new double[limit - start];
+            if (first >= total) {
+                // A coarse step can skip the entire early window. Mature at the first feasible tick.
+                java.util.Arrays.fill(result, total - start, result.length, 1);
+                return result;
+            }
+            double center = calibratedCenter(first, (limit + step - 1) / step * step);
+            // Changing fertilizer can leave progress on any residue modulo the new step.
+            for (int end = limit; end < limit + step; end++) {
+                double remaining = weight(end, center);
+                for (int p = end - step; p >= start; p -= step) {
+                    double mass = weight(p, center);
+                    remaining += mass;
+                    result[p - start] = mass / remaining;
+                }
+            }
+            return result;
+        }
     }
 
     /** Retains the configured share of the original acceleration bonus. */

@@ -36,13 +36,15 @@ public class CultivatedFertilizerGameTests {
                             .setValue(FertilizedDirt.GRADE, grade).setValue(FertilizedDirt.STORAGE, 8);
                     level.setBlock(pos.below(), soil, 3);
                     level.setBlock(pos, FHBlocks.CULTIVATED_SPRUCE.getDefaultState(), 3);
-                    int ticks = type == FertilizerType.ACCELERATED ? (int)(8 * grade.growSpeed) : 16;
-                    var sapling = (CultivatedOakBlockEntity)level.getBlockEntity(pos);
-                    for (int i = 0; i < ticks; i++) sapling.advance(level, 20);
+                    level.setBlock(pos.above(2), Blocks.STONE.defaultBlockState(), 3);
+                    var random = RandomSource.create(7);
+                    for (int i = 0; i < 24 && level.getBlockState(pos).getValue(CultivatedOakBlock.AGE) < 4; i++)
+                        ((CultivatedOakBlockEntity)level.getBlockEntity(pos)).advance(level, 20, random);
                     helper.assertTrue(level.getBlockState(pos).getValue(CultivatedOakBlock.AGE) == 4
                             && level.getBlockState(pos.below()).getValue(FertilizedDirt.STORAGE) == 8,
                             "mature growth spends nothing before placement: " + type + "/" + grade);
-                    sapling.advance(level, 20, RandomSource.create(7));
+                    level.setBlock(pos.above(2), Blocks.AIR.defaultBlockState(), 3);
+                    ((CultivatedOakBlockEntity)level.getBlockEntity(pos)).advance(level, 20, RandomSource.create(7));
                     helper.assertTrue(level.getBlockState(pos).is(Blocks.SPRUCE_LOG)
                             && level.getBlockState(pos.below()).getValue(FertilizedDirt.STORAGE) == 4,
                             "successful single tree pays exactly four independent of growth speed: " + type + "/" + grade);

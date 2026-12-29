@@ -109,8 +109,10 @@ public class CultivatedSpruceGameTests {
         int logs = 0;
         for (BlockPos root : square(origin)) for (int y = 0; y < 24; y++)
             if (level.getBlockState(root.above(y)).is(Blocks.SPRUCE_LOG)) logs++;
-        helper.assertTrue(logs >= 53 && logs <= 65 && logs % 4 == 1,
-                "native giant spruce retains its shortened three columns near 60 expected logs: " + logs);
+        var random = RandomSource.create(7);
+        int height = profile().atHeight(level, random, 15, true).trunkPlacer.getTreeHeight(random);
+        helper.assertTrue(logs == 4 * height - 3,
+                "native giant spruce retains three shortened columns at the sampled height: " + logs);
         int highest = 0;
         for (int y = 0; y < 24; y++) if (level.getBlockState(origin.above(y)).is(Blocks.SPRUCE_LOG)) highest = y;
         helper.assertTrue(!level.getBlockState(origin.east().above(highest)).is(Blocks.SPRUCE_LOG)
@@ -130,7 +132,9 @@ public class CultivatedSpruceGameTests {
             level.setBlock(pos.east().above(), Blocks.AIR.defaultBlockState(), 2);
             ((CultivatedOakBlockEntity)level.getBlockEntity(pos)).advance(level, 20, RandomSource.create(7));
             helper.assertTrue(level.getBlockState(pos).is(Blocks.SPRUCE_LOG), "eligible height still permits single fallback");
-            for (int y = 0; y < 13; y++) helper.assertTrue(level.getBlockState(pos.above(y)).is(Blocks.SPRUCE_LOG),
+            var random = RandomSource.create(7);
+            int height = profile().atHeight(level, random, 13, false).trunkPlacer.getTreeHeight(random);
+            for (int y = 0; y < height; y++) helper.assertTrue(level.getBlockState(pos.above(y)).is(Blocks.SPRUCE_LOG),
                     "single uses spruce log and unbranched native conifer shape");
             helper.succeed();
         });

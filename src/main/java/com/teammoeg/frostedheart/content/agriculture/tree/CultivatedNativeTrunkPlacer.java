@@ -11,7 +11,7 @@ import net.minecraft.world.level.levelgen.feature.foliageplacers.FoliagePlacer.F
 import net.minecraft.world.level.levelgen.feature.trunkplacers.StraightTrunkPlacer;
 import net.minecraft.world.level.levelgen.feature.trunkplacers.TrunkPlacer;
 
-/** Fixes the sampled size while delegating every native write and canopy attachment unchanged. */
+/** Uses a straight trunk below two blocks and the species' native shape from two blocks up. */
 public final class CultivatedNativeTrunkPlacer extends StraightTrunkPlacer {
     private final TrunkPlacer nativeTrunk;
     private final boolean giant;
@@ -41,6 +41,9 @@ public final class CultivatedNativeTrunkPlacer extends StraightTrunkPlacer {
     @Override
     public List<FoliageAttachment> placeTrunk(LevelSimulatedReader level, BiConsumer<BlockPos, BlockState> setter,
             RandomSource random, int height, BlockPos origin, TreeConfiguration configuration) {
+        if (height < 2) {
+            return super.placeTrunk(level, setter, random, height, origin, configuration);
+        }
         return nativeTrunk.placeTrunk(level, setter, random, height, origin, configuration);
     }
 }

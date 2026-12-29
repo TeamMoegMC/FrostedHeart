@@ -15,12 +15,12 @@ ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / 'build' / 'sapling-maturity-plot'
 BUILD.mkdir(parents=True, exist_ok=True)
 source = (ROOT / 'src/main/java/com/teammoeg/frostedheart/content/agriculture/tree/CultivatedOakBlockEntity.java').read_text()
-start = source.index('    /** Linear per-opportunity')
+start = source.index('    static double maturityProbability(')
 end = source.index('    private void tryGenerate', start)
 bonus_scale = re.search(r'ACCELERATED_BONUS_SCALE = ([^;]+);', source).group(1)
 java = '''import java.util.*;
 public class CultivatedOakBlockEntity {
-private static final Map<Double,Double> MATURITY_SLOPES = new HashMap<>();
+private static final Map<MaturityCurve, double[]> MATURITY_CHANCES = new HashMap<>();
 private static final double ACCELERATED_BONUS_SCALE = BONUS_SCALE;
 METHODS
 public static void main(String[] args) {
@@ -32,7 +32,7 @@ public static void main(String[] args) {
   double h=step/256.0;
   System.out.printf("%d,0,0,0,0%n",n);
   for(int k=1;k<=(384+step-1)/step;k++) {
-   double p=k*h,q=maturityProbability(Math.min(1.5,p),h);
+   double p=k*h,q=maturityProbability(k*step,step,256);
    mean+=p*alive*q;
    alive*=1-q;
    System.out.printf("%d,%d,%.17g,%.17g,%.17g%n",n,k,p,q,1-alive);
@@ -60,7 +60,7 @@ def text(x,y,value,size=27,anchor='start',color='#26374a',extra=''):
 def line(x1,y1,x2,y2,color='#dce3eb',width=2,extra=''):
     parts.append(f'<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke="{color}" stroke-width="{width}" {extra}/>')
 text(W/2,63,'树苗截至当前生长刻已成熟的累计概率',45,'middle')
-text(W/2,112,'线性递增 hazard · 加速仅保留原额外倍率的 30% · 3/4 进度前不成熟',26,'middle','#526172')
+text(W/2,112,'成熟时间呈钟形分布 · 进度超过 75% 才可能成熟 · 平均用时保持不变',26,'middle','#526172')
 styles=[(16,'无加速（16 刻）','#2171b5','',4),
         (8,'基础加速 ×1.31','#15946e','',4),
         (4,'高级加速 ×1.88','#e28b25','',9),
@@ -104,8 +104,8 @@ for panel,(top,bottom,key,xmax) in enumerate(panels):
         text(X(.35),Y(.45),'此区间不成熟',29,'middle','#718096')
         text(X(1.05),Y(.32),'基础 / 高级 / 终极期望刻数',24,color='#70417f')
         text(X(1.05),Y(.22),'约 12.19 / 8.53 / 5.12',24,color='#70417f')
-text(left,H-60,'按 Sₖ = Sₖ₋₁(1 − qₖ)、Fₖ = 1 − Sₖ 精确计算；阶梯在该刻判定后上升；四档归一化期望均为 1。',23,color='#526172')
-text(left,H-20,'仅展示成熟概率判定；木头不足、光照/温度限制及空间阻塞的额外等待未计入。',23,color='#526172')
+text(left,H-60,'曲线表示截至该刻已成熟的树苗占比。四档速度的平均成熟时间均为一个标准周期。',23,color='#526172')
+text(left,H-20,'仅统计成熟判定。木材产量不足、光照或温度限制及空间阻塞造成的等待未计入。',23,color='#526172')
 parts+=['</g></svg>']
 svg=''.join(parts).encode()
 (BUILD/'sapling-linear-maturity-cdf.svg').write_bytes(svg)

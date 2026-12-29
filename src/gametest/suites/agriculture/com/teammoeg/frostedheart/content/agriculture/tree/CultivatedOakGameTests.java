@@ -8,6 +8,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraftforge.gametest.GameTestHolder;
@@ -70,7 +71,8 @@ public class CultivatedOakGameTests {
         helper.startSequence().thenWaitUntil(() -> helper.assertTrue(
                 level.getMaxLocalRawBrightness(pos.above()) >= 9, "fixture light must propagate before growth checks"))
                 .thenExecute(() -> {
-            for (int i = 0; i < 40; i++) sapling(level, pos).advance(level, -100);
+            var random = RandomSource.create(3);
+            for (int i = 0; i < 40; i++) sapling(level, pos).advance(level, -100, random);
             helper.assertTrue(sapling(level, pos).saveWithFullMetadata().getShort("p") == 256
                     && sapling(level, pos).saveWithFullMetadata().getShort("v") == 0,
                     "zero yield reaches full progress but never generates");
@@ -85,7 +87,7 @@ public class CultivatedOakGameTests {
             for (int i = 0; i < 30; i++) sapling(level, pos).advance(level, -21.25f);
             helper.assertTrue(sapling(level, pos).saveWithFullMetadata().getShort("v") == 31,
                     "sub-block credit survives reload and waits without rounding up");
-            sapling(level, pos).advance(level, -21.25f);
+            sapling(level, pos).advance(level, -21.25f, RandomSource.create(7));
             helper.assertTrue(level.getBlockState(pos).is(Blocks.OAK_LOG)
                     && !level.getBlockState(pos.above()).is(Blocks.OAK_LOG), "32 credits generate exactly one trunk block");
             helper.succeed();
@@ -130,10 +132,14 @@ public class CultivatedOakGameTests {
             var profile = CultivatedOakProfile.get();
             helper.assertTrue(profile != null, "built-in data-pack profile must load");
             helper.assertTrue(profile.height(8.1) == 9 && profile.height(100) == 100, "data-driven ceil and height clamp");
+            // Seed 3 reaches maturity on tick 16. Hold placement so the mature ledger can be inspected.
+            var random = RandomSource.create(3);
+            level.setBlock(pos.above(2), Blocks.STONE.defaultBlockState(), 3);
             for (int stage = 1; stage <= 4; stage++) {
-                for (int i = 0; i < profile.progressPerStage(); i++) sapling(level, pos).advance(level, 20);
+                for (int i = 0; i < profile.progressPerStage(); i++) sapling(level, pos).advance(level, 20, random);
                 helper.assertTrue(level.getBlockState(pos).getValue(CultivatedOakBlock.AGE) == stage, "visible stage " + stage + ": " + sapling(level, pos).saveWithFullMetadata() + " / " + sapling(level, pos).status().getString());
             }
+            level.setBlock(pos.above(2), Blocks.AIR.defaultBlockState(), 3);
             var saved = sapling(level, pos).saveWithFullMetadata();
             helper.assertTrue(saved.getShort("p") == 256 && saved.getShort("v") == 256, "ideal unamended target is twelve logs");
             level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
@@ -179,12 +185,14 @@ public class CultivatedOakGameTests {
         helper.startSequence().thenWaitUntil(() -> helper.assertTrue(
                 level.getMaxLocalRawBrightness(pos.above()) >= 9, "fixture light must propagate before growth checks"))
                 .thenExecute(() -> {
-            for (int i = 0; i < 16; i++) {
-                level.setBlock(pos.below(), fertilizer(FertilizerType.INCREASING), 3);
-                sapling(level, pos).advance(level, 20);
-            }
-            helper.assertTrue(sapling(level, pos).saveWithFullMetadata().getShort("v") == 304, "basic fertilizer retains twenty percent of its bonus with per-step rounding: " + sapling(level, pos).saveWithFullMetadata() + " / " + sapling(level, pos).status().getString());
-            sapling(level, pos).advance(level, 20);
+            level.setBlock(pos.below(), fertilizer(FertilizerType.INCREASING), 3);
+            level.setBlock(pos.above(2), Blocks.STONE.defaultBlockState(), 3);
+            var random = RandomSource.create(3);
+            for (int i = 0; i < 16; i++) sapling(level, pos).advance(level, 20, random);
+            helper.assertTrue(sapling(level, pos).saveWithFullMetadata().getShort("v") == 304,
+                    "basic fertilizer retains twenty percent of its bonus with per-step rounding");
+            level.setBlock(pos.above(2), Blocks.AIR.defaultBlockState(), 3);
+            sapling(level, pos).advance(level, 20, RandomSource.create(7));
             int count = 0;
             for (int i = 0; i < 32; i++) if (level.getBlockState(pos.above(i)).is(Blocks.OAK_LOG)) count++;
             int branchLogs = 0;
@@ -206,11 +214,11 @@ public class CultivatedOakGameTests {
                 .thenExecute(() -> {
             level.setBlock(pos.below(), fertilizer(FertilizerType.ACCELERATED), 3);
             for (int i = 0; i < 8; i++) sapling(level, pos).advance(level, 20);
-            helper.assertTrue(sapling(level, pos).saveWithFullMetadata().getShort("p") == 256 && sapling(level, pos).saveWithFullMetadata().getShort("v") == 256, "acceleration halves growth opportunities without multiplying yield");
+            helper.assertTrue(sapling(level, pos).saveWithFullMetadata().getShort("p") == 168 && sapling(level, pos).saveWithFullMetadata().getShort("v") == 168, "eight basic accelerated steps earn 21 progress and credit each");
             level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
             level.setBlock(pos, FHBlocks.CULTIVATED_OAK.getDefaultState(), 3);
             level.setBlock(pos.below(), Blocks.DIRT.defaultBlockState(), 3);
-            for (int i = 0; i < 16; i++) sapling(level, pos).advance(level, 5);
+            for (int i = 0; i < 12; i++) sapling(level, pos).advance(level, 5);
             helper.assertTrue(CultivatedOakProfile.get().earnedHeight(1.0 * sapling(level, pos).saveWithFullMetadata().getShort("v") / sapling(level, pos).saveWithFullMetadata().getShort("p")) == 4, "marginal temperature reduces yield to lower height bound");
             helper.succeed();
         });
@@ -222,10 +230,13 @@ public class CultivatedOakGameTests {
         helper.startSequence().thenWaitUntil(() -> helper.assertTrue(
                 level.getMaxLocalRawBrightness(pos.above()) >= 9, "fixture light must propagate before growth checks"))
                 .thenExecute(() -> {
-            for (int i = 0; i < 16; i++) sapling(level, pos).advance(level, 20);
-            BlockPos outer = pos.offset(8, 3, 0), core = pos.above();
+            BlockPos outer = pos.offset(8, 3, 0), core = pos.above(2);
             level.setBlock(outer, Blocks.STONE.defaultBlockState(), 3);
             level.setBlock(core, Blocks.STONE.defaultBlockState(), 3);
+            var random = RandomSource.create(3);
+            for (int i = 0; i < 16; i++) sapling(level, pos).advance(level, 20, random);
+            helper.assertTrue(level.getBlockState(pos).getValue(CultivatedOakBlock.AGE) == 4,
+                    "blocked oak retains its mature stage");
             var before = sapling(level, pos).saveWithFullMetadata();
             sapling(level, pos).advance(level, 20);
             helper.assertTrue(level.getBlockState(pos).is(FHBlocks.CULTIVATED_OAK.get()),

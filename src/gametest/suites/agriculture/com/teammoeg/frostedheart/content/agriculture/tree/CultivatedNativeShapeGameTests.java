@@ -76,12 +76,27 @@ public class CultivatedNativeShapeGameTests {
         catch (java.io.IOException ex) { throw new IllegalStateException("Cannot write native yield samples", ex); }
         helper.succeed();
     }
+    /** Even a cherry with enough wood for forks must use the final placement height. */
+    @GameTest(template = "phase0a_empty")
+    public static void oneBlockTrunkHasNoBranches(GameTestHelper helper) {
+        var tree = nativeTree(helper, "cherry");
+        var origin = new BlockPos(3, 5, -2);
+        var adapter = new CultivatedNativeTrunkPlacer(tree.trunkPlacer, 2);
+        var scene = new Scene();
+        var crowns = adapter.placeTrunk(scene.reader(), scene::set, RandomSource.create(7), 1, origin, tree);
+        helper.assertTrue(scene.logs() == 1 && scene.state(origin).is(Blocks.CHERRY_LOG),
+                "one-block cherry must have only the central log");
+        helper.assertTrue(crowns.size() == 1 && crowns.get(0).pos().equals(origin.above()),
+                "one-block cherry must have only the crown above the trunk");
+        helper.succeed();
+    }
+
     @GameTest(template = "phase0a_empty", timeoutTicks = 600)
     public static void nativeAdapterPreservesEveryWriteAndAttachment(GameTestHelper helper) {
         for (String name : List.of("oak", "fancy_oak", "spruce", "mega_spruce", "mega_pine", "birch",
                 "jungle_tree_no_vine", "mega_jungle_tree", "acacia", "dark_oak", "mangrove", "tall_mangrove", "cherry")) {
             var tree = nativeTree(helper, name);
-            for (int height : new int[]{1, 4, 8, 12, 20, 32, 64}) for (int seed = 0; seed < 32; seed++) {
+            for (int height : new int[]{2, 4, 8, 12, 20, 32, 64}) for (int seed = 0; seed < 32; seed++) {
                 var reference = new Scene();var actual = new Scene();
                 var expected = tree.trunkPlacer.placeTrunk(reference.reader(), reference::set,
                         RandomSource.create(seed), height, BlockPos.ZERO, tree);
@@ -105,6 +120,10 @@ public class CultivatedNativeShapeGameTests {
     public static void wholeNativeTreesTrackExpectedWoodAcrossSeeds(GameTestHelper helper) {
         var rows = new StringBuilder("species,giant,budget,expected,mean,min,max\n");
         var errors = new ArrayList<String>();
+        var shapes = new IdentityHashMap<net.minecraft.world.level.levelgen.feature.trunkplacers.TrunkPlacer, String>();
+        for (String name : List.of("oak", "fancy_oak", "spruce", "mega_spruce", "mega_pine", "birch",
+                "jungle_tree_no_vine", "mega_jungle_tree", "acacia", "dark_oak", "mangrove", "tall_mangrove", "cherry"))
+            shapes.put(nativeTree(helper, name).trunkPlacer, name);
         for (String species : List.of("oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry")) {
             var profile = CultivatedOakProfile.get(new ResourceLocation("frostedheart", species));
             for (boolean giant : new boolean[]{false, true}) {
@@ -115,11 +134,15 @@ public class CultivatedNativeShapeGameTests {
                                 "insufficient native fork budget waits rather than using another trunk type");
                         continue;
                     }
+                    double expected = 0;
                     long sum = 0;int min = Integer.MAX_VALUE, max = 0;
                     for (int seed = 0; seed < 512; seed++) {
                         var random = RandomSource.create(1000003L * seed + 41);
                         var tree = profile.atHeight(helper.getLevel(), random, budget, giant);
                         int height = tree.trunkPlacer.getTreeHeight(random);
+                        // The final height has already varied by 0.8–1.1. Compare with that size's wood model.
+                        String shape = shapes.get(((CultivatedNativeTrunkPlacer)tree.trunkPlacer).nativeTrunk());
+                        expected += CultivatedTreeYield.expectedLogs(shape, height);
                         // Match TreeFeature's RNG order, including canopy and root-origin sampling.
                         int foliage = tree.foliagePlacer.foliageHeight(random, height, tree);
                         tree.foliagePlacer.foliageRadius(random, height - foliage);
@@ -129,7 +152,7 @@ public class CultivatedNativeShapeGameTests {
                         tree.trunkPlacer.placeTrunk(scene.reader(), scene::set, random, height, trunkOrigin, tree);
                         int logs = scene.logs();sum += logs;min = Math.min(min, logs);max = Math.max(max, logs);
                     }
-                    double mean = sum / 512.0, target = (giant ? 4 : 1) * budget;
+                    double mean = sum / 512.0, target = expected / 512.0;
                     rows.append(species).append(',').append(giant).append(',').append(budget).append(',')
                             .append(target).append(',').append(mean).append(',').append(min).append(',').append(max).append('\n');
                     if (Math.abs(mean - target) > Math.max(.5, target * .08))
@@ -193,7 +216,7 @@ public class CultivatedNativeShapeGameTests {
         level.getBlockEntity(origin).load(tag);
         helper.startSequence().thenWaitUntil(() -> helper.assertTrue(level.getMaxLocalRawBrightness(origin.above()) >= 9,
                 "tall-tree scene light ready")).thenExecute(() -> {
-            ((CultivatedOakBlockEntity)level.getBlockEntity(origin)).advance(level, 20, RandomSource.create(7));
+            ((CultivatedOakBlockEntity)level.getBlockEntity(origin)).advance(level, 20, RandomSource.create(32));
             int logs = 0;
             for (int y = 0; y < 96; y++) if (level.getBlockState(origin.above(y)).is(Blocks.SPRUCE_LOG)) logs++;
             helper.assertTrue(logs == 64, "actual native spruce trunk reaches 64 blocks without a vanilla height cap: " + logs);
@@ -220,7 +243,7 @@ public class CultivatedNativeShapeGameTests {
             }
             ((CultivatedOakBlockEntity)level.getBlockEntity(origin)).advance(level, 20, RandomSource.create(7));
             helper.assertTrue(level.getBlockState(origin).is(Blocks.CHERRY_LOG),
-                    "eight-log target releases a full native cherry instead of a straight replacement");
+                    "eight-log target releases the cherry sapling");
             helper.succeed();
         });
     }

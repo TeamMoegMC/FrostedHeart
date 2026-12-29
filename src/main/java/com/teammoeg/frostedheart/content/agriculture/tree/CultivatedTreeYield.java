@@ -29,13 +29,14 @@ public final class CultivatedTreeYield {
             default -> null;
         };
     }
-    /** Minimum expected wood in a complete size-one native structure, never a synthetic straight replacement. */
+    /** Original native size-one reference used for the species' minimum growth budget. */
     public static double minimumLogs(String shape) {
         var curve = curve(shape);
         return curve == null ? 1 : curve.logs[0];
     }
     /** Expected trunk plus branch logs for an integer size, including extrapolation beyond vanilla heights. */
     public static double expectedLogs(String shape, int height) {
+        if (height == 1) return 1; // The cultivated placer always uses one straight log at this size.
         var curve = curve(shape);
         if (curve == null) return shape.equals("mega_spruce") || shape.equals("mega_pine") ? 4.0 * height - 3 : height;
         return curve.expected(height, shape.equals("fancy_oak"));

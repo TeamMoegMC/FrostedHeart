@@ -34,6 +34,38 @@ public class CultivatedGrowthGameTests {
         }
     }
 
+    /** Enumerate the first-maturity distribution instead of estimating it from random samples. */
+    @GameTest(template = "phase0a_empty")
+    public static void bellShapedMaturity(GameTestHelper helper) {
+        int[] steps = {16, 21, 30, 50};
+        double[] previousEarly = {.43312, .60376, .49786, .77646};
+        for (int i = 0; i < steps.length; i++) {
+            int step = steps[i], peak = 0;
+            double alive = 1, early = 0, mean = 0, previous = 0;
+            boolean falling = false;
+            for (int p = step; p < 384 + step; p += step) {
+                double chance = CultivatedOakBlockEntity.maturityProbability(p, step, 256);
+                helper.assertTrue(chance >= 0 && chance <= 1 && (p > 192 || chance == 0),
+                        "no maturation through 75% and valid conditional probability");
+                double mass = alive * chance;
+                if (mass < previous) falling = true;
+                if (mass > previous) {
+                    helper.assertTrue(!falling, "maturity must have a single peak");
+                    peak = p;
+                }
+                previous = mass;
+                if (p < 256) early += mass;
+                mean += p * mass;
+                alive -= mass;
+            }
+            helper.assertTrue(alive == 0 && Math.abs(mean - 256) < 1e-9 && Math.abs(peak - 256) < step,
+                    "maturity peaks near the standard cycle and preserves its mean: " + step);
+            helper.assertTrue(early < previousEarly[i] && early > previousEarly[i] - .06,
+                    "slight decrease in early maturity for step " + step + ": " + early);
+        }
+        helper.succeed();
+    }
+
     @GameTest(template = "phase0a_empty", timeoutTicks = 600)
     public static void nativeGrowthMatrix(GameTestHelper helper) {
         var level = helper.getLevel();
@@ -70,9 +102,9 @@ public class CultivatedGrowthGameTests {
     private static void assertNativeGrowth(GameTestHelper helper, BlockPos pos, Tree tree) {
         var level = helper.getLevel();
         var profile = CultivatedOakProfile.get(tree.sapling().profileId());
-        for (int i = 0; i < 16; i++) ((CultivatedOakBlockEntity) level.getBlockEntity(pos)).advance(level, 20);
-        helper.assertTrue(level.getBlockState(pos).getValue(CultivatedOakBlock.AGE) == 4,
-                "sixteen ideal random ticks reach visible maturity: " + tree.description());
+        var random = RandomSource.create(3);
+        for (int i = 0; i < 24 && level.getBlockEntity(pos) instanceof CultivatedOakBlockEntity sapling; i++)
+            sapling.advance(level, 20, random);
         // Rooted native shapes may legitimately reject one seed. Subsequent random ticks retry.
         for (int attempt = 0; attempt < 12 && level.getBlockEntity(pos) instanceof CultivatedOakBlockEntity sapling; attempt++) {
             sapling.advance(level, 20, RandomSource.create(7 + attempt * 31));
@@ -95,7 +127,7 @@ public class CultivatedGrowthGameTests {
         level.setBlock(pos, FHBlocks.CULTIVATED_OAK.getDefaultState(), 3);
         helper.startSequence().thenWaitUntil(() -> helper.assertTrue(level.getMaxLocalRawBrightness(pos.above()) >= 9,
                 "fixture light ready")).thenExecute(() -> {
-            int[] steps = {32, 64, 128};int index = 0;
+            int[] steps = {21, 30, 50};int index = 0;
             for (FertilizerGrade grade : FertilizerGrade.values()) {
                 level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
                 level.setBlock(pos, FHBlocks.CULTIVATED_OAK.getDefaultState(), 3);
@@ -104,7 +136,7 @@ public class CultivatedGrowthGameTests {
                         .setValue(FertilizedDirt.GRADE, grade).setValue(FertilizedDirt.STORAGE, 8), 3);
                 ((CultivatedOakBlockEntity)level.getBlockEntity(pos)).advance(level, 10);
                 var tag = level.getBlockEntity(pos).saveWithFullMetadata();int step = steps[index++];
-                helper.assertTrue(tag.getShort("p") == step && tag.getShort("v") == step * 3 / 4,
+                helper.assertTrue(tag.getShort("p") == step && tag.getShort("v") == Math.round(step * .75),
                         "every accelerated unit earns current-temperature yield: " + grade);
                 helper.assertTrue(level.getBlockState(pos.below()).getValue(FertilizedDirt.STORAGE) == 8,
                         "accelerated progress never charges fertilizer before a successful tree");

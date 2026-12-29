@@ -52,7 +52,8 @@ public class CultivatedSpeciesGameTests {
         level.setBlock(pos.east(), Blocks.GLOWSTONE.defaultBlockState(), 3);
         helper.startSequence().thenWaitUntil(() -> helper.assertTrue(level.getMaxLocalRawBrightness(pos.above()) >= 9,
                 "fixture light ready")).thenExecute(() -> {
-            for (int i = 0; i < 16; i++) ((CultivatedOakBlockEntity)level.getBlockEntity(pos)).advance(level, 5);
+            var random = RandomSource.create(3);
+            for (int i = 0; i < 16; i++) ((CultivatedOakBlockEntity)level.getBlockEntity(pos)).advance(level, 5, random);
             CompoundTag first = level.getBlockEntity(pos).saveWithFullMetadata();
             helper.assertTrue(first.getShort("p") == 256 && first.getShort("v") == 128,
                     "maturity below giant yield threshold retains the sapling");

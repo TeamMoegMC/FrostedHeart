@@ -1,7 +1,7 @@
 # 栽培树木：完整原版树形与木头产量期望
 
-- 状态：原版结构重写、编译及36/36项专项通过；尚未进行客户端目视验收。
-- 最后核对：2026-11-20。
+- 状态：已核对树干高度与分叉规则，历史验证数据见文末。
+- 最后核对：2026-12-29。
 - 范围：八种主世界栽培树苗的单棵及原版2×2变体。
 - 代码锚点：`CultivatedOakProfile.Profile.atHeight`、`CultivatedNativeTrunkPlacer`、`CultivatedTreeYield`、`CultivatedNativeShapeGameTests`。
 
@@ -15,9 +15,11 @@
 
 `CultivatedTreeYield` 按所选原版树形，将目标木头数反算为尺寸，再在相邻整数尺寸间随机插值。原版分叉本身继续随机。换算使用少量系数和常数次计算；没有每随机刻反复预生成，也不存储树形或种子。系数依据默认Minecraft 1.20.1生成器的开放场地木头抽样，另用独立种子检验均值。根、藤蔓、树叶、蜂巢不计为木头；以LOGS标签统计木头。
 
-全部尺寸使用本树种原版主干，不再以直干代替低预算分叉。樱花尺寸1的原版分叉也平均有7.7109375块木头，故最低目标预算为8；未达到时满进度继续攒信用，显示等待产量。其余可单生树种的最低预算仍是1。温度系数为0时仍不生成。
+`CultivatedNativeTrunkPlacer.placeTrunk` 按实际放置高度 `height` 判断。低于 2 格时使用原版 `StraightTrunkPlacer`，只在主干顶部生成一个树冠连接点。达到 2 格时恢复对应树种的原版主干、分叉和树冠连接点。树苗年龄、木材预算和红树根的高度不参与分叉判断。
 
-高度没有原版上限，也没有32格上限；世界建造高度仍遵守原版TreeFeature限制。模型对常见尺寸使用少量校准点的分段线性插值，大型橡树另保留低尺寸整数分叉台阶；32以上继续外推，大型橡树用二次木头模型，其余用线性木头模型。所有枝杈、弯干、树冠连接仍由相同原版算法处理。数组总共67个木头均值（约536字节），只在生成尝试时二分查找，不在随机刻预生成或构建大型查找表。
+`CultivatedTreeYield.expectedLogs` 按 1 格直干计 1 块原木。樱花的最低预算仍按原版参考值 7.7109375 向上取整为 8，未达到时继续积累。其余可单生树种的最低预算仍是 1。温度系数为 0 时仍不生成。
+
+高度没有原版上限，也没有32格上限；世界建造高度仍遵守原版TreeFeature限制。模型对常见尺寸使用少量校准点的分段线性插值，大型橡树另保留低尺寸整数分叉台阶；32以上继续外推，大型橡树用二次木头模型，其余用线性木头模型。达到 2 格后，枝杈、弯干和树冠连接仍由原版算法处理。数组总共67个木头均值（约536字节），只在生成尝试时二分查找，不在随机刻预生成或构建大型查找表。
 
 ## 每种树实际调用的原版算法
 
@@ -36,7 +38,7 @@
 
 ## 保留TreeFeature的完整生成顺序
 
-选择尺寸→计算原版树冠参数→确定根抬升后的主干原点→原版空间检查→根→主干与全部分叉实时写入→全部FoliageAttachment对应树冠→装饰器→树叶距离更新。`CultivatedNativeTrunkPlacer`只固定尺寸并委托原版主干；不截断候选、不补柱、不删除树冠附件，不改变木头轴向。
+选择尺寸→计算原版树冠参数→确定根抬升后的主干原点→原版空间检查→根→主干与全部分叉实时写入→全部FoliageAttachment对应树冠→装饰器→树叶距离更新。`CultivatedNativeTrunkPlacer` 在写入前选择直干或对应树种的主干算法，保留所选算法的所有树冠连接点。
 
 原版GiantTrunk有三根柱比最高柱短一格，完整保留，不再补平顶部。例如高度h的巨型云杉为4h-3块木头；随机选择相邻h，使平均产量接近目标4B+8。分叉树则将原版全部枝杈一起纳入期望模型，旧人工枝杈的0.6／0.15费用不再使用。
 
@@ -44,9 +46,9 @@
 
 ## 验证和图表
 
-`CultivatedNativeShapeGameTests.nativeAdapterPreservesEveryWriteAndAttachment`使用同种子、同尺寸，逐块比较原版和适配器的写入、木头轴向及全部树冠附件。`nativeYieldReferenceSamples`生成原版尺寸抽样CSV；`wholeNativeTreesTrackExpectedWoodAcrossSeeds`用独立种子检查实际原生主干＋枝杈均值。实际世界生成仍由原有八物种生长、空间失败恢复、2×2和肥料用例覆盖。这些是服务端结构与统计检查，不替代客户端目视验收。
+`CultivatedNativeShapeGameTests.oneBlockTrunkHasNoBranches` 检查 1 格樱花树仅有一块主干原木和一个顶部树冠连接点。`nativeAdapterPreservesEveryWriteAndAttachment` 从 2 格起，使用同种子、同尺寸逐块比较原版和适配器的写入、木头轴向及全部树冠附件。`nativeYieldReferenceSamples`生成原版尺寸抽样CSV；`wholeNativeTreesTrackExpectedWoodAcrossSeeds` 用独立种子对照实际放置高度的木头期望和主干加枝杈的实测均值。实际世界生成仍由原有八物种生长、空间失败恢复、2×2和肥料用例覆盖。这些是服务端结构与统计检查，不替代客户端目视验收。
 
-### 本次结果
+### 2026-11-20 历史结果
 
 最终日志`build/cultivated-native-final-validation.log`，BUILD SUCCESSFUL in 3m 12s，36/36项通过。13种原版配置×7种尺寸（1/4/8/12/20/32/64）×32种子，共2912组逐块对照一致。12种配置各35种尺寸×128种子的原版参考均值见[native-tree-yield-reference.csv](validation/native-tree-yield-reference.csv)，包含48/64/96格；75组预算×512独立种子的校准结果见[cultivated-native-yield-validation.csv](validation/cultivated-native-yield-validation.csv)。预算覆盖1～256、单棵及巨型；低于樱花最低预算的组合验证继续等待，不纳入均值。
 
