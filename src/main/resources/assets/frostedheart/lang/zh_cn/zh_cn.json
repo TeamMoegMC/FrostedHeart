@@ -2708,6 +2708,8 @@
   "tips.frostedheart.town.event.tower_overdrive_critical": "能量塔过载已达临界！",
   "block.frostedheart.mechanical_prototype": "机械原型",
   "item.frostedheart.vawt_prototype_one": "风力涡轮原型机一号",
+  "message.frostedheart.vawt.state.shaft": "在风机正下方接一根竖直的传动杆。",
+  "message.frostedheart.vawt.state.drive": "风机没能带动传动杆。请断开其他动力和负载后再试。",
   "message.frostedheart.vawt_trial.no_task": "绘图台当前没有可用的试转任务。",
   "message.frostedheart.vawt_trial.selected": "已关联试转记录 %s。空手右击可切换。",
   "message.frostedheart.vawt_trial.broken": "一号机已损坏。请保留原机，回绘图台改进设计。",

@@ -25,7 +25,7 @@ import com.teammoeg.frostedheart.content.climate.block.sensor.*;
 import com.teammoeg.frostedheart.content.town.buildings.dispatch.*;
 import com.google.common.collect.ImmutableSet;
 import com.simibubi.create.content.kinetics.base.HalfShaftInstance;
-import com.simibubi.create.content.kinetics.base.KineticBlockEntityRenderer;
+import com.teammoeg.frostedheart.content.utility.vawt.VAWTRenderer;
 import com.simibubi.create.content.kinetics.base.SingleRotatingInstance;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.content.climate.block.wardrobe.WardrobeBlockEntity;
@@ -131,10 +131,10 @@ public class FHBlockEntityTypes {
 
     public static final BlockEntityEntry<VAWTBlockEntity> VAWT = REGISTRATE
             .blockEntity("vawt", VAWTBlockEntity::new)
-            .instance(() -> SingleRotatingInstance::new, false)
+            .instance(() -> SingleRotatingInstance::new, VAWTBlockEntity::brokenPrototype)
             .validBlocks(FHBlocks.FABRIC_VAWT, FHBlocks.METAL_VAWT, FHBlocks.ALLOY_VAWT, FHBlocks.DSP_VAWT,
                     FHBlocks.MECHANICAL_PROTOTYPE)
-            .renderer(() -> KineticBlockEntityRenderer::new)
+            .renderer(() -> VAWTRenderer::new)
             .register();
 
     public static final RegistryObject<BlockEntityType<GunpowderBarrelBlockEntity>> GUNPOWDER_BARREL = REGISTER.register(

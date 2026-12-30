@@ -1,7 +1,7 @@
 # 风力利用
 
 - Status: Current（按源码和正式数据核对）
-- Last verified: 2026-12-24
+- Last verified: 2026-12-30
 - Scope: 《冬季救援》T2 风力利用、原地改进、布质风机试转与 0.6 旧档承接
 - Code anchors: `the_winter_rescue:wind_utilize`、`the_winter_rescue:mechanical_design_basics`、`VawtTrials`、`VAWTBlockEntity`、`ResearchStages.next`、`LegacyResearchBridge`
 
@@ -14,6 +14,14 @@
 3. 布质风机实际带动正下方的竖直传动杆时，结果自动记入研究。回绘图台定稿，正式开放布质、金属和合金风机的三项配方。
 
 普通路线在完成改进图纸后仍能补做一号机。让补做的风机带轴直至损坏，再敲击两次。拆下重放损坏的一号机，会保留停机状态和已经敲过的次数。直制路线也可用临时配方补做。
+
+## 放置与停转提示
+
+每次放下完好的一号机时，整合包的 `config/fhtips/tips/vawt_prototype_one.json` 允许重复显示安装提示（`onceOnly: false`），并用 `pin: true` 将它排到提示队列前面。已在队列里的同一条提示不会叠加。关闭客户端 Tips 不影响快捷栏诊断。
+
+`VAWTBlockEntity.lazyTick` 首次检查后，试转若受阻，放置者会在快捷栏收到一次原因。空手右击可以再看当前检查结果，仍可切换试转记录。`VawtTrials.stallReason` 与带轴验收共用判断，分别提示遮挡、邻近风机、地下环境、缺少竖直传动杆或传动杆未由本机带动。风机顶部见天时，周围高于轮轴的建筑仍可能挡风。可移到更开阔的地方，或加高传动杆再安装。
+
+损坏的一号机停转后持续显示[原版裂纹](prototype-appearances.md#试制风机)，第一锤后仍可见。改进成布质风机后裂纹消失。
 
 ## 试制配方与验收
 

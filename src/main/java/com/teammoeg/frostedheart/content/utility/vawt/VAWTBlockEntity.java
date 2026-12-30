@@ -46,6 +46,7 @@ import net.minecraftforge.common.Tags;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 public class VAWTBlockEntity extends GeneratingKineticBlockEntity implements IHaveGoggleInformation, IHaveOutlines {
@@ -104,8 +105,20 @@ public class VAWTBlockEntity extends GeneratingKineticBlockEntity implements IHa
         setChanged();
     }
 
+    private UUID awaitingPlacementCheck;
+
+    /** Report the first real wind and shaft check to the placer, once per placement. */
+    void notifyAfterPlacement(UUID player) {
+        awaitingPlacementCheck = player;
+    }
+
+    /** The prototype keeps its cracks until replaced, including after a world reload. */
+    public boolean brokenPrototype() {
+        return VawtTrials.isPrototype(getBlockState()) && getBlockState().getValue(VAWTBlock.DAMAGED);
+    }
+
     private boolean exhausted() {
-        return getDurability() <= 0 || VawtTrials.isPrototype(getBlockState()) && getBlockState().getValue(VAWTBlock.DAMAGED);
+        return getDurability() <= 0 || brokenPrototype();
     }
 
     public VAWTBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
@@ -130,6 +143,12 @@ public class VAWTBlockEntity extends GeneratingKineticBlockEntity implements IHa
         this.updateGeneratedRotation();
         if (level instanceof ServerLevel server && (!damaged && (prototype || trial != null) || firstTrialPending)) {
             VawtTrials.tryRun(server, this);
+            if (awaitingPlacementCheck != null) {
+                var player = server.getServer().getPlayerList().getPlayer(awaitingPlacementCheck);
+                awaitingPlacementCheck = null;
+                if (!damaged && player != null && player.level() == server)
+                    VawtTrials.explainStall(this, player);
+            }
         }
     }
 

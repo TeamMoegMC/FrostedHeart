@@ -1,5 +1,7 @@
 {
   "item.frostedheart.vawt_prototype_one": "Wind Turbine Prototype I",
+  "message.frostedheart.vawt.state.shaft": "Connect a vertical shaft directly below the turbine.",
+  "message.frostedheart.vawt.state.drive": "The turbine cannot drive the shaft. Disconnect other drives and loads, then try again.",
   "message.frostedheart.vawt_trial.no_task": "There is no active wind turbine test at the drafting desk.",
   "message.frostedheart.vawt_trial.selected": "Linked to trial %s. Use an empty hand to change the selection.",
   "message.frostedheart.vawt_trial.broken": "Prototype I broke. Leave it in place and revise the design at the drafting desk.",

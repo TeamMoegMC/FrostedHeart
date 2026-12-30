@@ -20,8 +20,9 @@
 /* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedresearch.knowledge.experiment;
 
-import com.teammoeg.chorda.client.cui.menu.CUISlot;
-import com.teammoeg.chorda.client.cui.menu.CUISlotItemHandler;
+import net.minecraft.network.FriendlyByteBuf;
+import java.util.Set;
+import java.util.UUID;
 import com.teammoeg.chorda.menu.CBlockEntityMenu;
 import com.teammoeg.frostedresearch.FRContents;
 import net.minecraft.world.entity.player.Inventory;
@@ -36,8 +37,40 @@ import net.minecraft.world.item.ItemStack;
  * table its screen is open, for the live checks and for checking the screen's actions.
  */
 public class ExperimentTableMenu extends CBlockEntityMenu<ExperimentTableBlockEntity> {
+    /** Requirement names can repeat across different runs. */
+    record Target(UUID run, String requirement) {}
+    private final Set<Target> ready;
+
     public ExperimentTableMenu(int id, Inventory inventory, ExperimentTableBlockEntity table) {
+        this(id, inventory, table, Set.of());
+    }
+
+    private ExperimentTableMenu(int id, Inventory inventory, ExperimentTableBlockEntity table, Set<Target> ready) {
         super(FRContents.MenuTypes.EXPERIMENT_TABLE.get(), table, id, inventory.player, 0);
+        this.ready = ready;
+    }
+
+    /** Send just the ready keys once. The viewed row still receives its live, detailed site report. */
+    static void writeOpening(FriendlyByteBuf buffer, ExperimentTableBlockEntity table, ServerPlayer player) {
+        buffer.writeBlockPos(table.getBlockPos());
+        buffer.writeCollection(table.readyAtOpen(player), (buf, key) -> buf.writeUUID(key.run()).writeUtf(key.requirement()));
+    }
+
+    /** Read the initial ordering together with the table position before the first screen frame. */
+    public static ExperimentTableMenu fromNetwork(int id, Inventory inventory, FriendlyByteBuf buffer) {
+        if (!(inventory.player.level().getBlockEntity(buffer.readBlockPos()) instanceof ExperimentTableBlockEntity table)) return null;
+        var ready = buffer.readList(buf -> new Target(buf.readUUID(), buf.readUtf()));
+        return new ExperimentTableMenu(id, inventory, table, Set.copyOf(ready));
+    }
+
+    /** Keep ongoing work accessible. Among equally ready tasks prefer the existing selection. */
+    public int priority(String run, String requirement) {
+        var table = getBlock();
+        var target = new Target(UUID.fromString(run), requirement);
+        boolean selected = target.run().equals(table.run()) && requirement.equals(table.requirement());
+        if (selected && (table.started() || table.preparing())) return 0;
+        if (ready.contains(target)) return selected ? 1 : 2;
+        return selected ? 3 : 4;
     }
 
     @Override

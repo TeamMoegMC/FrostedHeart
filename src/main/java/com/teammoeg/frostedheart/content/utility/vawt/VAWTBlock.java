@@ -171,7 +171,10 @@ public class VAWTBlock extends KineticBlock implements IBE<VAWTBlockEntity> {
             return InteractionResult.sidedSuccess(level.isClientSide);
         }
         if ((prototype || turbine.directTrial()) && held.isEmpty()) {
-            if (player instanceof ServerPlayer actor) VawtTrials.select(turbine, actor);
+            if (player instanceof ServerPlayer actor) {
+                VawtTrials.select(turbine, actor);
+                if (prototype) VawtTrials.explainStall(turbine, actor);
+            }
             return InteractionResult.sidedSuccess(level.isClientSide);
         }
         return super.use(state, level, pos, player, hand, hit);
