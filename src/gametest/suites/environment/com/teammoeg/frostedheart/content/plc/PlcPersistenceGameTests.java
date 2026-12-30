@@ -34,8 +34,103 @@ public final class PlcPersistenceGameTests {
     }
 
     @GameTest(template = "phase0a_empty")
+    public static void flashCapacityAndLifetime(GameTestHelper h) {
+        Plc plc = start(h, h.absolutePos(new BlockPos(2, 2, 2)), """
+                blank = flash == null;
+                flash = 'x'.repeat(1024);
+                flash = 'y'.repeat(1025);
+                first = flash;
+                flash = '雪'.repeat(341) + 'a';
+                flash = '雪'.repeat(342);
+                last = flash;
+                """);
+        plc.tick();
+        var data = plc.getExecutionData();
+        String text = "雪".repeat(341) + "a";
+        h.assertTrue(plc.stop == Plc.Stop.END && data.getBoolean("blank")
+                && data.getString("first").equals("x".repeat(1024)) && data.getString("last").equals(text),
+                "Flash must accept exactly 1024 UTF-8 bytes and silently reject more: " + plc.error);
+        plc.load(plc.saveWithoutMetadata());
+        plc.control(PlcMenu.RESET);
+        h.assertTrue(text.equals(data.getString("flash")) && !data.contains("first"), "Reset erased flash");
+        var code = new CompoundTag();
+        plc.apply(code);
+        plc.load(plc.saveWithoutMetadata());
+        code.putString("code", "previous = flash; flash = null; cleared = flash == null;");
+        plc.apply(code);
+        plc.control(PlcMenu.RUN);
+        plc.tick();
+        h.assertTrue(text.equals(data.getString("previous")) && data.getBoolean("cleared")
+                && !plc.saveWithoutMetadata().contains("flash"), "Flash lost on recompile or retained after null");
+        h.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty")
+    public static void flashCountsContainerOverhead(GameTestHelper h) {
+        // One string field named x costs seven bytes besides its text in an unnamed compound payload.
+        Plc plc = start(h, h.absolutePos(new BlockPos(2, 2, 2)), """
+                flash = {x: 'a'.repeat(1017)};
+                flash.x += 'b';
+                flash = {x: 'c'.repeat(1018)};
+                size = flash.x.length;
+                """);
+        plc.tick();
+        h.assertTrue(plc.stop == Plc.Stop.END && plc.getExecutionData().getInt("size") == 1017
+                && plc.saveWithoutMetadata().getCompound("flash").getString("x").equals("a".repeat(1017)),
+                "Expected the last valid 1024-byte object: " + plc.error);
+        h.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty")
+    public static void flashContainerWritesAreAtomic(GameTestHelper h) {
+        Plc plc = start(h, h.absolutePos(new BlockPos(2, 2, 2)), """
+                flash = {values: [1], count: 0};
+                flash.count++;
+                flash.values.push(2);
+                flash.values.push('x'.repeat(1024));
+                flash.extra = 'x'.repeat(1024);
+                flash.values.length = 65535;
+                flash = {fn: x => x};
+                yield;
+                function change(a) { yield; a[0] = 'x'.repeat(1024); a[1]++; }
+                change(flash.values);
+                result = flash.values.join(',') + '/' + flash.count;
+                """);
+        plc.tick();
+        h.assertTrue(plc.stop == Plc.Stop.YIELD && !plc.getExecutionData().getCompound("flash").contains("extra"),
+                "Oversized member write changed flash or interrupted the script: " + plc.error);
+        plc.tick();
+        h.assertTrue(plc.stop == Plc.Stop.YIELD, "Expected a suspended reference to flash");
+        plc.load(plc.saveWithoutMetadata());
+        plc.tick();
+        h.assertTrue(plc.stop == Plc.Stop.END && plc.getExecutionData().getString("result").equals("1,3/1"),
+                "Array or aliased writes bypassed the limit or lost a valid edit: " + plc.error);
+        h.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty")
+    public static void flashInsideFunctionArguments(GameTestHelper h) {
+        Plc plc = start(h, h.absolutePos(new BlockPos(2, 2, 2)), """
+                flash = {a: [1]};
+                function change(obj, list) {
+                    obj.inner.big = 'x'.repeat(1100);
+                    flash.big = 'x'.repeat(1100);
+                    list.push(2);
+                }
+                change({inner: flash}, flash.a);
+                result = flash.a.join(',');
+                """);
+        for (int i = 0; i < 3 && plc.stop != Plc.Stop.END; i++) plc.tick();
+        h.assertTrue(plc.stop == Plc.Stop.END && !plc.saveWithoutMetadata().getCompound("flash").contains("big")
+                && plc.getExecutionData().getString("result").equals("1,2"),
+                "A rejected write leaked through a wrapper or detached the original list: " + plc.error);
+        h.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty")
     public static void memoryOverflowPausesUntilReset(GameTestHelper h) {
         Plc plc = start(h, h.absolutePos(new BlockPos(2, 2, 2)), """
+                flash = 0;
                 PIN[0] = 4;
                 yield;
                 PIN[0] = 13;
@@ -61,6 +156,8 @@ public final class PlcPersistenceGameTests {
         h.assertTrue(plc.paused() && plc.error.equals(error) && !plc.hasProgram(), "Fault resumed");
         plc.control(PlcMenu.RESET);
         h.assertTrue(plc.paused() && plc.error.isEmpty() && plc.hasProgram(), "Reset failed");
+        h.assertTrue(plc.getExecutionData().contains("flash") && plc.getExecutionData().getInt("flash") == 0,
+                "Fault, reload or reset discarded a zero in flash");
         h.succeed();
     }
 
@@ -81,6 +178,7 @@ public final class PlcPersistenceGameTests {
         int x = pos.getX() >> 4, z = pos.getZ() >> 4;
         level.setChunkForced(x, z, true);
         Plc original = start(h, pos, """
+                flash = (flash ?? 0) + 1;
                 scans = (scans ?? 0) + 1;
                 data = [2, 3];
                 function sum() {
@@ -102,6 +200,7 @@ public final class PlcPersistenceGameTests {
                         h.assertTrue(fresh != null && fresh != original && fresh.paused()
                                 && fresh.stop == Plc.Stop.YIELD && fresh.lastLine == original.lastLine,
                                 "Suspended PLC did not reload at yield");
+                        h.assertTrue(fresh.getExecutionData().getInt("flash") == 1, "Chunk unload lost flash");
                         fresh.control(PlcMenu.RUN);
                         int yields = 0;
                         for (int i = 0; i < 10 && fresh.stop != Plc.Stop.END; i++) {

@@ -16,8 +16,8 @@ final class PlcHelp {
 
     static final List<Page> PAGES = List.of(
             new Page("intro"), new Page("inverter"), new Page("pin"), new Page("yield"),
-            new Page("types"), new Page("functions"), new Page("debug"), new Page("budget"),
-            new Page("faces"));
+            new Page("types"), new Page("flash"), new Page("functions"), new Page("debug"),
+            new Page("budget"), new Page("faces"));
 
     static String prompt() {
         var text = new StringBuilder(tr("agent", Plc.codeLimit())).append('\n');

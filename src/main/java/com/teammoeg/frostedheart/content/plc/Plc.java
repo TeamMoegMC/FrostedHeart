@@ -18,6 +18,7 @@ import net.minecraftforge.energy.EnergyStorage;
 import net.minecraftforge.energy.IEnergyStorage;
 import net.minecraft.nbt.*;
 import com.teammoeg.chorda.block.entity.CBlockEntity;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import com.teammoeg.chorda.block.entity.CTickableBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -222,8 +223,29 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
         program = null;
         resume = null;
         pending.clear();
-        globals.getAllKeys().clear();
+        clearVariables();
         globals.put("PIN", new ListTag());
+    }
+
+    /** Reset the VM without erasing the block's nonvolatile value. */
+    private void clearVariables() {
+        Tag flash = globals.get("flash");
+        globals.getAllKeys().clear();
+        if (!ScriptValues.empty(flash)) globals.put("flash", flash);
+    }
+
+    private void writeFlash(Tag value) {
+        if (ScriptValues.empty(value)) globals.remove("flash");
+        else if (PlcFlash.fits(value)) globals.put("flash", value.copy());
+    }
+
+    /** An empty PLC must have exactly the same item tags as a newly crafted one. */
+    void saveFlashTo(ItemStack stack) {
+        Tag flash = globals.get("flash");
+        if (ScriptValues.empty(flash)) return;
+        CompoundTag tag = new CompoundTag();
+        tag.put("flash", flash.copy());
+        BlockItem.setBlockEntityData(stack, getType(), tag);
     }
 
     private void sample(int index, int value) {
@@ -231,6 +253,21 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
     }
 
     private void write(String path, Tag value) {
+        if (path.equals("flash")) {
+            writeFlash(value);
+            return;
+        }
+        if (path.startsWith("flash[")) {
+            var keys = ScriptExpression.path(this, path);
+            Tag flash = globals.get("flash");
+            var members = keys.subList(1, keys.size());
+            if (ScriptValues.empty(flash)) {
+                var object = new CompoundTag();
+                ScriptEnvironment.super.assignProperty(object, members, value);
+                writeFlash(object);
+            } else assignProperty(flash, members, value);
+            return;
+        }
         if (!path.equals("PIN") && !path.startsWith("PIN[")) {
             ScriptExpression.assign(this, path, value);
             return;
@@ -245,6 +282,33 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
         pending.set(index);
     }
 
+    @Override public void assignProperty(Tag parent, List<String> keys, Tag value) {
+        Tag flash = globals.get("flash");
+        if (flash instanceof CompoundTag || flash instanceof ListTag) {
+            // A parameter can be a temporary object containing a reference to part of flash.
+            int i = 0;
+            while (i < keys.size() - 1) {
+                Tag child = property(parent, keys.get(i));
+                if (ScriptValues.empty(child)) break;
+                parent = child;
+                i++;
+            }
+            if (i > 0) keys = keys.subList(i, keys.size());
+            if (PlcFlash.contains(flash, parent)) {
+                editFlash(flash, parent, keys, value);
+                return;
+            }
+        }
+        ScriptEnvironment.super.assignProperty(parent, keys, value);
+    }
+
+    private void editFlash(Tag flash, Tag parent, List<String> keys, Tag value) {
+        PlcFlash.edit(flash, parent, () -> {
+            ScriptEnvironment.super.assignProperty(parent, keys, value);
+            return null;
+        });
+    }
+
     @Override public Tag call(String name, List<Tag> args) {
         return switch (name) {
             case "time" -> LongTag.valueOf(WorldClimate.getSec(level));
@@ -254,8 +318,16 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
         };
     }
 
-    public Tag callMethod(Tag receiver, String name, List<Tag> args) {
+    @Override public Tag callMethod(Tag receiver, String name, List<Tag> args) {
         if (receiver == globals.get("PIN")) throw new ScriptException("pin_access");
+        if (receiver instanceof ListTag && switch (name) {
+            case "push", "unshift", "splice", "fill", "copyWithin" -> true;
+            default -> false;
+        }) {
+            Tag flash = globals.get("flash");
+            if (PlcFlash.contains(flash, receiver))
+                return PlcFlash.edit(flash, receiver, () -> ScriptEnvironment.super.callMethod(receiver, name, args));
+        }
         return ScriptEnvironment.super.callMethod(receiver, name, args);
     }
 
@@ -328,7 +400,7 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
             paused = true;
             requestedSteps = 0;
             resume = null;
-            globals.getAllKeys().clear();
+            clearVariables();
             pending.clear();
             program = null;
             error = PlcSource.message(ex);
@@ -344,6 +416,8 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
     /** Save the VM and both output stages at the same tick boundary, only on disk. */
     @Override public void writeCustomNBT(CompoundTag tag, boolean descPacket) {
         if (descPacket) return;
+        Tag flash = globals.get("flash");
+        if (!ScriptValues.empty(flash)) tag.put("flash", flash.copy());
         tag.putInt("energyCredit", buffer.credit);
         tag.putInt("energy", buffer.getEnergyStored());
         tag.putBoolean("paused", paused);
@@ -376,6 +450,8 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
         error = PlcSource.message(tag.getString("error"));
         if (level != null && level.isClientSide) return;
         configure(PlcSource.unpack(tag.getCompound("plc")));
+        globals.remove("flash");
+        writeFlash(tag.get("flash"));
         lastUpdate = tag.contains("lastUpdate") ? tag.getLong("lastUpdate") : -1;
         byte[] outputs = tag.getByteArray("outputs");
         for (int i = 0; i < Math.min(outputs.length, links.length); i++) {
@@ -401,7 +477,11 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
         }
         if (program != null && tag.contains("state", Tag.TAG_BYTE_ARRAY)) {
             try {
+                Tag flash = globals.get("flash");
                 resume = program.restoreState(tag.getByteArray("state"), this);
+                // Keep aliases in suspended frames when the snapshot matches the independent block value.
+                if (flash == null) globals.remove("flash");
+                else if (!flash.equals(globals.get("flash"))) globals.put("flash", flash);
                 pending.or(BitSet.valueOf(tag.getByteArray("pending")));
                 return;
             } catch (RuntimeException | StackOverflowError ex) {

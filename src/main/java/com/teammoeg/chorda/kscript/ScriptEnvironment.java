@@ -17,6 +17,12 @@ public interface ScriptEnvironment extends IEnvironment {
 
     default Tag resolve(String name) { return getExecutionData().get(name); }
     default Tag property(Tag parent, String key) { return ScriptValues.read(parent, key); }
+
+    /** Function parameters can refer to host-owned containers. Respect host write limits through aliases too. */
+    default void assignProperty(Tag parent, List<String> keys, Tag value) {
+        ScriptExpression.assign(parent, keys, value, variableMemoryLimit());
+    }
+
     /** Dispatch only methods explicitly exposed by the host. The receiver is the original script value. */
     default Tag callMethod(Tag receiver, String name, List<Tag> args) {
         if (receiver instanceof NumericTag n) return ScriptNumbers.format(n.getAsDouble(), name, args);

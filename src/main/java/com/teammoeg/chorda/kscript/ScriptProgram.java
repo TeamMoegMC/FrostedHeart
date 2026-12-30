@@ -172,7 +172,7 @@ public final class ScriptProgram {
             }
             if (owner != null && (owner.local || value instanceof Function)) {
                 if (keys.size() == 1) owner.bindings.put(name, value == null ? ScriptValues.nil() : value.copy());
-                else ScriptExpression.assign(owner.bindings.get(name), keys.subList(1, keys.size()), value, host.variableMemoryLimit());
+                else host.assignProperty(owner.bindings.get(name), keys.subList(1, keys.size()), value);
             } else {
                 if (owner != null) owner.bindings.remove(name);
                 writer.accept(path, value);

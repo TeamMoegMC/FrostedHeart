@@ -8,11 +8,15 @@ import net.minecraftforge.network.NetworkHooks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.*;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.entity.*;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.storage.loot.LootParams;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.world.phys.BlockHitResult;
+import java.util.List;
 
 /** Server-ticked wireless controller. */
 public class PlcBlock extends CBlock implements CEntityBlock<Plc> {
@@ -21,6 +25,15 @@ public class PlcBlock extends CBlock implements CEntityBlock<Plc> {
     @Override
     public java.util.function.Supplier<BlockEntityType<Plc>> getBlock() {
         return FHBlockEntityTypes.PLC;
+    }
+
+    /** Keep the loot table's normal drops. Only the PLC item carries its flash to the next placement. */
+    @Override public List<ItemStack> getDrops(BlockState state, LootParams.Builder params) {
+        List<ItemStack> drops = super.getDrops(state, params);
+        if (params.getOptionalParameter(LootContextParams.BLOCK_ENTITY) instanceof Plc plc)
+            for (ItemStack drop : drops)
+                if (drop.is(asItem())) plc.saveFlashTo(drop);
+        return drops;
     }
 
     @Override

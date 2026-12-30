@@ -2,7 +2,7 @@
 
 PLC 是面向玩家的自动化功能方块，目前处于测试阶段。玩家可以用 KScript 读取 Create 无线红石信号，按自定义逻辑控制设备。
 
-状态为源码核对，2026-12-27。范围为 `frostedheart:plc` 的 `Plc.tick`、`Plc.call`、`ScriptNumbers`、`ScriptBuiltins`、`ScriptMemory`、`Plc.writeCustomNBT`、`Plc.readCustomNBT`、`PlcFaces`、`PlcMenu`、`PlcScreen` 和 `FHConfig.Server`。
+状态为源码核对，2026-12-30。范围为 `frostedheart:plc` 的 `Plc.tick`、`Plc.call`、`PlcFlash`、`PlcBlock.getDrops`、`ScriptNumbers`、`ScriptBuiltins`、`ScriptMemory`、`Plc.writeCustomNBT`、`Plc.readCustomNBT`、`PlcFaces`、`PlcMenu`、`PlcScreen` 和 `FHConfig.Server`。
 
 每台 PLC 的 Plc.Buffer 可从六面接收最多 200 FE，按 energy 字段存盘。每个服务端 tick 依次检查六面紧邻的已加载 PLC，向电量较低者转移差值的一半（向下取整）。暂停或无程序时也分电。外部设备不能抽取 FE，每次执行前 8 条指令免费，之后按实际执行量每条消耗 1/16 FE。Plc.Buffer.charge 将已扣整 FE 的剩余额度存入 energyCredit（0–15）。电量不足时缩减当刻指令预算，余下指令下一刻续跑。无电时每刻仍能执行 8 条，调试单步免费。
 
@@ -10,7 +10,7 @@ PLC 是面向玩家的自动化功能方块，目前处于测试阶段。玩家�
 
 PIN[0] 到 PIN[31] 每 tick 采样。写入截为整数并限制到 0–15，覆盖采样值，直到 yield 或结束才提交。每台 PLC 共用世界配置 `plcOutputIntervalTicks`（默认 4 游戏刻，最小 1）。首次变化立即发送，之后由 `Plc.flushOutputs()` 在间隔到期时批量发送各频道最后提交的值，暂停期间也会发送。恢复原值则取消发送。输出保持到改写，可干扰输入。预算耗尽保留待发送值。yield 后续跑，结束后下一 tick 从头执行。世界配置 plcMaxInstructions 默认 128，范围 8–65536，向下取 8 的倍数。
 
-帮助页由 PlcHelp 提供九页教程，从 JS 写法讲到 PIN、yield、回调和指令预算。「复制 Agent 提示词」附带语言说明、示例和 API 清单，粘贴后可补充频道与时序要求。「打开 API 参考」会在当前游戏目录生成 plc-api.html。复制成功提示持续 2.5 秒，切换页签时提前清除，随后恢复原状态。
+帮助页由 PlcHelp 提供十页教程，从 JS 写法讲到 PIN、yield、回调和指令预算。「复制 Agent 提示词」附带语言说明、示例和 API 清单，粘贴后可补充频道与时序要求。「打开 API 参考」会在当前游戏目录生成 plc-api.html。复制成功提示持续 2.5 秒，切换页签时提前清除，随后恢复原状态。
 
 脚本页左侧按源码行显示行号，自动折行的续行不重复编号。右侧预留滚动条空间。下方预算滑块每档 8 条指令，聚焦后可用左右方向键调节。
 
@@ -20,7 +20,7 @@ PlcScreen 使用 Chorda CUIMenuScreenWrapper 和 PrimaryLayer 管理三个页签
 
 IO 页悬停 PIN 编号或频道格可查看服务器同步的输入与已发送输出。标签上方青条代表输入，下方金条代表输出，每格 1 级。底色按两者最大值从灰色渐变到红色。读数对应已应用频道，未提交的脚本写入不计入输出。
 
-脚本页控制已应用的程序。暂停保留当前执行位置、缓存和输出，运行继续执行。步进自动暂停，每次请求在一个服务器 tick 内执行一条虚拟机指令，遇到 yield 或结束才提交。重置清空运行状态和输出，保留配置并暂停。每次编译并应用成功后默认暂停，点击运行或步进开始执行。
+脚本页控制已应用的程序。暂停保留当前执行位置、缓存和输出，运行继续执行。步进自动暂停，每次请求在一个服务器 tick 内执行一条虚拟机指令，遇到 yield 或结束才提交。重置清空运行状态和输出，保留配置和 `flash` 并暂停。每次编译并应用成功后默认暂停，点击运行或步进开始执行。
 
 编辑器以金色高亮最近执行的语句行号，运行异常用红色。下方显示停止原因与行号。草稿与已应用代码不同会隐藏行标，重置或重新应用后清除。按语句起始行定位，自动折行不增加源码行号。
 
@@ -30,11 +30,19 @@ IO 页悬停 PIN 编号或频道格可查看服务器同步的输入与已发送
 
 PLC 使用 Chorda 的 CBlock、CEntityBlock、CBlockEntity、CTickableBlockEntity 和 CBlockEntityMenu。**变量、调用栈和未提交的写入只保存在服务端，不向客户端同步。** `Plc.writeCustomNBT` 在 `descPacket` 为真时直接返回，区块初始同步和方块更新包均不携带 PLC 数据。`PlcMenu` 只同步源码、频道、预算、错误、调试状态及已采样的输入和已发送的输出。回归测试见 `PlcPersistenceGameTests.executionStateStaysOnServer`。
 
+## 持久变量 `flash`
+
+每台 PLC 的全局变量 `flash` 初始为 `null`。直接写 `flash = (flash ?? 0) + 1;` 就能累计执行次数。写入立即生效，无需等到 `yield`。重置、重新应用代码、清空程序和重新加载世界都保留它。「复制配置」不包含它。
+
+容量为 1 KiB（1024 字节）。顶层字符串按 UTF-8 字节数计，数组和对象按未压缩的 NBT 值大小计，包含键名和数组元素的封装。可保存数字、字符串、数组和对象，函数依赖原程序，无法持久化。超限写入整次忽略，脚本继续执行，读取仍得到上一次成功写入的值。PLC 的运行内存限制仍适用于计算写入值时创建的数据。
+
+`Plc.writeCustomNBT` 在方块实体的 `flash` 字段单独保存该值。`PlcBlock.getDrops` 将它写入掉落物的 `BlockEntityTag.flash`，放置时由 `Plc.readCustomNBT` 恢复。执行 `flash = null;` 会移除该字段，之后拆下的 PLC 不带额外标签，可与新 PLC 堆叠。数字 `0` 和空字符串仍然占用 flash。
+
 ## 区块卸载和存档
 
 正常结束或顶层 `return` 后，PLC 保留全局数据，下一轮从头执行。每轮都会执行初始化语句，例如 `let count = (count ?? 0) + 1;` 会累加，`let count = 0;` 会覆盖旧值。局部变量只在各自的作用域内有效。
 
-区块卸载期间 PLC 不运行，加载时也不补跑。重新加载区块或打开世界后，原本在运行的 PLC 自动继续，暂停的 PLC 在原处等待。重置或成功应用配置会清空变量、进度和输出。掉落物和「复制配置」都不携带运行状态。
+区块卸载期间 PLC 不运行，加载时也不补跑。重新加载区块或打开世界后，原本在运行的 PLC 自动继续，暂停的 PLC 在原处等待。重置或成功应用配置会清空普通变量、进度和输出，保留 `flash`。掉落物和「复制配置」都不携带运行状态。
 
 - `Plc.writeCustomNBT` 在服务端存盘时调用 `ScriptProgram.saveState`。字段 `state` 在同一份 KScript 快照里保存全局数据和可选的调用栈、闭包、循环游标及表达式进度。`paused`、`stop` 和 `line` 保存运行模式、停止原因和源码位置。免费指令也会标记区块需要保存。
 - `outputs` 每频道一字节，低四位为已发送强度，高四位为已提交的目标强度。`lastUpdate` 记录上次发送的游戏刻，重载时仍遵循发送间隔。`pending` 标记尚未提交的 PIN 写入，其值在快照中。未写入的 PIN 继续采样当前网络。`ports` 保存六面文本、最后收到的消息和写入草稿。
@@ -93,7 +101,7 @@ while (true) {
 
 PLC 使用遗迹机器系列的 16×16 贴图。南北面为波形面板，东西面为端子，底面复用 general_machine_top。物品继承方块模型。
 
-界面、九页教程、Agent 提示词和离线参考的译文位于 assets/frostedheart/lang/{zh_cn,en_us}/plc.json。API 示例共用 PlcHelp.java 中的代码，每节说明按从 0 开始的示例下标对应。增删示例时须同步调整两份译文。
+界面、十页教程、Agent 提示词和离线参考的译文位于 assets/frostedheart/lang/{zh_cn,en_us}/plc.json。API 示例共用 PlcHelp.java 中的代码，每节说明按从 0 开始的示例下标对应。增删示例时须同步调整两份译文。
 
 ## 六面文本和 Create 显示连接器
 
@@ -106,7 +114,7 @@ PLC 使用遗迹机器系列的 16×16 贴图。南北面为波形面板，东�
 
 工作台配方 `frostedheart:crafting/plc` 由 FH 提供。上排两侧放无线红石信号终端，中排两侧放铜线圈、中央放精密构件，下排中央放安山机壳，产出 1 台 PLC。
 
-PLC 属于 `#frostedheart:machines/metal`，用镐子挖掘掉落自身。掉落物不带程序、频道和电量，拆除前可用「复制配置」保存。
+PLC 属于 `#frostedheart:machines/metal`，用镐子挖掘掉落自身。掉落物仅保留非空的 `flash`，不带程序、频道和电量。拆除前可用「复制配置」保存。
 
 代码编辑器中，Tab 插入两个空格，选中多行后按 Tab 可整体缩进，Shift+Tab 减少一级缩进。Enter 继承当前行缩进，在左花括号后增加一级，在一对花括号之间换行会将右花括号移到单独一行。
 
