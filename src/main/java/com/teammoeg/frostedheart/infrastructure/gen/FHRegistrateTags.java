@@ -70,6 +70,7 @@ public class FHRegistrateTags {
     private static void genBlockTags(RegistrateTagsProvider<Block> provIn) {
         FHTagGen.FHTagsProvider<Block> prov = new FHTagGen.FHTagsProvider<>(provIn, Block::builtInRegistryHolder);
         prov.tag(FHTags.Blocks.CROP.tag).addTag(BlockTags.SAPLINGS).addTag(BlockTags.CROPS);
+        prov.tag(FHTags.Blocks.STATIC_FIRE_RADIATORS.tag).add(Blocks.FIRE, Blocks.SOUL_FIRE);
         
         prov.tag(FHTags.Blocks.TOWN_DECORATIONS.tag).add(Blocks.FLOWER_POT, Blocks.LANTERN, Blocks.SOUL_LANTERN,
                 Blocks.CAMPFIRE, Blocks.SOUL_CAMPFIRE, Blocks.ENCHANTING_TABLE, Blocks.ANVIL, Blocks.CHIPPED_ANVIL,
@@ -81,6 +82,7 @@ public class FHRegistrateTags {
                 Blocks.JUKEBOX, FRContents.Blocks.EXPERIMENT_TABLE.get())
                 .addTag(BlockTags.FLOWER_POTS).addTag(BlockTags.CANDLES).addTag(BlockTags.BANNERS);
         prov.tag(FHTags.Blocks.TOWN_FURNITURE.tag)
+        .add(com.teammoeg.frostedheart.bootstrap.common.FHBlocks.WARDROBE.get())
         .addTag(FHTags.Blocks.TOWN_DECORATIONS.tag)
         .addTag(BlockTags.BEDS);
         

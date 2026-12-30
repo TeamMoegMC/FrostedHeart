@@ -10,6 +10,8 @@
 
 普通工作台上排三块铸铁板，中排两根铸铁杆夹工作台，下排两端各一块铸铁锭。一次制成 9 块 `frostedheart:cast_iron_assembly_table`。在同一高度铺成 3×3 正方形，放好最后一块时中央自动出现夹具。九块台板各占一格，只有中央夹具有方块实体。相邻的完整台面各自独立。
 
+拼合台面使用 `cast_table.png` 左上角 48×48 区域（64×64 图集，模型 UV 从 0 到 12）。`build.gradle` 的 `assemblyTableTops` 在 `processResources` 时调用 `nineSliceTops`，按行生成西北角到东南角的 `top_0` 至 `top_8`。方块状态用 multipart 将不旋转的顶面叠到对应的支架模型上。独立台 `slot=9` 仍使用 `item` 模型。更换贴图时请保持台面区域比例，右侧和底部留给支架和独立台。
+
 中央放对应金属锭做飞轮。做引擎时先放活塞杆，再用第一块板确定材质。铸铁杆可以配青铜板或铸铁板，钢杆配钢板。每次右键放一件。看向台面时，只有已放材料唯一确定配方才显示本阶段缺少的材料虚影。手里拿的物品和队伍解锁情况都不参与这一步判断。瞄准可以加工的零件，准星右上方只显示下一件工具。按图标用锤子或扳手右键。每次有效操作对可损耗工具调用一次 1 点耐久消耗。相同顺序组可交错操作，最后一步把零件并入中央。空手右键中央取成品。工作台无自动化物品接口，拒绝 Forge FakePlayer。
 
 | 设备 | 材料 | 步骤 |
@@ -37,4 +39,4 @@
 
 装配台无单独研究。[蒸汽动力](knowledge/steam-power.md)演算后临时开放青铜两件，定稿后可手工装配或动力合成三种材质的六件设备。使用材料或工具时检查本队 `ResearchHooks.canUseRecipe`。完成时调用 `SteamTrial.crafted`，试制记录和动力合成器共用，装好设备后仍须真正带动同轮飞轮。
 
-Forge 测试使用 `-PgameTestNamespaces=frostedheart_assembly,frostedresearch_steam`，见 [HandAssemblyGameTests](../src/gametest/java/com/teammoeg/frostedresearch/knowledge/HandAssemblyGameTests.java)。
+Forge 测试使用 `-PgameTestNamespaces=frostedheart_assembly,frostedresearch_steam`，见 [HandAssemblyGameTests](../src/gametest/suites/research/com/teammoeg/frostedresearch/knowledge/HandAssemblyGameTests.java)。

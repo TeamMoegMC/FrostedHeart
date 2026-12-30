@@ -47,13 +47,13 @@ public record C2SScenarioCookies(int id,CompoundTag tag) implements CMessage{
 	public void handle(Supplier<Context> context) {
 		context.get().enqueueWork(()->{
 			ScenarioConductor scenario=FHScenario.get(context.get().getSender());
-			IScenarioVaribles data=scenario.getContext().getVarData();
+			Act act = scenario.pending(id, RunStatus.WAITNETWORK);
+            if (act == null || tag == null) return;
+            IScenarioVaribles data=scenario.getContext().getVarData();
 			for(String s:tag.getAllKeys()) {
 				data.setPath("client."+s, tag.get(s));
 			}
-			Act act=scenario.getById(id);
-			if(act!=null)
-				act.setStatusIf(RunStatus.WAITNETWORK, RunStatus.RUNNING);
+			act.setStatus(RunStatus.RUNNING);
 			
 		});
 		context.get().setPacketHandled(true);

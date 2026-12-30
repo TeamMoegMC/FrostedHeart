@@ -1,0 +1,9 @@
+{
+  "type": "frostedheart:station_supply",
+  "station": "columbiat",
+  "price": 110,
+  "stock": 10,
+  "prefabs": {
+    "frostedheart:observatory@1": 1
+  }
+}

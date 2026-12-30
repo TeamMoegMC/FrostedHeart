@@ -8,8 +8,9 @@ Plants: every block with plant temperature data, except ground and animal blocks
 spreading or growth. Written to src/main/resources/data/frostedheart/tags/blocks/plant_temperature.json.
 
 Items or blocks from mods other than Minecraft and Frosted Heart are optional entries, so a pack without that mod
-still loads. Run it after changing the diet values or the plant temperature data under src/generated/resources;
-NutritionTagGameTests and PlantTemperatureTagGameTests fail when the tags and the loaded data disagree.
+still loads. Run it after changing the diet values or the plant temperature data, whether datagen wrote them to
+src/generated/resources or they were written by hand in src/main/resources; NutritionTagGameTests and
+PlantTemperatureTagGameTests fail when the tags and the loaded data disagree.
 
     python3 Scripts/derived_tags.py
 """
@@ -18,7 +19,7 @@ import json
 import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-GENERATED = os.path.join(ROOT, "src/generated/resources/data/frostedheart/recipes")
+RECIPES = [os.path.join(ROOT, folder, "data/frostedheart/recipes") for folder in ("src/generated/resources", "src/main/resources")]
 TAGS = os.path.join(ROOT, "src/main/resources/data/frostedheart/tags")
 CHANNELS = ("carbohydrate", "protein", "vegetable", "fat")
 SHARE = 0.25
@@ -41,9 +42,10 @@ def write(path, ids):
 
 
 def recipes(folder):
-    for path in sorted(glob.glob(os.path.join(GENERATED, folder, "**", "*.json"), recursive=True)):
-        with open(path, encoding="utf-8") as f:
-            yield json.load(f)
+    for root in RECIPES:
+        for path in sorted(glob.glob(os.path.join(root, folder, "**", "*.json"), recursive=True)):
+            with open(path, encoding="utf-8") as f:
+                yield json.load(f)
 
 
 def nutrition():

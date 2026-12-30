@@ -38,6 +38,10 @@ import net.minecraftforge.registries.RegistryObject;
 public class FHEntityTypes {
     public static final DeferredRegister<EntityType<?>> ENTITY_TYPES = DeferredRegister.create(ForgeRegistries.ENTITY_TYPES, FHMain.MODID);
 
+    public static final RegistryObject<EntityType<com.teammoeg.frostedheart.content.space.airdrop.SupplyAirdropEntity>> SUPPLY_AIRDROP = ENTITY_TYPES.register("supply_airdrop",
+        () -> EntityType.Builder.<com.teammoeg.frostedheart.content.space.airdrop.SupplyAirdropEntity>of(com.teammoeg.frostedheart.content.space.airdrop.SupplyAirdropEntity::new,MobCategory.MISC)
+            .sized(1.0F,1.0F).fireImmune().clientTrackingRange(8).updateInterval(2).build("frostedheart:supply_airdrop"));
+
     public static final RegistryObject<EntityType<WanderingRefugee>> WANDERING_REFUGEE = ENTITY_TYPES.register("wandering_refugee",
             () -> EntityType.Builder.<WanderingRefugee>of(WanderingRefugee::new, MobCategory.CREATURE)
                     .sized(0.6F, 1.95F).clientTrackingRange(10)

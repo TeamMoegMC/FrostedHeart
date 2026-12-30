@@ -22,10 +22,7 @@ package com.teammoeg.frostedheart.content.scenario.commands;
 import com.teammoeg.frostedheart.content.scenario.FHScenario;
 import com.teammoeg.frostedheart.content.scenario.Param;
 import com.teammoeg.frostedheart.content.scenario.runner.ScenarioCommandContext;
-import com.teammoeg.frostedheart.content.scenario.runner.target.ExecuteTarget;
-import com.teammoeg.frostedheart.content.scenario.runner.target.SingleExecuteTargetTrigger;
 
-import dev.ftb.mods.ftbquests.api.FTBQuestsAPI;
 import dev.ftb.mods.ftbquests.quest.BaseQuestFile;
 import dev.ftb.mods.ftbquests.quest.Quest;
 import dev.ftb.mods.ftbquests.quest.ServerQuestFile;
@@ -34,34 +31,6 @@ import dev.ftb.mods.ftbquests.quest.task.Task;
 import dev.ftb.mods.ftbquests.util.ProgressChange;
 
 public class FTBQCommands {
-	public void waitquestComplete(ScenarioCommandContext runner,@Param("s")String s,@Param("l")String l,@Param("q")String q) {
-		BaseQuestFile qf=FTBQuestsAPI.api().getQuestFile(false);
-		Quest quest=qf.getQuest(BaseQuestFile.parseCodeString(q));
-		runner.thread().addTrigger(new SingleExecuteTargetTrigger(r-> quest.isCompletedRaw(ServerQuestFile.INSTANCE.getOrCreateTeamData(r.player()))),new ExecuteTarget(s,l));
-	}
-	public void waittaskComplete(ScenarioCommandContext runner,@Param("s")String s,@Param("l")String l,@Param("q")String q,@Param("t")int t) {
-		BaseQuestFile qf=FTBQuestsAPI.api().getQuestFile(false);
-		Quest quest=qf.getQuest(BaseQuestFile.parseCodeString(q));
-		Task tsk=quest.getTasksAsList().get(t);
-		runner.thread().addTrigger(new SingleExecuteTargetTrigger(r-> tsk.isCompletedRaw(ServerQuestFile.INSTANCE.getOrCreateTeamData(r.player()))),new ExecuteTarget(s,l));
-	}
-	public void waittaskCompleteShow(ScenarioCommandContext runner,@Param("s")String s,@Param("l")String l,@Param("q")String q,@Param("t")int t) {
-		//System.out.println("wtcs");
-		BaseQuestFile qf=FTBQuestsAPI.api().getQuestFile(false);
-		Quest quest=qf.getQuest(BaseQuestFile.parseCodeString(q));
-		Task tsk=quest.getTasksAsList().get(t);
-		FHScenario.callClientCommand("showTask", runner, "q",q,"t",""+t);
-		runner.thread().addTrigger(new SingleExecuteTargetTrigger(r->{
-			TeamData td=ServerQuestFile.INSTANCE.getOrCreateTeamData(r.player());
-            return td.isCompleted(tsk);
-		}),new ExecuteTarget(s,l));
-		
-	}
-	public void waitquestStart(ScenarioCommandContext runner,@Param("s")String s,@Param("l")String l,@Param("q")String q) {
-		BaseQuestFile qf=FTBQuestsAPI.api().getQuestFile(false);
-		Quest quest=qf.getQuest(BaseQuestFile.parseCodeString(q));
-		runner.thread().addTrigger(new SingleExecuteTargetTrigger(r-> qf.getOrCreateTeamData(r.player()).canStartTasks(quest)),new ExecuteTarget(s,l));
-	}
 	public void completequest(ScenarioCommandContext runner,@Param("q")String q) {
 		Quest quest=ServerQuestFile.INSTANCE.getQuest(BaseQuestFile.parseCodeString(q));
 		TeamData td=ServerQuestFile.INSTANCE.getOrCreateTeamData(runner.context().player());

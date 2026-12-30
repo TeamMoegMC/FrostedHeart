@@ -39,14 +39,9 @@ import com.teammoeg.frostedheart.content.town.model.TownResidentCareModel;
 import com.teammoeg.frostedheart.content.town.resident.Resident;
 import com.teammoeg.frostedheart.content.town.resident.ResidentNutrition;
 import com.teammoeg.frostedheart.content.town.resident.ResidentPublicMenuModel;
-import com.teammoeg.frostedheart.content.town.resource.ItemResourceAttribute;
-import com.teammoeg.frostedheart.content.town.resource.ItemResourceType;
 import com.teammoeg.frostedheart.content.town.resource.ItemStackResourceKey;
 import com.teammoeg.frostedheart.content.town.resource.TeamTownResourceHolder;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionType;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActionResults;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActions;
+import com.teammoeg.frostedheart.content.town.resource.TownDemand;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 
 import net.minecraft.server.level.ServerLevel;
@@ -84,18 +79,18 @@ public final class TownHousingMealService {
                         law, FHConfig.SERVER.TOWN.RESIDENT_RULES.residentialCareScoreBand.get()));
         List<TownFoodAllocationModel.Household<Resident, HouseBuilding>> households =
                 households(town, housingPlan, careOrder);
+        List<FoodCandidate> candidates = foodCandidates(holder, world);
         TownFoodAllocationModel.Plan<Resident> rationPlan = TownFoodAllocationModel.plan(
                 households,
-                holder.get(ItemResourceType.RESIDENT_FOOD_LEVEL),
+                candidates.stream().mapToDouble(c -> c.itemAmount * c.foodUnitsPerItem).sum(),
                 ration,
                 residents -> residents.stream().sorted(careOrder).toList());
 
-        List<FoodCandidate> candidates = foodCandidates(holder, world);
         List<ResidentPublicMenuModel.Group<HouseBuilding>> menuGroups = households.stream()
                 .map(household -> menuGroup(household, rationPlan.allocations()))
                 .toList();
         List<ResidentPublicMenuModel.Candidate<ItemStackResourceKey>> modelCandidates =
-                candidates.stream().map(FoodCandidate::asModelCandidate).toList();
+                candidates.stream().map(c -> c.asModelCandidate(holder.demands.priority(TownDemand.FOOD, c.item))).toList();
         List<ResidentPublicMenuModel.GroupPlan<HouseBuilding, ItemStackResourceKey>> plannedMenus =
                 ResidentPublicMenuModel.planInPriorityOrder(
                         menuGroups, config.residentNutritionMealSelectionChunks.get(),
@@ -237,19 +232,9 @@ public final class TownHousingMealService {
 			TeamTownResourceHolder holder,
 			ServerLevel world
 	) {
-        Map<ItemStackResourceKey, FoodCandidate> byItem = new LinkedHashMap<>();
-        for (int tier = ItemResourceType.RESIDENT_FOOD_LEVEL.getMaxLevel(); tier >= 0; tier--) {
-            int foodLevel = tier;
-            ItemResourceAttribute attribute = ItemResourceType.RESIDENT_FOOD_LEVEL
-                    .generateAttribute(tier);
-            for (Map.Entry<ItemStackResourceKey, Double> entry
-                    : holder.getAllItemsByResourceAttribute(attribute).entrySet()) {
-				byItem.computeIfAbsent(entry.getKey(), item -> createCandidate(
-						item, foodLevel, entry.getValue(),
-						TeamTownResourceHolder.getResourceAmount(item, attribute), world));
-            }
-        }
-        return new ArrayList<>(byItem.values());
+        return TownDemand.FOOD.supplies(holder).stream()
+                .map(s -> createCandidate(s.key(), s.tier(), s.items(), s.unitsPerItem(), world))
+                .toList();
     }
 
     private static Menu consumeHouseMenu(
@@ -263,19 +248,17 @@ public final class TownHousingMealService {
         double consumed = 0.0;
         ResidentNutrition.NutritionIntake intake = ResidentNutrition.NutritionIntake.ZERO;
         Map<ItemStackResourceKey, Double> actualItems = new LinkedHashMap<>();
-        for (Map.Entry<ItemStackResourceKey, Double> entry : plan.itemAmounts().entrySet()) {
-            FoodCandidate candidate = byItem.get(entry.getKey());
-            if (candidate == null) continue;
-            TownResourceActionResults.ItemResourceActionResult result =
-                    town.getActionExecutorHandler().execute(
-                            new TownResourceActions.ItemResourceAction(
-                                    candidate.item.toItemStack(), ResourceActionType.COST,
-                                    entry.getValue(), ResourceActionMode.MAXIMIZE));
-            double usedItems = Math.max(0.0, result.modifiedAmount());
-            if (usedItems <= TeamTownResourceHolder.DELTA) continue;
-            actualItems.merge(candidate.item, usedItems, Double::sum);
-            consumed += usedItems * candidate.foodUnitsPerItem;
-            intake = intake.plus(candidate.nutritionPoints.scale(usedItems));
+        try (var tx = town.getResourceHolder().openTransaction()) {
+            for (Map.Entry<ItemStackResourceKey, Double> entry : plan.itemAmounts().entrySet()) {
+                FoodCandidate candidate = byItem.get(entry.getKey());
+                if (candidate == null) continue;
+                double usedItems = town.getResourceHolder().extract(candidate.item, entry.getValue()).amount();
+                if (usedItems <= TeamTownResourceHolder.DELTA) continue;
+                actualItems.merge(candidate.item, usedItems, Double::sum);
+                consumed += usedItems * candidate.foodUnitsPerItem;
+                intake = intake.plus(candidate.nutritionPoints.scale(usedItems));
+            }
+            tx.commit();
         }
         return new Menu(
                 consumed, intake,
@@ -339,9 +322,9 @@ public final class TownHousingMealService {
 			this.stableKey = stableKey;
 		}
 
-        private ResidentPublicMenuModel.Candidate<ItemStackResourceKey> asModelCandidate() {
+        private ResidentPublicMenuModel.Candidate<ItemStackResourceKey> asModelCandidate(int priority) {
             return new ResidentPublicMenuModel.Candidate<>(
-                    item, stableKey, level, itemAmount, foodUnitsPerItem, nutritionPoints);
+                    item, stableKey, level, itemAmount, foodUnitsPerItem, nutritionPoints, priority);
         }
 
     }

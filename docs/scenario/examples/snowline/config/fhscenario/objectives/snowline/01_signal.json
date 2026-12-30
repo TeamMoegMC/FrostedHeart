@@ -1,0 +1,38 @@
+{
+  "name": "风雪里的呼号",
+  "category": "雪线电台",
+  "icon": "minecraft:compass",
+  "description": "值夜时，沉寂了三天的接收机突然响了。",
+  "hint": "等指针稳定，听清对方的呼号。",
+  "initial": "listen",
+  "stages": {
+    "listen": {
+      "description": "守听",
+      "triggers": [
+        {
+          "id": "listen",
+          "name": "信号稳定",
+          "script": "snowline#listen",
+          "condition": {
+            "type": "delay",
+            "ticks": 60
+          },
+          "progress": "{seconds}/3 秒",
+          "next": "reply"
+        }
+      ]
+    },
+    "reply": {
+      "description": "发回确认",
+      "triggers": [
+        {
+          "id": "reply",
+          "name": "敲击回电键",
+          "script": "snowline#reply",
+          "trigger": "snowline:contact",
+          "icon": "minecraft:lever"
+        }
+      ]
+    }
+  }
+}

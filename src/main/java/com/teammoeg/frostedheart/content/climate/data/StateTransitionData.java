@@ -23,6 +23,7 @@ package com.teammoeg.frostedheart.content.climate.data;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.teammoeg.chorda.recipe.CodecRecipeSerializer;
+import com.teammoeg.frostedheart.content.climate.thermal.mesh.BlockFace;
 
 import net.minecraft.core.registries.Registries;
 import net.minecraft.data.recipes.FinishedRecipe;
@@ -51,7 +52,29 @@ public record StateTransitionData(
         double offsetJ,
         double conductanceWPerK,
         Edge heating,
-        Edge cooling) {
+        Edge cooling,
+        Map<BlockFace, Double> faceConductanceWPerK, Map<BlockFace, Double> solidContactBoost) {
+    public StateTransitionData {
+        faceConductanceWPerK = Map.copyOf(faceConductanceWPerK);
+        solidContactBoost = Map.copyOf(solidContactBoost);
+    }
+
+    /** Face-conductance recipes use unit contact boosts unless requested explicitly. */
+    public StateTransitionData(BlockState block, boolean allStates, double capacityJPerK, double offsetJ,
+            double conductanceWPerK, Edge heating, Edge cooling, Map<BlockFace, Double> faces) {
+        this(block, allStates, capacityJPerK, offsetJ, conductanceWPerK, heating, cooling, faces, Map.of());
+    }
+
+    /** Existing generated recipes use a single conductance for every face. */
+    public StateTransitionData(BlockState block, boolean allStates, double capacityJPerK, double offsetJ,
+            double conductanceWPerK, Edge heating, Edge cooling) {
+        this(block, allStates, capacityJPerK, offsetJ, conductanceWPerK, heating, cooling, Map.of());
+    }
+
+    private static final Codec<Map<BlockFace, Double>> FACES = Codec.unboundedMap(
+            StringRepresentable.fromEnum(BlockFace::values), Codec.doubleRange(0.0, Double.MAX_VALUE));
+    private static final Codec<Map<BlockFace, Double>> CONTACT_BOOST = Codec.unboundedMap(
+            StringRepresentable.fromEnum(BlockFace::values), Codec.doubleRange(1.0, Double.MAX_VALUE));
     public static final Codec<StateTransitionData> CODEC =
             RecordCodecBuilder.create(
                     instance ->
@@ -84,7 +107,11 @@ public record StateTransitionData(
                                                     .forGetter(
                                                             data ->
                                                                     Optional.ofNullable(
-                                                                            data.cooling)))
+                                                                            data.cooling)),
+                                            FACES.optionalFieldOf("face_conductance_w_per_k", Map.of())
+                                                    .forGetter(StateTransitionData::faceConductanceWPerK),
+                                            CONTACT_BOOST.optionalFieldOf("solid_contact_boost", Map.of())
+                                                    .forGetter(StateTransitionData::solidContactBoost))
                                     .apply(
                                             instance,
                                             (block,
@@ -93,7 +120,7 @@ public record StateTransitionData(
                                                     offset,
                                                     conductance,
                                                     hot,
-                                                    cold) ->
+                                                    cold, faces, boost) ->
                                                     new StateTransitionData(
                                                             block,
                                                             all,
@@ -101,7 +128,7 @@ public record StateTransitionData(
                                                             offset,
                                                             conductance,
                                                             hot.orElse(null),
-                                                            cold.orElse(null))));
+                                                            cold.orElse(null), faces, boost)));
 
     public enum Effect implements StringRepresentable {
         NONE,

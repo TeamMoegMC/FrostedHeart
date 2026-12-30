@@ -36,6 +36,7 @@ import com.teammoeg.frostedheart.content.world.features.IceCaveLargeIceFeature;
 import com.teammoeg.frostedheart.content.world.features.IceCaveSpikeFeature;
 import com.teammoeg.frostedheart.content.world.features.IceCaveIceBlobFeature;
 import com.teammoeg.frostedheart.content.world.features.IceCaveTrapFeature;
+import com.teammoeg.frostedheart.content.world.features.IceCaveThinIceColumnFeature;
 import com.teammoeg.frostedheart.content.world.features.IceCaveDecorationFeature;
 import com.teammoeg.frostedheart.content.world.features.IceCaveSmallCrystalFeature;
 import com.teammoeg.frostedheart.content.world.features.FallenLogConfig;
@@ -43,6 +44,7 @@ import com.teammoeg.frostedheart.content.world.features.FallenLogFeature;
 import com.teammoeg.frostedheart.content.world.features.HotdogFoliagePlacer;
 import com.teammoeg.frostedheart.content.world.features.ImprovedFreezeTopLayerFeature;
 import com.teammoeg.frostedheart.content.world.features.ImprovedIceSpikeFeature;
+import com.teammoeg.frostedheart.content.world.features.GarbagePatchFeature;
 import com.teammoeg.frostedheart.content.world.features.LayeredDiskConfiguration;
 import com.teammoeg.frostedheart.content.world.features.LayeredDiskFeature;
 import com.teammoeg.frostedheart.content.world.features.ShrubTreeConfig;
@@ -96,6 +98,7 @@ import net.minecraftforge.registries.RegistryObject;
 public class FHFeatures {
     public static final DeferredRegister<Feature<?>> FEATURES = DeferredRegister.create(ForgeRegistries.FEATURES, FHMain.MODID);
 
+    public static final RegistryObject<com.teammoeg.frostedheart.content.world.features.SaltpeterCrystalFeature> SALTPETER_CRYSTAL = register("saltpeter_crystal", com.teammoeg.frostedheart.content.world.features.SaltpeterCrystalFeature::new, NoneFeatureConfiguration.CODEC);
     public static final RegistryObject<DepositFeature> DEPOSIT = register("deposit", DepositFeature::new, DepositFeature.Config.CODEC);
 
     @net.minecraftforge.eventbus.api.SubscribeEvent
@@ -111,6 +114,7 @@ public class FHFeatures {
     public static final RegistryObject<ImprovedFreezeTopLayerFeature> FREEZE_TOP_LAYER = register("freeze_top_layer", ImprovedFreezeTopLayerFeature::new, NoneFeatureConfiguration.CODEC);
     public static final RegistryObject<ImprovedIceSpikeFeature> ICE_SPIKES = register("ice_spikes", ImprovedIceSpikeFeature::new, NoneFeatureConfiguration.CODEC);
     public static final RegistryObject<IceCaveSurfaceFeature> ICE_CAVE_SURFACE = register("ice_cave_surface", IceCaveSurfaceFeature::new, NoneFeatureConfiguration.CODEC);
+    public static final RegistryObject<IceCaveThinIceColumnFeature> ICE_CAVE_THIN_ICE_COLUMN = register("ice_cave_thin_ice_column", IceCaveThinIceColumnFeature::new, NoneFeatureConfiguration.CODEC);
     public static final RegistryObject<IceCaveLargeIceFeature> ICE_CAVE_LARGE_ICE = register("ice_cave_large_ice", IceCaveLargeIceFeature::new, LargeDripstoneConfiguration.CODEC);
     public static final RegistryObject<IceCaveSpikeFeature> ICE_CAVE_SPIKE = register("ice_cave_spike", IceCaveSpikeFeature::new, NoneFeatureConfiguration.CODEC);
     public static final RegistryObject<IceCaveIceBlobFeature> ICE_CAVE_ICE_BLOB = register("ice_cave_ice_blob", IceCaveIceBlobFeature::new, NoneFeatureConfiguration.CODEC);
@@ -122,6 +126,7 @@ public class FHFeatures {
     public static final RegistryObject<com.teammoeg.frostedheart.content.world.features.IcicleFeature> ICICLE =
             register("icicle", com.teammoeg.frostedheart.content.world.features.IcicleFeature::new, NoneFeatureConfiguration.CODEC);
     public static final RegistryObject<DiskFeature> DISK = register("disk", DiskFeature::new, DiskConfiguration.CODEC);
+    public static final RegistryObject<GarbagePatchFeature> GARBAGE_PATCH = register("garbage_patch", GarbagePatchFeature::new, DiskConfiguration.CODEC);
     public static final RegistryObject<LayeredDiskFeature> LAYERED_DISK = register("layered_disk", LayeredDiskFeature::new, LayeredDiskConfiguration.CODEC);
     public static final RegistryObject<SpacecraftFeature> SPACECRAFT = register("spacecraft", SpacecraftFeature::new, NoneFeatureConfiguration.CODEC);
     public static final RegistryObject<FHFossilFeature> FH_FOSSIL = register("fossil", FHFossilFeature::new, FossilFeatureConfiguration.CODEC);

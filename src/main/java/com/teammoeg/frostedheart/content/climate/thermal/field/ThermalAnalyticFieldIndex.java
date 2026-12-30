@@ -20,9 +20,11 @@
 /* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedheart.content.climate.thermal.field;
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -30,6 +32,7 @@ import java.util.List;
 
 /** Main-thread gameplay temperature fields, composed in mode/priority/key order outside the energy solver. */
 public final class ThermalAnalyticFieldIndex {
+    private static final int MAX_BUCKETED_CHUNKS_PER_FIELD = 64;
     private static final Comparator<ThermalAnalyticField> ORDER =
             Comparator.comparingInt((ThermalAnalyticField field) -> field.combineMode().ordinal())
                     .thenComparingInt(ThermalAnalyticField::priority)
@@ -37,9 +40,17 @@ public final class ThermalAnalyticFieldIndex {
     private final Object2ObjectOpenHashMap<ThermalFieldKey, Entry> byKey =
             new Object2ObjectOpenHashMap<>();
     private final ArrayList<Entry> fields = new ArrayList<>();
+    private final Long2ObjectOpenHashMap<ArrayList<ThermalAnalyticField>> chunkBuckets =
+            new Long2ObjectOpenHashMap<>();
+    private final ArrayList<ThermalAnalyticField> largeFields = new ArrayList<>();
+    private long revision;
 
     public boolean isEmpty() {
         return fields.isEmpty();
+    }
+
+    public long revision() {
+        return revision;
     }
 
     public void collectIntersecting(
@@ -51,9 +62,71 @@ public final class ThermalAnalyticFieldIndex {
             double maxZ,
             List<ThermalAnalyticField> out) {
         out.clear();
+        if (fields.isEmpty()) {
+            return;
+        }
+        int minChunkX = Mth.floor(minX) >> 4;
+        int maxChunkX = Mth.floor(maxX) >> 4;
+        int minChunkZ = Mth.floor(minZ) >> 4;
+        int maxChunkZ = Mth.floor(maxZ) >> 4;
+        if (minChunkX == maxChunkX && minChunkZ == maxChunkZ) {
+            ArrayList<ThermalAnalyticField> bucket = chunkBuckets.get(chunkKey(minChunkX, minChunkZ));
+            if (largeFields.isEmpty()) {
+                if (bucket != null) {
+                    for (int i = 0; i < bucket.size(); i++) {
+                        ThermalAnalyticField field = bucket.get(i);
+                        if (field.intersects(minX, minY, minZ, maxX, maxY, maxZ)) {
+                            out.add(field);
+                        }
+                    }
+                }
+                return;
+            }
+            if (bucket == null) {
+                for (int i = 0; i < largeFields.size(); i++) {
+                    ThermalAnalyticField field = largeFields.get(i);
+                    if (field.intersects(minX, minY, minZ, maxX, maxY, maxZ)) {
+                        out.add(field);
+                    }
+                }
+                return;
+            }
+            int bucketIndex = 0;
+            int largeIndex = 0;
+            while (bucketIndex < bucket.size() && largeIndex < largeFields.size()) {
+                ThermalAnalyticField bucketField = bucket.get(bucketIndex);
+                ThermalAnalyticField largeField = largeFields.get(largeIndex);
+                ThermalAnalyticField next;
+                if (ORDER.compare(bucketField, largeField) <= 0) {
+                    next = bucketField;
+                    bucketIndex++;
+                } else {
+                    next = largeField;
+                    largeIndex++;
+                }
+                if (next.intersects(minX, minY, minZ, maxX, maxY, maxZ)) {
+                    out.add(next);
+                }
+            }
+            while (bucketIndex < bucket.size()) {
+                ThermalAnalyticField field = bucket.get(bucketIndex++);
+                if (field.intersects(minX, minY, minZ, maxX, maxY, maxZ)) {
+                    out.add(field);
+                }
+            }
+            while (largeIndex < largeFields.size()) {
+                ThermalAnalyticField field = largeFields.get(largeIndex++);
+                if (field.intersects(minX, minY, minZ, maxX, maxY, maxZ)) {
+                    out.add(field);
+                }
+            }
+            return;
+        }
         for (int i = 0; i < fields.size(); i++) {
             ThermalAnalyticField field = fields.get(i).field;
-            if (field.intersects(minX, minY, minZ, maxX, maxY, maxZ)) out.add(field);
+            if (field.intersects(minX, minY, minZ, maxX, maxY, maxZ)) {
+                out.add(field);
+            }
         }
     }
 
@@ -76,6 +149,7 @@ public final class ThermalAnalyticFieldIndex {
             if (entry.field.combineMode() == field.combineMode()
                     && entry.field.priority() == field.priority()) {
                 entry.field = field;
+                rebuildBuckets();
                 return;
             }
             fields.remove(entry);
@@ -85,10 +159,14 @@ public final class ThermalAnalyticFieldIndex {
         int high = fields.size();
         while (low < high) {
             int middle = (low + high) >>> 1;
-            if (ORDER.compare(fields.get(middle).field, field) < 0) low = middle + 1;
-            else high = middle;
+            if (ORDER.compare(fields.get(middle).field, field) < 0) {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
         }
         fields.add(low, entry);
+        rebuildBuckets();
     }
 
     public void upsertSphere(
@@ -129,13 +207,19 @@ public final class ThermalAnalyticFieldIndex {
 
     public boolean remove(ThermalFieldKey key) {
         Entry entry = byKey.remove(key);
-        return entry != null && fields.remove(entry);
+        if (entry != null && fields.remove(entry)) {
+            rebuildBuckets();
+            return true;
+        }
+        return false;
     }
 
     public void beginProviderRefresh(ResourceLocation provider) {
         for (int i = 0; i < fields.size(); i++) {
             Entry entry = fields.get(i);
-            if (entry.field.key().provider().equals(provider)) entry.seen = false;
+            if (entry.field.key().provider().equals(provider)) {
+                entry.seen = false;
+            }
         }
     }
 
@@ -147,55 +231,253 @@ public final class ThermalAnalyticFieldIndex {
             if (!entry.seen && entry.field.key().provider().equals(provider)) {
                 byKey.remove(entry.field.key());
             } else {
-                if (retained != i) fields.set(retained, entry);
+                if (retained != i) {
+                    fields.set(retained, entry);
+                }
                 retained++;
             }
         }
-        if (retained < fields.size()) fields.subList(retained, fields.size()).clear();
+        if (retained < fields.size()) {
+            fields.subList(retained, fields.size()).clear();
+            rebuildBuckets();
+        }
     }
 
     public double compose(double x, double y, double z, double natural, double base) {
+        int size = fields.size();
+        if (size == 0) {
+            return base;
+        }
+        if (size <= 4) {
+            double result = base;
+            for (int i = 0; i < size; i++) {
+                result = applyField(fields.get(i).field, x, y, z, natural, result);
+            }
+            return result;
+        }
+        ArrayList<ThermalAnalyticField> bucket = chunkBuckets.get(chunkKey(Mth.floor(x) >> 4, Mth.floor(z) >> 4));
+        if (largeFields.isEmpty()) {
+            if (bucket == null) {
+                return base;
+            }
+            double result = base;
+            for (int i = 0; i < bucket.size(); i++) {
+                result = applyField(bucket.get(i), x, y, z, natural, result);
+            }
+            return result;
+        }
+        if (bucket == null) {
+            double result = base;
+            for (int i = 0; i < largeFields.size(); i++) {
+                result = applyField(largeFields.get(i), x, y, z, natural, result);
+            }
+            return result;
+        }
         double result = base;
-        for (int i = 0; i < fields.size(); i++) {
-            ThermalAnalyticField field = fields.get(i).field;
-            double value = field.temperatureCAt(x, y, z);
-            if (Double.isNaN(value)) continue;
-            result =
-                    switch (field.combineMode()) {
-                        case FLOOR_FROM_NATURAL -> Math.max(result, natural + value);
-                        case OVERRIDE -> value;
-                        case MAX_HEAT -> Math.max(result, value);
-                        case MIN_COOL -> Math.min(result, value);
-                        case ADD_DELTA -> result + value;
-                    };
+        int bucketIndex = 0;
+        int largeIndex = 0;
+        while (bucketIndex < bucket.size() && largeIndex < largeFields.size()) {
+            ThermalAnalyticField bucketField = bucket.get(bucketIndex);
+            ThermalAnalyticField largeField = largeFields.get(largeIndex);
+            if (ORDER.compare(bucketField, largeField) <= 0) {
+                result = applyField(bucketField, x, y, z, natural, result);
+                bucketIndex++;
+            } else {
+                result = applyField(largeField, x, y, z, natural, result);
+                largeIndex++;
+            }
+        }
+        while (bucketIndex < bucket.size()) {
+            result = applyField(bucket.get(bucketIndex++), x, y, z, natural, result);
+        }
+        while (largeIndex < largeFields.size()) {
+            result = applyField(largeFields.get(largeIndex++), x, y, z, natural, result);
         }
         return result;
     }
 
+    private static double applyField(
+            ThermalAnalyticField field, double x, double y, double z, double natural, double result) {
+        double value = field.temperatureCAt(x, y, z);
+        if (Double.isNaN(value)) {
+            return result;
+        }
+        return switch (field.combineMode()) {
+            case FLOOR_FROM_NATURAL -> Math.max(result, natural + value);
+            case OVERRIDE -> value;
+            case MAX_HEAT -> Math.max(result, value);
+            case MIN_COOL -> Math.min(result, value);
+            case ADD_DELTA -> result + value;
+        };
+    }
+
     public void sample(double x, double y, double z, Sample out) {
         out.clear();
-        for (int i = 0; i < fields.size(); i++) {
-            ThermalAnalyticField field = fields.get(i).field;
-            out.include(field, x, y, z);
+        int size = fields.size();
+        if (size == 0) {
+            return;
+        }
+        if (size <= 4) {
+            for (int i = 0; i < size; i++) {
+                out.include(fields.get(i).field, x, y, z);
+            }
+            return;
+        }
+        ArrayList<ThermalAnalyticField> bucket = chunkBuckets.get(chunkKey(Mth.floor(x) >> 4, Mth.floor(z) >> 4));
+        if (largeFields.isEmpty()) {
+            if (bucket != null) {
+                for (int i = 0; i < bucket.size(); i++) {
+                    out.include(bucket.get(i), x, y, z);
+                }
+            }
+            return;
+        }
+        if (bucket == null) {
+            for (int i = 0; i < largeFields.size(); i++) {
+                out.include(largeFields.get(i), x, y, z);
+            }
+            return;
+        }
+        int bucketIndex = 0;
+        int largeIndex = 0;
+        while (bucketIndex < bucket.size() && largeIndex < largeFields.size()) {
+            ThermalAnalyticField bucketField = bucket.get(bucketIndex);
+            ThermalAnalyticField largeField = largeFields.get(largeIndex);
+            if (ORDER.compare(bucketField, largeField) <= 0) {
+                out.include(bucketField, x, y, z);
+                bucketIndex++;
+            } else {
+                out.include(largeField, x, y, z);
+                largeIndex++;
+            }
+        }
+        while (bucketIndex < bucket.size()) {
+            out.include(bucket.get(bucketIndex++), x, y, z);
+        }
+        while (largeIndex < largeFields.size()) {
+            out.include(largeFields.get(largeIndex++), x, y, z);
         }
     }
 
     public boolean appliesAt(double x, double y, double z) {
-        for (int i = 0; i < fields.size(); i++) {
-            if (fields.get(i).field.contains(x, y, z)) return true;
+        int size = fields.size();
+        if (size == 0) {
+            return false;
+        }
+        if (size <= 4) {
+            for (int i = 0; i < size; i++) {
+                if (fields.get(i).field.contains(x, y, z)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        ArrayList<ThermalAnalyticField> bucket = chunkBuckets.get(chunkKey(Mth.floor(x) >> 4, Mth.floor(z) >> 4));
+        if (bucket != null) {
+            for (int i = 0; i < bucket.size(); i++) {
+                if (bucket.get(i).contains(x, y, z)) {
+                    return true;
+                }
+            }
+        }
+        for (int i = 0; i < largeFields.size(); i++) {
+            if (largeFields.get(i).contains(x, y, z)) {
+                return true;
+            }
         }
         return false;
     }
 
     public List<ThermalAnalyticField> fieldsAt(double x, double y, double z) {
         ArrayList<ThermalAnalyticField> result = new ArrayList<>();
-        for (int i = 0; i < fields.size(); i++) {
-            ThermalAnalyticField field = fields.get(i).field;
+        if (fields.isEmpty()) {
+            return result;
+        }
+        ArrayList<ThermalAnalyticField> bucket = chunkBuckets.get(chunkKey(Mth.floor(x) >> 4, Mth.floor(z) >> 4));
+        if (largeFields.isEmpty()) {
+            if (bucket != null) {
+                for (int i = 0; i < bucket.size(); i++) {
+                    ThermalAnalyticField field = bucket.get(i);
+                    if (field.contains(x, y, z)) {
+                        result.add(field);
+                    }
+                }
+            }
+            return result;
+        }
+        if (bucket == null) {
+            for (int i = 0; i < largeFields.size(); i++) {
+                ThermalAnalyticField field = largeFields.get(i);
+                if (field.contains(x, y, z)) {
+                    result.add(field);
+                }
+            }
+            return result;
+        }
+        int bucketIndex = 0;
+        int largeIndex = 0;
+        while (bucketIndex < bucket.size() && largeIndex < largeFields.size()) {
+            ThermalAnalyticField bucketField = bucket.get(bucketIndex);
+            ThermalAnalyticField largeField = largeFields.get(largeIndex);
+            ThermalAnalyticField next;
+            if (ORDER.compare(bucketField, largeField) <= 0) {
+                next = bucketField;
+                bucketIndex++;
+            } else {
+                next = largeField;
+                largeIndex++;
+            }
+            if (next.contains(x, y, z)) {
+                result.add(next);
+            }
+        }
+        while (bucketIndex < bucket.size()) {
+            ThermalAnalyticField field = bucket.get(bucketIndex++);
+            if (field.contains(x, y, z)) {
+                result.add(field);
+            }
+        }
+        while (largeIndex < largeFields.size()) {
+            ThermalAnalyticField field = largeFields.get(largeIndex++);
             if (field.contains(x, y, z)) {
                 result.add(field);
             }
         }
         return result;
+    }
+
+    private void rebuildBuckets() {
+        revision++;
+        chunkBuckets.clear();
+        largeFields.clear();
+        for (int i = 0; i < fields.size(); i++) {
+            ThermalAnalyticField field = fields.get(i).field;
+            int minChunkX = Mth.floor(field.min(0)) >> 4;
+            int maxChunkX = Mth.floor(field.max(0)) >> 4;
+            int minChunkZ = Mth.floor(field.min(2)) >> 4;
+            int maxChunkZ = Mth.floor(field.max(2)) >> 4;
+            long spanX = (long) maxChunkX - (long) minChunkX + 1L;
+            long spanZ = (long) maxChunkZ - (long) minChunkZ + 1L;
+            if (spanX <= 0L || spanZ <= 0L || spanX * spanZ > MAX_BUCKETED_CHUNKS_PER_FIELD) {
+                largeFields.add(field);
+                continue;
+            }
+            for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+                for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+                    long key = chunkKey(chunkX, chunkZ);
+                    ArrayList<ThermalAnalyticField> bucket = chunkBuckets.get(key);
+                    if (bucket == null) {
+                        bucket = new ArrayList<>(4);
+                        chunkBuckets.put(key, bucket);
+                    }
+                    bucket.add(field);
+                }
+            }
+        }
+    }
+
+    private static long chunkKey(int chunkX, int chunkZ) {
+        return ((long) chunkX & 0xFFFFFFFFL) | (((long) chunkZ & 0xFFFFFFFFL) << 32);
     }
 
     /** Reusable reductions for a local natural query or several phase thresholds. */
@@ -232,7 +514,9 @@ public final class ThermalAnalyticFieldIndex {
         /** Includes a field when it contains the query position, in the index's canonical order. */
         public void include(ThermalAnalyticField field, double x, double y, double z) {
             double value = field.temperatureCAt(x, y, z);
-            if (Double.isNaN(value)) return;
+            if (Double.isNaN(value)) {
+                return;
+            }
             present = true;
             switch (field.combineMode()) {
                 case FLOOR_FROM_NATURAL -> relativeFloor = Math.max(relativeFloor, value);

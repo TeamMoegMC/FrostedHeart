@@ -29,11 +29,15 @@ import com.teammoeg.frostedheart.bootstrap.reference.FHArmorMaterial;
 import com.teammoeg.frostedheart.bootstrap.reference.FHFoodProperties;
 import com.teammoeg.frostedheart.bootstrap.reference.FHTags;
 import com.teammoeg.frostedheart.content.agriculture.Fertilizer;
+import com.teammoeg.frostedheart.content.handheld.firearms.WeaponPrototypes;
+import com.teammoeg.frostedheart.content.handheld.firearms.WeaponItem;
+import com.teammoeg.frostedheart.content.handheld.firearms.MagazineItem;
+import com.teammoeg.frostedheart.content.climate.block.stove.CassetteStoveBlockEntity;
 import com.teammoeg.frostedheart.content.health.food.CannedFoodItem;
 import com.teammoeg.frostedheart.content.health.food.FHSoupItem;
 import com.teammoeg.frostedheart.content.steamenergy.debug.HeatDebugItem;
-import com.teammoeg.frostedheart.content.stratadrill.StrataDrillItem;
-import com.teammoeg.frostedheart.content.stratadrill.TetraStrataDrillItem;
+import com.teammoeg.frostedheart.content.handheld.stratadrill.StrataDrillItem;
+import com.teammoeg.frostedheart.content.handheld.stratadrill.TetraStrataDrillItem;
 import com.teammoeg.frostedheart.content.town.transport.device.FreightRouteCardItem;
 import com.teammoeg.frostedheart.content.utility.*;
 import com.teammoeg.frostedheart.content.utility.handstoves.CoalHandStove;
@@ -63,6 +67,8 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.food.Foods;
 import net.minecraft.world.item.ArmorItem.Type;
@@ -86,6 +92,14 @@ import static com.teammoeg.frostedheart.bootstrap.reference.FHTags.forgeItemTag;
 public class FHItems {
 
     public static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, FHMain.MODID);
+    public static final RegistryObject<Item> TOWN_PATTERN = ITEMS.register("town_pattern", com.teammoeg.frostedheart.content.town.pattern.PatternItem::new);
+    public static final RegistryObject<Item> ALKANE_CANISTER = ITEMS.register("alkane_canister",
+            () -> new Item(new Item.Properties().durability(CassetteStoveBlockEntity.FULL_CANISTER_TICKS)
+                    .setNoRepair()) {
+                // Reuse the stack's stored amount and bar, not tool repair or XP mending.
+                @Override public boolean isDamageable(ItemStack stack) { return false; }
+                @Override public boolean isBarVisible(ItemStack stack) { return stack.getDamageValue() > 0; }
+            });
 
     @Deprecated
     protected static RegistryObject<Item> register(String name) {
@@ -102,6 +116,14 @@ public class FHItems {
     }
 
     public static void init() {
+        if (WeaponPrototypes.CHARGE_PROTOTYPE) {
+            ITEMS.register("firearm_greybox_charge", () -> new WeaponItem(createProps(), WeaponItem.Defaults.ENERGY));
+            ITEMS.register("firearm_greybox_dual_cell", () -> new com.teammoeg.frostedheart.content.handheld.firearms.DualCellItem(createProps()));
+            ITEMS.register("firearm_greybox_field_rifle", () -> new WeaponItem(createProps()));
+            ITEMS.register("firearm_greybox_magazine", () -> new MagazineItem(createProps()));
+            ITEMS.register("firearm_greybox_short_magazine", () -> new MagazineItem(createProps()));
+            ITEMS.register("firearm_greybox_carbine", () -> new WeaponItem(createProps()));
+        }
         ITEMS.register(StrataDrillItem.ID, () -> CompatModule.isTetraLoaded()
                 ? TetraDrillFactory.create() : new StrataDrillItem());
     }
@@ -375,6 +397,9 @@ thinner.png
             taggedIngredient("nickel_slurry", FHTags.Items.SLURRY.tag);
     public static final ItemEntry<Item> LEAD_SLURRY =
             taggedIngredient("lead_slurry", FHTags.Items.SLURRY.tag);
+
+    public static final ItemEntry<Item> SALTPETER_DUST = taggedIngredient("saltpeter_dust", forgeItemTag("dusts/saltpeter"), forgeItemTag("dusts"));
+    public static final ItemEntry<Item> SALTPETER_SOIL = taggedIngredient("saltpeter_soil");
 
     // Crushed ores
     public static final ItemEntry<Item> CRUSHED_RAW_TIN =
@@ -1096,6 +1121,33 @@ thinner.png
             ingredient("fire_clay_ball");
     public static final ItemEntry<Item> HIGH_REFRACTORY_BRICK =
             ingredient("high_refractory_brick");
+    public static final ItemEntry<Item> LICHEN_POWDER = REGISTRATE
+            .item("lichen_powder", Item::new)
+            .tag(CPTags.Items.VEGETABLES)
+            .properties(p -> p.food(new FoodProperties.Builder().nutrition(2).saturationMod(0.3F)
+                    .effect(() -> new MobEffectInstance(MobEffects.HUNGER, 300), 0.8F)
+                    .build()))
+            .register();
+    public static final ItemEntry<Item> RAW_LICHEN_POWDER = REGISTRATE
+            .item("raw_lichen_powder", Item::new)
+            .tag(CPTags.Items.VEGETABLES)
+            .properties(p -> p.food(new FoodProperties.Builder().nutrition(1).saturationMod(0.3F)
+                    .effect(() -> new MobEffectInstance(MobEffects.HUNGER, 300), 0.8F)
+                    .effect(() -> new MobEffectInstance(MobEffects.POISON, 100), 0.3F)
+                    .build()))
+            .register();
+    public static final ItemEntry<Item> ROASTED_LICHEN_POWDER = REGISTRATE
+            .item("roasted_lichen_powder", Item::new)
+            .tag(CPTags.Items.VEGETABLES)
+            .properties(p -> p.food(new FoodProperties.Builder().nutrition(3).saturationMod(0.3F).build()))
+            .register();
+    public static final ItemEntry<Item> ROASTED_RAW_LICHEN_POWDER = REGISTRATE
+            .item("roasted_raw_lichen_powder", Item::new)
+            .tag(CPTags.Items.VEGETABLES)
+            .properties(p -> p.food(new FoodProperties.Builder().nutrition(1).saturationMod(0.3F)
+                    .effect(() -> new MobEffectInstance(MobEffects.POISON, 100), 0.2F)
+                    .build()))
+            .register();
     public static final ItemEntry<Item> SAWDUST =
             taggedIngredient("sawdust",
                     forgeItemTag("dusts/wooden"),
@@ -1189,6 +1241,12 @@ thinner.png
             .model(FHBlockStateGen.existingItemModel())
             .properties(p -> p.food(FHFoodProperties.DRIED_WOLFBERRIES))
             .register();
+    public static final ItemEntry<Item> COTTON_FIBER = REGISTRATE.item("cotton_fiber", Item::new)
+            .model(FHBlockStateGen.existingItemModel()).lang("Cotton Fiber").register();
+    public static final ItemEntry<net.minecraft.world.item.ItemNameBlockItem> COTTON_SEEDS = REGISTRATE
+            .item("cotton_seeds", p -> new net.minecraft.world.item.ItemNameBlockItem(FHBlocks.COTTON.get(), p))
+            .model(FHBlockStateGen.existingItemModel()).lang("Cotton Seeds").register();
+
     public static final ItemEntry<Item> rye = REGISTRATE
             .item("rye", Item::new)
             .model(FHBlockStateGen.existingItemModel())
@@ -1273,6 +1331,31 @@ thinner.png
             .model(FHBlockStateGen.existingItemModel())
             .properties(p -> p.food(Foods.BREAD))
             .register();
+    /**
+     * 每块恢复 5 点饱食度，保留压缩饼干的 55% 碳水。按足量进食、倍率 1 计算，
+     * 胡萝卜、马铃薯、白萝卜各一份提供 3 × 60% + 1 × 40% + 3 × 30% = 3.1 点蔬果。
+     * IE 出汁 (3 + 1 + 3) × 50 = 350 mB。每块用 100 mB，折合 3.1 × 100 / 350 点，
+     * 除以饼干的 5 点饱食度得蔬果比例 17.7143%。Create 出汁 280 mB，单位营养相同。
+     */
+    public static final ItemEntry<CannedFoodItem> vegetable_biscuits = REGISTRATE
+            .item("vegetable_biscuits", CannedFoodItem::new)
+            .tag(FHTags.Items.REFUGEE_NEEDS.tag)
+            .tag(FHTags.Items.DRY_FOOD.tag)
+            .tag(CPTags.Items.BAKED)
+            .model(FHBlockStateGen.existingItemModel())
+            .properties(p -> p.food(Foods.BREAD))
+            .register();
+    /**
+     * 500 mB 蔬菜汁按 IE 每点 50 mB 折合原料的 10 点饱食度，成品恢复 8 点。
+     * 胡萝卜、马铃薯、白萝卜各一份的蔬果比例为 (3 × 60% + 1 × 40% + 3 × 30%) / 7。
+     * 每根保留 10 × 3.1 / 7 ≈ 4.43 点基础蔬果营养，成品蔬果比例为 (10 × 3.1 / 7) / 8 ≈ 55.36%。
+     */
+    public static final ItemEntry<CannedFoodItem> dried_vegetable_bar = REGISTRATE
+            .item("dried_vegetable_bar", CannedFoodItem::new)
+            .tag(FHTags.Items.DRY_FOOD.tag, CPTags.Items.VEGETABLES)
+            .model(FHBlockStateGen.existingItemModel())
+            .properties(p -> p.food(new FoodProperties.Builder().nutrition(8).saturationMod(0.5F).build()))
+            .register();
     public static final ItemEntry<CannedFoodItem> packed_nuts = REGISTRATE
             .item("packed_nuts", CannedFoodItem::new)
             .tag(FHTags.Items.REFUGEE_NEEDS.tag)
@@ -1347,6 +1430,19 @@ thinner.png
         REGISTRATE.setCreativeTab(FHTabs.TOOLS);
     }
 
+    public static final ItemEntry<WeaponItem> BOLT_ACTION_RIFLE = REGISTRATE
+            .item("bolt_action_rifle", WeaponItem::new)
+            .lang("Bolt-Action Rifle")
+            .model(FHBlockStateGen.existingItemModel())
+            .register();
+
+    /** A full 7.62×54R cartridge available from the FH Tools creative tab. */
+    public static final ItemEntry<Item> CARTRIDGE_762X54R = REGISTRATE
+            .item("cartridge_762x54r", Item::new)
+            .lang("7.62×54R Cartridge")
+            .model(FHBlockStateGen.existingItemModel())
+            .register();
+
     // Equipment and tools
     public static final ItemEntry<OxygenCandleItem> oxygen_candle = REGISTRATE.item("oxygen_candle", OxygenCandleItem::new)
             .tag(FHTags.Items.CURIOS_BACK.tag)
@@ -1419,6 +1515,12 @@ thinner.png
             .properties(p -> p.stacksTo(1))
             .model(FHBlockStateGen.existingItemModel())
             .lang("Huge Snow Sack")
+            .register();
+    public static final ItemEntry<com.teammoeg.frostedheart.content.space.communications.RadioTelegraphItem> RADIO_TELEGRAPH = REGISTRATE
+            .item("radio_telegraph", com.teammoeg.frostedheart.content.space.communications.RadioTelegraphItem::new)
+            .properties(p -> p.stacksTo(1))
+            .model(FHBlockStateGen.existingItemModel())
+            .lang("Radio Telegraph")
             .register();
     public static final ItemEntry<TownManagerItem> town_manager = REGISTRATE
             .item("mayors_seal", TownManagerItem::new)

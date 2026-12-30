@@ -84,12 +84,18 @@ public final class WarehouseViewPresenter {
         return BoardPresenters.b(key, args);
     }
 
+    /** Builds the full overview including the most-stocked goods. */
     public static WarehouseView present(Inputs in) {
+        return present(in, true);
+    }
+
+    /** Builds the board view, ranking stock only when the page displays the overview. */
+    public static WarehouseView present(Inputs in, boolean includeTopItems) {
         WarehouseBuilding building = in.building();
         Map<BlockPos, AbstractTownBuilding> buildings = in.town() == null ? Map.of() : in.town().getTownBuildings();
         Capacity capacity = capacity(in.town());
         int kinds = (int) in.stock().stream().filter(stack -> stack.getAmount() > 0).count();
-        List<ItemLine> top = topItems(in.stock());
+        List<ItemLine> top = includeTopItems ? topItems(in.stock()) : List.of();
         Integer days = in.foodDays() == null ? null : (int) Math.floor(Math.max(0, in.foodDays()) + 1e-9);
         Tone foodTone = days == null ? Tone.MUTED : days < FOOD_SHORT ? Tone.BAD : days < FOOD_PLENTY ? Tone.WARN : Tone.GOOD;
         Component foodLine = days == null ? t("food.unknown") : days < 1 ? t("food.under_one") : t("food.days", days);
@@ -177,8 +183,10 @@ public final class WarehouseViewPresenter {
         stock.stream().filter(stack -> stack.getAmount() > 0)
                 .sorted(Comparator.comparingLong(VirtualItemStack::getAmount).reversed().thenComparing(VirtualItemStack::getLowercaseName))
                 .limit(TOP_ITEMS)
-                .forEach(stack -> lines.add(new ItemLine(stack.getDisplayStack(), stack.getDisplayStack().getHoverName(),
-                        Component.literal(TownFormat.count(stack.getAmount())), Tone.NORMAL)));
+                .forEach(stack -> {
+                    var display = stack.getDisplayStack();
+                    lines.add(new ItemLine(display, display.getHoverName(), Component.literal(TownFormat.count(stack.getAmount())), Tone.NORMAL));
+                });
         return lines;
     }
 }

@@ -242,9 +242,7 @@ public final class TownFormat {
      * A compact item count with no decimals: 999, 1k, 12k, 123k, 1M, all rounded down.
      */
     public static String compact(long count) {
-        if (count < 1000) return Long.toString(Math.max(0, count));
-        if (count < 1_000_000) return (count / 1000) + "k";
-        return (count / 1_000_000) + "M";
+        return com.teammoeg.chorda.text.CFormatHelper.toCompactItemCount(count);
     }
 
     /**

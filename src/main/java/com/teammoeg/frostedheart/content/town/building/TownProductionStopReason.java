@@ -32,7 +32,8 @@ public enum TownProductionStopReason {
     ACCUMULATING,
     BUILDING_UNWORKABLE,
     OUTPUT_DISABLED,
-    RESOURCE_REJECTED;
+    RESOURCE_REJECTED,
+    OUTPUT_BLOCKED;
 
     public static final Codec<TownProductionStopReason> CODEC = Codec.STRING.xmap(
             TownProductionStopReason::fromSerializedName,

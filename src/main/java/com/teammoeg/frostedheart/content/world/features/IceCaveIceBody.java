@@ -6,6 +6,7 @@ import java.util.Map;
 import com.teammoeg.frostedheart.bootstrap.common.FHFluids;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -74,6 +75,20 @@ final class IceCaveIceBody {
         }
         blocks.forEach((pos, state) -> level.setBlock(pos, state, 2));
         return true;
+    }
+
+    /** Finds the first natural wall visible along the four horizontal rays. */
+    static BlockPos findWall(WorldGenLevel level, BlockPos origin, Direction direction) {
+        for (int side = 0; side < 4; side++, direction = direction.getClockWise()) {
+            for (int distance = 1; distance <= 6; distance++) {
+                BlockPos candidate = origin.relative(direction, distance);
+                if (!canRead(level, candidate)) break;
+                BlockState state = level.getBlockState(candidate);
+                if (isBase(state) || state.is(Tags.Blocks.ORES)) return candidate;
+                if (!state.isAir()) break;
+            }
+        }
+        return null;
     }
 
     static BlockPos findFloor(WorldGenLevel level, BlockPos origin, int search) {

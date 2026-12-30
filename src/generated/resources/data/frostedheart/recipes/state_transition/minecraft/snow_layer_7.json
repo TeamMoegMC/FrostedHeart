@@ -1,0 +1,30 @@
+{
+  "type": "frostedheart:state_transition",
+  "block": {
+    "Name": "minecraft:snow",
+    "Properties": {
+      "layers": "7"
+    }
+  },
+  "capacity_j_per_k": 630.0,
+  "conductance_w_per_k": 0.3,
+  "enthalpy_offset_j": 4500.0,
+  "face_conductance_w_per_k": {
+    "down": 0.15,
+    "east": 1.575,
+    "north": 1.575,
+    "south": 1.575,
+    "up": 1.5,
+    "west": 1.575
+  },
+  "heating": {
+    "latent_heat_j": 4500.0,
+    "target": {
+      "Name": "minecraft:snow",
+      "Properties": {
+        "layers": "6"
+      }
+    },
+    "temperature_c": 0.0
+  }
+}

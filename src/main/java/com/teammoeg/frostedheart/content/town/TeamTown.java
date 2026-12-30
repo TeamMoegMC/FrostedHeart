@@ -46,7 +46,6 @@ import com.teammoeg.frostedheart.content.town.buildings.mine.MineBaseBuilding;
 import com.teammoeg.frostedheart.content.town.buildings.mine.MineBuilding;
 import com.teammoeg.frostedheart.content.town.buildings.warehouse.WarehouseBuilding;
 import com.teammoeg.frostedheart.content.town.resident.Resident;
-import com.teammoeg.frostedheart.content.town.resource.TeamTownResourceActionExecutorHandler;
 import com.teammoeg.frostedheart.content.town.resource.TeamTownResourceHolder;
 import com.teammoeg.frostedheart.content.town.resource.VirtualResourceType;
 import com.teammoeg.frostedheart.content.town.terrainresource.TerrainResourceType;
@@ -548,10 +547,6 @@ public class TeamTown implements ITown, ITownWithResidents, ITownWithBuildings {
     }
 
     @Override
-    public TeamTownResourceActionExecutorHandler getActionExecutorHandler() {
-        return data.resources.actionExecutor;
-    }
-
     public TeamTownResourceHolder getResourceHolder() {
         return data.resources;
     }

@@ -1,5 +1,6 @@
 {
   "values": [
+    "frostedheart:scrap_wood_pile",
     "frostedheart:whale_block",
     "frostedheart:whale_belly_block",
     "frostedheart:jack_pine_log",
@@ -23,6 +24,8 @@
     "frostedheart:research_institute",
     "#frostedheart:town/blocks",
     "#frostedheart:machines/wooden",
-    "frostedresearch:experiment_bench"
+    "frostedresearch:experiment_bench",
+    "frostedheart:crafting_workshop",
+    "frostedheart:blacksmith"
   ]
 }

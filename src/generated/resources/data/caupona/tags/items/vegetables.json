@@ -1,6 +1,11 @@
 {
   "values": [
+    "frostedheart:lichen_powder",
+    "frostedheart:raw_lichen_powder",
+    "frostedheart:roasted_lichen_powder",
+    "frostedheart:roasted_raw_lichen_powder",
     "frostedheart:military_rations",
+    "frostedheart:dried_vegetable_bar",
     "frostedheart:dried_vegetables",
     "frostedheart:white_turnip_block"
   ]

@@ -22,14 +22,18 @@ package com.teammoeg.frostedheart.content.water.item;
 import com.teammoeg.caupona.fluid.SoupFluid;
 import com.teammoeg.caupona.util.StewInfo;
 import com.teammoeg.chorda.util.CUtils;
+import com.teammoeg.frostedheart.bootstrap.common.FHFluids;
 import com.teammoeg.frostedheart.bootstrap.reference.FHTags;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.LivingEntity;
@@ -42,6 +46,9 @@ import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.UseAnim;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SnowLayerBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult.Type;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
@@ -63,6 +70,8 @@ import java.util.Optional;
 import static net.minecraftforge.fluids.capability.templates.FluidHandlerItemStack.FLUID_NBT_KEY;
 
 public class DrinkContainerItem extends ItemFluidContainer {
+    /** 每层雪可装入的量（mB），雪块和细雪按八层计 / Volume per snow layer in mB; full snow blocks count as eight layers. */
+    private static final int SNOW_PER_LAYER = 250;
 
     public DrinkContainerItem(Properties properties, int capacity) {
         super(properties, capacity);
@@ -80,6 +89,9 @@ public class DrinkContainerItem extends ItemFluidContainer {
 				//player.setItemInHand(hand, result);
 				return InteractionResultHolder.sidedSuccess(result,level.isClientSide);
 			}
+			ItemStack scooped = scoopSnow(cur, cur.copyWithCount(1), player, level, blockpos, ray.getDirection());
+			if (!scooped.isEmpty())
+				return InteractionResultHolder.sidedSuccess(scooped, level.isClientSide);
 
             // if failed at picking up, empty the fluid inside if shift
             if (player.isShiftKeyDown()) {
@@ -95,6 +107,41 @@ public class DrinkContainerItem extends ItemFluidContainer {
         if (isDrinkable( cur)) return ItemUtils.startUsingInstantly(level, player, hand);
         return InteractionResultHolder.pass(cur);
 
+    }
+
+    /**
+     * 从雪、雪块或细雪中舀雪，只消耗装入所需的层数。
+     * <p>
+     * Scoops snow from a snow layer, snow block or powder snow, consuming only the layers needed.
+     *
+     * @param stack 手持的容器 / the held containers
+     * @param container 实际装雪的单个容器 / the single container that receives the snow
+     * @return 手中应留下的物品，没有装入时为空 / the stack to leave in hand, or empty if nothing was scooped
+     */
+    protected static ItemStack scoopSnow(ItemStack stack, ItemStack container, Player player, Level level, BlockPos pos, Direction side) {
+        BlockState state = level.getBlockState(pos);
+        int layers;
+        if (state.is(Blocks.SNOW)) layers = state.getValue(SnowLayerBlock.LAYERS);
+        else if (state.is(Blocks.SNOW_BLOCK) || state.is(Blocks.POWDER_SNOW)) layers = SnowLayerBlock.MAX_HEIGHT;
+        else return ItemStack.EMPTY;
+        if (!level.mayInteract(player, pos) || !player.mayUseItemAt(pos, side, stack)) return ItemStack.EMPTY;
+
+        IFluidHandlerItem handler = container.getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM).orElse(null);
+        int filled = handler.fill(new FluidStack(FHFluids.SNOW.get(), layers * SNOW_PER_LAYER), FluidAction.EXECUTE);
+        if (filled <= 0) return ItemStack.EMPTY;
+
+        int left = layers - Mth.positiveCeilDiv(filled, SNOW_PER_LAYER);
+        BlockState remaining = Blocks.AIR.defaultBlockState();
+        if (left > 0) {
+            BlockState snow = Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, left);
+            if (snow.canSurvive(level, pos)) remaining = snow;
+        }
+        level.setBlockAndUpdate(pos, remaining);
+        level.playSound(player, pos, SoundEvents.BUCKET_FILL_POWDER_SNOW, SoundSource.BLOCKS, 1.0F, 1.0F);
+
+        if (stack.getCount() == 1) return handler.getContainer();
+        CUtils.giveItem(player, handler.getContainer());
+        return stack.copyWithCount(stack.getCount() - 1);
     }
 
 
@@ -147,13 +194,14 @@ public class DrinkContainerItem extends ItemFluidContainer {
 		return stack.getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM).resolve().flatMap(s->Optional.ofNullable(SoupFluid.getInfoOrNull(s.getFluidInTank(0)))).map(StewInfo::getFood).orElse(EMPTY);
 	}
 	/**
-     * Check if the item has fluid and fluid amount is greater than 250mB
+     * Check if the item has at least 250mB of fluid other than unmelted snow
      * @param stack
      * @return
      */
     public static boolean isDrinkable(ItemStack stack) {
         IFluidHandlerItem fluidHandlerItem = stack.getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM).orElse(null);
-        return !fluidHandlerItem.getFluidInTank(0).isEmpty() && fluidHandlerItem.getFluidInTank(0).getAmount() >= 250;
+        FluidStack content = fluidHandlerItem.getFluidInTank(0);
+        return content.getAmount() >= 250 && content.getFluid() != FHFluids.SNOW.get();
     }
 
     @Override

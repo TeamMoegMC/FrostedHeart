@@ -27,9 +27,6 @@ import com.teammoeg.frostedheart.content.town.ITown;
 import com.teammoeg.frostedheart.content.town.block.OccupiedZoneInfo;
 import com.teammoeg.frostedheart.content.town.building.AbstractTownBuilding;
 import com.teammoeg.frostedheart.content.town.resource.VirtualResourceType;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionType;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActions;
 
 import lombok.Getter;
 import net.minecraft.core.BlockPos;
@@ -114,19 +111,6 @@ public class WarehouseBuilding extends AbstractTownBuilding {
         this.setVolume(volume);
         this.setDecorationAmount(decorationAmount);
     }
-
-	/**
-	 * 为城镇添加仓库容量。
-	 * 应且只应在城镇清空仓库容量后调用一次。
-	 * <br>
-	 * 这曾是仓库的work方法，但是我认为考虑到它的特殊性，将它单独分出来了。
-	 * @param town 城镇
-	 */
-	public void addCapacity(ITown town) {
-		//town.getResourceManager().addIfHaveCapacity(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), capacity);
-		TownResourceActions.VirtualResourceAttributeAction action = new TownResourceActions.VirtualResourceAttributeAction(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), capacity, ResourceActionType.ADD, ResourceActionMode.ATTEMPT);
-		town.getActionExecutorHandler().execute(action);
-	}
 
 	public int getVolume() {
 		return volume;

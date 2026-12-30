@@ -44,10 +44,6 @@ public record TownProductionReportItem(Item item, double produced, double stored
         stored = Math.min(produced, sanitize(stored));
     }
 
-    public double lost() {
-        return Math.max(0.0, produced - stored);
-    }
-
     private static double sanitize(double value) {
         return Double.isFinite(value) ? Math.max(0.0, value) : 0.0;
     }

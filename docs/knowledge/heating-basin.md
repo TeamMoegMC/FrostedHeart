@@ -1,7 +1,7 @@
 # 加热处理
 
-- Status: Current（已核对源码和整合包定义，GameTest 与隔离客户端 JEI 配方查询通过）
-- Last verified: 2026-12-27
+- Status: Current（已核对源码和整合包定义，GameTest 与隔离客户端已验证热量文字、悬停、书签和独立显隐）
+- Last verified: 2026-12-30
 - Scope: 工作盆的想法入口、现场解冻、研究权限和配方显示
 - Code anchors: [BasinHeating](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/BasinHeating.java)、[BasinHeatTrial](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/BasinHeatTrial.java)、[FieldExperiments](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/FieldExperiments.java)、[JEICompat](../../src/main/java/com/teammoeg/frostedresearch/compat/JEICompat.java)、[项目定义](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/heating_basin.json)
 
@@ -19,6 +19,8 @@
 
 ## 显示与衔接
 
-`JEICompat` 为 Create 的 `mixing` 和 `packing` 中普通加热配方生成仅用于 JEI 的无加热显示副本。研究前和临时试制期间，JEI 按普通配方显示，实际加工仍需供热。独立受限的配方两版均隐藏。定稿后恢复原版显示。超高温配方不参与替换。服务端模拟和客户端预览均不向游戏注册无加热配方。
+Create 的 `mixing` 和 `packing` 始终展示原配方。燃烧室配方受研究管理且只有临时权限或尚未取得权限时，`HEATED` 页保留机器、原料和产物，省略热量栏、燃烧室动画及其可悬停图标。定稿后，打开的页面和同一配方的书签均按当前队伍权限显示原有提示。`NONE` 保留“无需加热”，`SUPERHEATED` 保留超高温提示。服务端继续按真实配方加工。现场试验和取料判断用 `BasinHeating.matchesWithoutHeat` 模拟缺热时的匹配。
+
+[客户端燃烧室槽](../../src/main/java/com/teammoeg/frostedresearch/compat/BasinHeatDisplay.java)随布局一起创建，绘制和鼠标命中共用同一权限判断。[研究权限查询](../../src/main/java/com/teammoeg/frostedheart/mixin/client/jei/RecipeManagerResearchVisibilityMixin.java)在 JEI 已可见的行中过滤当前团队锁定的原配方 ID。其他插件通过 `hideRecipes` 隐藏的行由该插件控制。若一条普通加热配方在解锁后仍缺失，可在客户端 `logs/latest.log` 中搜索 `JEI hideRecipes:` 和配方 ID。显式隐藏状态从显示变为隐藏时会记录类别和调用方，重复隐藏不会重复记录。
 
 钢铁冶炼继续通过旧前置 `heating_basin` 查询完成资格。[动力石磨](../../../TheWinterRescue/kubejs/server_scripts/src/recipes_types/create/milling.js)可将 1 粗菱镁磨成 1 粉碎菱镁矿石，再经简易高炉制得氧化镁粉。粉碎轮仍有概率增产。旧存档效果和返还物见[旧研究衔接](../research/legacy-content-disposition.md)。

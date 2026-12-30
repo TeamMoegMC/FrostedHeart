@@ -32,6 +32,7 @@ import org.jetbrains.annotations.Nullable;
 
 import com.teammoeg.chorda.client.RenderingHint;
 import com.teammoeg.chorda.client.cui.base.PrimaryLayer;
+import com.teammoeg.chorda.client.cui.base.MouseButton;
 import com.teammoeg.chorda.client.cui.base.UILayer;
 import com.teammoeg.chorda.client.icon.CIcons;
 import com.teammoeg.chorda.client.icon.CIcons.CTextureIcon;
@@ -64,6 +65,8 @@ import com.teammoeg.frostedheart.content.town.client.board.ScrollColumn;
 import com.teammoeg.frostedheart.content.town.event.ITownDataUpdateListener;
 import com.teammoeg.frostedheart.content.town.network.TownNameEditRequestPacket;
 import com.teammoeg.frostedheart.content.town.network.TownOperationalStatusRequestPacket;
+import com.teammoeg.frostedheart.content.town.network.TownSealPacket;
+import com.teammoeg.frostedheart.content.town.TownCareLaw;
 import com.teammoeg.frostedheart.content.town.network.TownPolicyEditRequestPacket;
 import com.teammoeg.frostedheart.content.town.network.TownResidentNameEditRequestPacket;
 import com.teammoeg.frostedheart.content.town.observation.TownOperationalStatus;
@@ -106,6 +109,10 @@ public class TownManagerScreen extends PrimaryLayer implements ITownDataUpdateLi
     private final List<NoticeBoardBuildingScreen.Tab> tabs = new ArrayList<>();
     private final List<Boolean> liveTabs = new ArrayList<>();
     private final UILayer content;
+    /** Keep the item picker callback and input focus attached across dialog rebuilds. */
+    private TownItemLimitsPanel itemLimits;
+    private TownDemandPanel priorities;
+    private boolean showPriorities;
     @Nullable
     private final VirtualResourceType initialVirtualResource;
     /** The original pages, kept for the debug tab. */
@@ -187,6 +194,10 @@ public class TownManagerScreen extends PrimaryLayer implements ITownDataUpdateLi
         return TownOperationalStatusClientCache.get();
     }
 
+    boolean canEditSeal() {
+        return TownOperationalStatusClientCache.canEditSeal() && getTownData() != null;
+    }
+
     public void selectTab(int index) {
         if (index < 0 || index >= tabs.size() || index == activeTab) return;
         tabSlide.leave(activeTab);
@@ -221,7 +232,36 @@ public class TownManagerScreen extends PrimaryLayer implements ITownDataUpdateLi
         tab(CIcons.getIcon(net.minecraft.world.item.Items.MAP), t("tab.statistics"), false, page((l, w, h) ->
                 new TownStatisticsPanel(l, 0, 28, w, h - 28, this::getTownData)), true);
         tab(CIcons.getIcon(net.minecraft.world.item.Items.BELL), t("tab.events"), false, this::buildEvents, false);
+        tab(CIcons.getIcon(net.minecraft.world.item.Items.CHEST), TownDemandPanel.label("materials"),
+                false, this::buildMaterials, true);
         if (detailed) tab(CIcons.getIcon(net.minecraft.world.item.Items.SPYGLASS), b("detailed"), true, this::buildDebug, true);
+    }
+
+    private void buildMaterials(UILayer layer) {
+        header(layer, false);
+        int w = contentWidth(), h = contentHeight() - 49;
+        for (boolean demand : new boolean[]{false, true}) {
+            Component name = demand ? TownDemandPanel.label("title") : Component.translatable("gui.frostedheart.limits.title");
+            layer.add(new HitArea(layer, demand ? 72 : 0, 28, demand ? 83 : 69, 17)
+                    .painter((g, x, y, width, height) -> {
+                        NoticeBoardTheme.INSTANCE.drawButton(g, x, y, width, height, false, demand != showPriorities);
+                        BoardDraw.textCentered(g, name, x + width / 2, y + 5,
+                                demand == showPriorities ? NoticeBoardTheme.AMBER : NoticeBoardTheme.INK);
+                    }).onClick(() -> {
+                        if (showPriorities == demand) return;
+                        showPriorities = demand;
+                        refreshElements();
+                    }));
+        }
+        if (showPriorities) {
+            if (priorities == null) priorities = new TownDemandPanel(layer, this::getTown);
+            priorities.setPosAndSize(0, 28, w, h + 21);
+            layer.add(priorities);
+        } else {
+            if (itemLimits == null) itemLimits = new TownItemLimitsPanel(layer, w, h, this::getTown);
+            itemLimits.setPosAndSize(0, 49, w, h);
+            layer.add(itemLimits);
+        }
     }
 
     private void tab(CIcons.CIcon icon, Component title, boolean debug, Consumer<UILayer> builder, boolean live) {
@@ -263,7 +303,7 @@ public class TownManagerScreen extends PrimaryLayer implements ITownDataUpdateLi
         content.setPosAndSize(PLAQUE_COLUMN + PAD, PAD, contentWidth(), contentHeight());
         add(content);
         // Ten plaques must fit a short window too: they close up rather than run off the board.
-        int step = Math.max(19, Math.min(27, (getHeight() - 14) / Math.max(1, tabs.size())));
+        int step = Math.max(16, Math.min(27, (getHeight() - 14) / Math.max(1, tabs.size())));
         for (int i = 0; i < tabs.size(); i++) {
             final int index = i;
             NoticeBoardBuildingScreen.Tab tab = tabs.get(i);
@@ -281,6 +321,22 @@ public class TownManagerScreen extends PrimaryLayer implements ITownDataUpdateLi
 
     @Override
     public void alignWidgets() {
+        // PrimaryLayer inserts the dialog first. Keep it above the board and block clicks through it.
+        var dialog = getDialog();
+        content.setEnabled(dialog == null);
+        if (dialog == null) return;
+        elements.remove(dialog);
+        elements.forEach(element -> element.setEnabled(false));
+        dialog.setPos((getWidth() - dialog.getWidth()) / 2, (getHeight() - dialog.getHeight()) / 2);
+        if (dialog instanceof UILayer layer) layer.setZIndex(250);
+        add(dialog);
+    }
+
+    /** Closing an embedded editor returns to the current tab, leaving the manager open. */
+    @Override
+    public void closeDialog(boolean refresh) {
+        super.closeDialog(false);
+        if (refresh) refreshElements();
     }
 
     @Override
@@ -332,6 +388,8 @@ public class TownManagerScreen extends PrimaryLayer implements ITownDataUpdateLi
 
     @Override
     public void onBuildingsChanged() {
+        // A holder change clears the old town before the new team's view is installed.
+        if (getDialog() instanceof TownSealDialog && getTownData() == null) closeDialog(true);
         dirty = true;
     }
 
@@ -342,6 +400,13 @@ public class TownManagerScreen extends PrimaryLayer implements ITownDataUpdateLi
 
     @Override
     public void onResourcesChanged() {
+        dirty = true;
+    }
+
+    /** A policy reply also arrives when the server declines a change. */
+    @Override
+    public void onPoliciesChanged() {
+        if (getDialog() instanceof LawDialog dialog) dialog.submitting = false;
         dirty = true;
     }
 
@@ -369,6 +434,19 @@ public class TownManagerScreen extends PrimaryLayer implements ITownDataUpdateLi
     private void header(UILayer layer, boolean tall) {
         BoardWidgets.header(layer, contentWidth(), tall, view.header(), CIcons.getIcon(FHItems.town_manager.get()),
                 view.header().name().getString(), () -> 1f, TownHallPresenter.STATUS_KEY);
+        if (getTownData() == null) return;
+        int height = tall ? BoardWidgets.HEADER_TALL : BoardWidgets.HEADER_SLIM;
+        layer.add(new HitArea(layer, contentWidth() - 30, 0, 28, height)
+                .tooltip(() -> List.of(t(canEditSeal() ? "seal.edit" : "seal.read_only"))).onClick(() -> {
+                    if (canEditSeal()) FHNetwork.INSTANCE.sendToServer(new TownSealPacket.Open());
+                }));
+    }
+
+    void openSealEditor(TownSealPacket.Editor editor) {
+        if (getDialog() != null || !canEditSeal()) return;
+        renamingTown = renamingResident = false;
+        renamingBuilding = null;
+        openDialog(new TownSealDialog(this, getTownData(), view.header().name().getString(), editor), true);
     }
 
     // ------------------------------------------------------------------ overview
@@ -648,7 +726,6 @@ public class TownManagerScreen extends PrimaryLayer implements ITownDataUpdateLi
         int x = 4;
         float tilt = -0.6f;
         for (Law law : laws.laws()) {
-            boolean clickable = !laws.locked() && !law.active() && !law.pending();
             PaperCard decree = new PaperCard(layer).kind(PaperCard.Kind.NOTE).pin(law.active() ? NoticeBoardIcons.PIN_GREEN : NoticeBoardIcons.PIN_BRASS)
                     .tilt(tilt).painter((g, cx, cy, cw, ch) -> {
                         BoardDraw.text(g, law.name().copy().withStyle(ChatFormatting.BOLD), cx + 9, cy + 10, cw - 18, NoticeBoardTheme.NOTE_INK);
@@ -657,16 +734,160 @@ public class TownManagerScreen extends PrimaryLayer implements ITownDataUpdateLi
                             BoardDraw.stamp(g, t("laws.active"), cx + cw - 26, cy + ch - 18, NoticeBoardTheme.GREEN_FILL, false, -10, 1);
                         else if (law.pending())
                             BoardDraw.stamp(g, t("laws.pending.stamp"), cx + cw - 28, cy + ch - 18, NoticeBoardTheme.AMBER, false, -10, 1);
-                        else if (clickable)
+                        else
                             BoardDraw.text(g, t("laws.enact"), cx + 9, cy + ch - 14, cw - 18, NoticeBoardTheme.AMBER_INK);
-                    }).tooltip(() -> clickable ? List.of(t("laws.enact.tooltip")) : laws.help());
-            if (clickable) decree.onClick(() -> FHNetwork.INSTANCE.sendToServer(new TownPolicyEditRequestPacket(law.law())));
+                    }).tooltip(() -> List.of(t("laws.enact.tooltip")));
+            decree.onClick(() -> openDialog(new LawDialog(law.law()), true));
             decree.setPosAndSize(x, top + 20, cardW, cardH);
             layer.add(decree);
             x += cardW + gap;
             tilt = -tilt * 0.8f;
         }
         BoardWidgets.tips(layer, t("laws.tips"), laws.help(), w / 4, top + 20 + cardH + 14, w / 2, h - top - cardH - 36);
+    }
+
+    /** Consume the dismissal click before the underlying policy cards can receive it. */
+    @Override
+    public boolean onMousePressed(MouseButton button) {
+        if (button == MouseButton.LEFT && getDialog() instanceof LawDialog dialog
+                && (dialog.sheet == null || !dialog.sheet.isMouseOver())) {
+            closeDialog(true);
+            return true;
+        }
+        return super.onMousePressed(button);
+    }
+
+    /** Keep the policy board visible while the mayor reviews a single ordinance. */
+    private final class LawDialog extends UILayer {
+        private final TownCareLaw selected;
+        private PaperCard sheet;
+        private boolean submitting;
+
+        LawDialog(TownCareLaw selected) {
+            super(TownManagerScreen.this);
+            this.selected = selected;
+            setScissorEnabled(false);
+        }
+
+        @Override
+        public void addUIElements() {
+            int h = Math.min(288, TownManagerScreen.this.getHeight() - 12);
+            int w = Math.max(160, h * 3 / 4);
+            setSize(w, h);
+            sheet = null;
+            TownHallPresenter.Laws laws = view.laws();
+            for (Law law : laws.laws()) {
+                if (law.law() == selected) {
+                    sheet = buildLawDetail(this, laws, law, w, h);
+                    return;
+                }
+            }
+        }
+
+        @Override
+        public void alignWidgets() {
+        }
+
+        @Override
+        public void drawBackground(GuiGraphics g, int x, int y, int w, int h, RenderingHint hint) {
+            int left = x - (TownManagerScreen.this.getWidth() - w) / 2;
+            int top = y - (TownManagerScreen.this.getHeight() - h) / 2;
+            g.fill(left, top, left + TownManagerScreen.this.getWidth(), top + TownManagerScreen.this.getHeight(), 0x88000000);
+        }
+
+        @Override
+        public boolean onKeyPressed(int keyCode, int scanCode, int modifiers) {
+            if (keyCode != org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE)
+                return super.onKeyPressed(keyCode, scanCode, modifiers);
+            closeDialog(true);
+            return true;
+        }
+    }
+
+    private PaperCard buildLawDetail(LawDialog layer, TownHallPresenter.Laws laws, Law law, int w, int h) {
+        boolean signed = law.active() || law.pending();
+        boolean signable = !signed && laws.cooldownDays() == 0 && !layer.submitting;
+        Component heading = t("laws.heading", law.name()).copy().withStyle(ChatFormatting.BOLD);
+        int sealSize = Math.min(56, h / 5);
+        int sealX = w - 18 - sealSize;
+        int sealY = h - 14 - sealSize;
+        boolean compact = h < 230;
+        int bodyTop = compact ? 56 : 66;
+        List<Component> articles = List.of(t("laws.scope"), t("laws.priority", law.description()),
+                t(law.active() ? "laws.current" : law.pending() ? "laws.issued" : "laws.order"));
+        // Lay out the complete text once per rebuild, including on compact GUI scales.
+        int bodyWidth = Math.max(164, w - 36);
+        var paragraphs = articles.stream().map(article -> BoardDraw.lines(article, bodyWidth)).toList();
+        int lineCount = paragraphs.stream().mapToInt(List::size).sum();
+        int spacing = h >= 240 ? 9 : 4;
+        float scale = Math.min((w - 36f) / bodyWidth, (sealY - 26f - bodyTop) / (lineCount * BoardDraw.LINE + 2 * spacing));
+        PaperCard sheet = new PaperCard(layer).pin(NoticeBoardIcons.PIN_BRASS).painter((g, x, y, width, height) -> {
+            int center = x + width / 2;
+            g.pose().pushPose();
+            g.pose().translate(center, y + (compact ? 13 : 16), 0);
+            float titleScale = compact ? 1.1f : 1.4f;
+            g.pose().scale(titleScale, titleScale, 1);
+            BoardDraw.textCentered(g, t("laws.masthead").copy().withStyle(ChatFormatting.BOLD), 0, 0, NoticeBoardTheme.RED);
+            g.pose().popPose();
+            int ruleY = y + (compact ? 29 : 35);
+            g.fill(x + 12, ruleY, x + width - 12, ruleY + 2, NoticeBoardTheme.RED);
+            g.fill(x + 12, ruleY + 4, x + width - 12, ruleY + 5, NoticeBoardTheme.RED);
+            BoardDraw.textCentered(g, heading, center, ruleY + (compact ? 9 : 13), NoticeBoardTheme.INK);
+            g.pose().pushPose();
+            g.pose().translate(center - bodyWidth * scale / 2, y + bodyTop, 0);
+            g.pose().scale(scale, scale, 1);
+            int lineY = 0;
+            for (var paragraph : paragraphs) {
+                for (var line : paragraph) {
+                    g.drawString(BoardDraw.font(), line, 0, lineY, NoticeBoardTheme.INK, false);
+                    lineY += BoardDraw.LINE;
+                }
+                lineY += spacing;
+            }
+            g.pose().popPose();
+            int left = x + sealX - 4;
+            int top = y + sealY - 4;
+            if (signed) {
+                g.pose().pushPose();
+                g.pose().translate(left + sealSize / 2, top + sealSize / 2, 0);
+                g.pose().mulPose(com.mojang.math.Axis.ZP.rotationDegrees(-8));
+                BoardDraw.seal(g, view.header().name().getString(), -11, -11, 22);
+                g.pose().popPose();
+                return;
+            }
+            BoardDraw.textCentered(g, t("laws.sign"), left + sealSize / 2, top - 17, NoticeBoardTheme.INK);
+            g.fill(left, top - 5, left + sealSize, top - 4, NoticeBoardTheme.MUTED);
+        });
+        sheet.setPosAndSize(4, 4, w - 8, h - 8);
+        layer.add(sheet);
+        layer.add(new HitArea(layer, 11, 8, 26, 15)
+                .painter((g, x, y, width, height) -> BoardDraw.text(g, t("laws.back"), x, y + 4, width, NoticeBoardTheme.MUTED))
+                .onClick(() -> closeDialog(true)));
+        if (signed) {
+            layer.add(new HitArea(layer, sealX, sealY, sealSize, sealSize)
+                    .tooltip(List.of(t(law.pending() ? "laws.pending.stamp" : "laws.active"))));
+            return sheet;
+        }
+        Component label = signable ? t("laws.click_to_sign") : layer.submitting
+                ? t("laws.submitting") : t("laws.remaining", laws.cooldownDays());
+        float labelScale = Math.min(1f, (sealSize - 6f) / BoardDraw.font().width(label));
+        HitArea seal = new HitArea(layer, sealX, sealY, sealSize, sealSize).painter((g, x, y, width, height) -> {
+            g.fill(x, y, x + width, y + height, 0x1093795F);
+            g.renderOutline(x, y, width, height, 0xFFCBBDAB);
+            g.pose().pushPose();
+            g.pose().translate(x + width / 2, y + height / 2, 0);
+            g.pose().scale(labelScale, labelScale, 1);
+            BoardDraw.textCentered(g, label, 0, -4, signable ? 0xFF796959 : NoticeBoardTheme.MUTED);
+            g.pose().popPose();
+        }).tooltip(() -> signable ? laws.help() : List.of(label, laws.state()));
+        if (signable) seal.onClick(() -> {
+            if (getDialog() != layer || layer.submitting) return;
+            layer.submitting = true;
+            FHNetwork.INSTANCE.sendToServer(new TownPolicyEditRequestPacket(law.law()));
+            refreshElements();
+        });
+        layer.add(seal);
+        return sheet;
     }
 
     // ------------------------------------------------------------------ events

@@ -19,6 +19,7 @@
 
 package com.teammoeg.frostedheart.bootstrap.client;
 
+import com.teammoeg.frostedheart.content.plc.PlcScreen;
 import com.teammoeg.frostedheart.content.climate.block.sensor.*;
 
 import com.teammoeg.chorda.client.cui.base.PrimaryLayer;
@@ -65,6 +66,8 @@ import java.util.function.Function;
 
 public class FHScreens {
     public static void init() {
+        registerCUIScreen(FHMenuTypes.WORKSHOP.get(), com.teammoeg.frostedheart.content.town.buildings.workshop.WorkshopScreen::new);
+        MenuScreens.register(FHMenuTypes.PATTERN_WORKBENCH.get(), com.teammoeg.frostedheart.content.town.pattern.PatternWorkbenchScreen::new);
         MenuScreens.register(FHMenuTypes.TEMPERATURE_SENSOR.get(), TemperatureSensorScreen::new);
         // Register screens
         MenuScreens.register(FHMenuTypes.GENERATOR_T1.getType(), GeneratorScreen<T1GeneratorState, T1GeneratorLogic>::new);
@@ -88,6 +91,7 @@ public class FHScreens {
         MenuScreens.register(FHMenuTypes.INCUBATOR_T1.get(), IncubatorT1Screen::new);
         MenuScreens.register(FHMenuTypes.INCUBATOR_T2.get(), IncubatorT2Screen::new);
         MenuScreens.register(FHMenuTypes.CLOTHES_GUI.get(), ClothesScreen::new);
+        MenuScreens.register(FHMenuTypes.PLC.get(), PlcScreen::new);
         MenuScreens.register(FHMenuTypes.NUTRITION_GUI.get(), HealthStatScreen::new);
         MenuScreens.register(FHMenuTypes.WARDROBE.get(), WardrobeScreen::new);
         registerCUIScreen(FHMenuTypes.SUPPLY_CHEST.get(),SupplierChestScreen::new);

@@ -168,9 +168,9 @@ Section snapshot TTL checks use `frostedheart_section_cache`. Run it with the ex
 The deterministic clock cases cover fresh/grace/hard-expiry boundaries, dirty deadlines, FIFO deduplication, coalesced cold readers,
 capacity eviction, invalidation, failure and rollback. Two real-level cases exercise the state-write mixin and section-edge dirty propagation.
 
-气温计验证使用命名空间 `frostedheart_temperature_sensor`，入口：
+气温计、温度传感器与天气预报器验证使用命名空间 `frostedheart_temperature_sensor`，入口：
 `./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedheart_temperature_sensor -PgameTestDirectory=build/temperature-sensor-gametest`。
-覆盖真实世界中的阈值等号、反转、六面强/弱输出、负小数配置 NBT 恢复和定时重算；GUI 需客户端验收。
+覆盖气温计固定测本格空气、营火升温、阈值等号、反转、六面强弱输出、负小数配置 NBT 恢复和定时重算，以及温度传感器六向取样、模式切换和预报器的时间窗口。GUI 需客户端验收。
 
 作物肥料验证使用命名空间 `frostedheart_fertilizer`：
 `./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedheart_fertilizer -PgameTestDirectory=build/fertilizer-gametest`。
@@ -202,6 +202,8 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 
 `frostedresearch_offline` 覆盖区块卸载期间的班次、计时、入档、回场交付，以及场地被改动、末次实验竞争、拆除和恢复，还有作弊模式跳过等待（`cheatSkipFinishesARunAtOnce`）。规则见[实验台](../../docs/knowledge/experiment-table.md#开工后的计时)。
 
+测试服平时全速走刻。用到远处实验室的用例共用 `ExperimentOfflineRunGameTests.Fixture`，它打开期间由 `RealTimeTicks` 把测试服放慢到接近每秒 20 刻，让区块加载、光照和城镇扫描跟得上。新写这类用例时沿用这个场地类，用完要 `close()`。
+
 ```bash
 ./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedresearch_offline -PgameTestDirectory=build/experiment-offline
 ```
@@ -227,7 +229,7 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 
 `frostedresearch_pump` 通过正式项目定义检查供水容器、动力泵和接收容器的登记与替换，停泵、恢复和换泵计量，运转时仅同步增减计量、跨区块卸载后重新采初值、木桶与储罐混用、多方块共用储罐和正式动力泵带动两个木桶。`frostedresearch_prepare` 检查接手与交还、分区块结算、离线研究员和多步实验。`frostedheart_vawt` 检查风机带轴损坏时只触发一次破坏音效、锤击和改进后的复试。读取正式项目需要同级 TheWinterRescue 目录。选择涉及整套项目定义的命名空间时，Gradle 会为测试服加入 Charcoal Pit，以便解析木桶方块状态。风箱集成测试仍需 `-Pm4CharcoalPitTests`。
 
-蒸汽能量塔用例（`frostedresearch_steam`、`frostedresearch_foldline`）覆盖沸水与本队燃烧塔的领悟条件、0.6 已完成记录、记录本登记四个朝向的近端换热管与远端气温计、拒绝错位气温计和拆放后重新登记、无实验台的实际锅炉和气温计、研究员从镇仓领料与交接、提前开阀、燃烧室红石锁定、断管后用 100 mB 存汽完成实验、关阀读数存档编解码和 U 形管全部镜面组合。`frostedresearch_energy` 还会重开普通题和 U 形管的一键完成图纸，核对解法与精力扣费。见[蒸汽能量塔](../../docs/knowledge/generator-t2.md)。旧档测试服以同 ID 测试配方代替 KubeJS 配方，物料和配方权限另在正式客户端核对。
+蒸汽能量塔用例（`frostedresearch_steam`、`frostedresearch_foldline`）覆盖沸水与本队燃烧塔的领悟条件、0.6 已完成记录、记录本登记四个朝向的近端换热管与远端气温计、拒绝错位气温计与温度传感器、拆放后重新登记、无实验台的实际锅炉和气温计、研究员从镇仓领料与交接、提前开阀、燃烧室红石锁定、断管后用 100 mB 存汽完成实验、关阀读数存档编解码和 U 形管全部镜面组合。`frostedresearch_energy` 还会重开普通题和 U 形管的一键完成图纸，核对解法与精力扣费。见[蒸汽能量塔](../../docs/knowledge/generator-t2.md)。旧档测试服以同 ID 测试配方代替 KubeJS 配方，物料和配方权限另在正式客户端核对。
 
 蒸汽动力用例（`frostedresearch_steam`）核对真实项目的六项设计图标、汽缸拼装、等待往复运动成果时的步骤记录、四张罗马数字牌与两条临时配方。手工装配另见 `frostedheart_assembly`。
 

@@ -49,7 +49,7 @@ import net.minecraft.server.level.ServerPlayer;
  * <ul>
  *   <li>AOI：每 {@value #AOI_REFRESH} tick 以玩家为中心 {@value #AOI_RADIUS} 格刷新可见集合，
  *       进出触发 spawn/despawn 全量包；</li>
- *   <li>Dead Reckoning：服务端镜像客户端外推模型，仅当真实位置与外推位置误差超过
+ *   <li>Dead Reckoning：服务端按上次同步的方向和额定步速估算位置，当真实位置与估算位置误差超过
  *       {@value #ERROR_DIST} 方块（或方向/状态变化）时才将该居民标记为脏；匀速行走仅按档位心跳重锚；</li>
 	 * <li>分频：按最近观察者距离 32/64/+∞ 格分 4/8/20 tick 三档，按 stick 间隔错开避免尖峰；</li>
 	 *   <li>合包：每人每 {@value #FLUSH_INTERVAL} tick 发送一个或多个批包，chunk 分组，
@@ -103,8 +103,10 @@ public final class SyncEngine {
 	private final Map<ServerPlayer, IntOpenHashSet> selectedScratch = new HashMap<>();
 	/** 待广播的移除 id / Pending removal ids to broadcast */
 	private final IntOpenHashSet pendingHidden = new IntOpenHashSet();
-	/** Discrete sleep/wake snapshots that bypass distance-tier throttling. */
+	/** Direction changes and discrete transitions due on the next flush. */
 	private final IntOpenHashSet pendingImmediate = new IntOpenHashSet();
+	/** Persists the transfer reason across ordinary movement and turns until the next flush. */
+	private final IntOpenHashSet pendingRelocations = new IntOpenHashSet();
 	/** Low-frequency age changes for clients that already track the citizen. */
 	private final IntOpenHashSet pendingAppearance = new IntOpenHashSet();
 	/** Unique IDs tracked by at least one player during the current flush. */
@@ -137,7 +139,7 @@ public final class SyncEngine {
 		private S2CCitizenBatchPacket.Entry entry;
 		private boolean handedOff;
 
-		private void prepare(int id, CitizenSim sim, int index) {
+		private void prepare(int id, CitizenSim sim, int index, boolean relocated) {
 			this.id = id;
 			this.sim = sim;
 			this.index = index;
@@ -150,7 +152,7 @@ public final class SyncEngine {
 			byte stateDir = CitizenState.packStateDir(sim.state[index], sim.dir[index]);
 			if (sim.halt[index] != 0)
 				stateDir |= (byte) CitizenState.HALT_BIT;
-			this.entry = new S2CCitizenBatchPacket.Entry(id, lx, ly, lz, stateDir);
+			this.entry = new S2CCitizenBatchPacket.Entry(id, lx, ly, lz, stateDir, relocated);
 			this.handedOff = false;
 		}
 
@@ -308,7 +310,13 @@ public final class SyncEngine {
 			activeScheduler.invalidateVisibilityIndex();
 	}
 
-	/** Queues a sleep/wake snapshot that bypasses normal distance throttling. */
+	/** Marks a discrete change of physical position for all tracking clients at the next flush. */
+	public void notifyRelocated(int citizenId) {
+		pendingRelocations.add(citizenId);
+		notifyImmediate(citizenId);
+	}
+
+	/** Queues a prompt snapshot, also used for continuous changes of direction. */
 	public void notifyImmediate(int citizenId) {
 		pendingImmediate.add(citizenId);
 		if (activeScheduler != null)
@@ -348,6 +356,7 @@ public final class SyncEngine {
 			selectedScratch.clear();
 			pendingHidden.clear();
 			pendingImmediate.clear();
+			pendingRelocations.clear();
 			pendingAppearance.clear();
 			return;
 		}
@@ -580,15 +589,16 @@ public final class SyncEngine {
 				int interval = tierInterval(minDist2);
 				if (!isDirty(sim, i, gameTime, interval))
 					continue;
-				// halt 上升沿（走→停）绕过档位限频：停步信号每晚一个档位，
-				// 客户端就多外推一段再被回拉（驻留抽搐的直接成因），必须抢发。
-				boolean haltEdge = sim.halt[i] != 0 && sim.shalt[i] == 0;
-				if (!haltEdge && gameTime - sim.stick[i] < interval)
+				// Publish starts as well as stops on the next flush, even in the far tier.
+				boolean moving = CitizenState.MOVING[sim.state[i]] && sim.halt[i] == 0;
+				boolean wasMoving = CitizenState.MOVING[sim.sstate[i]] && sim.shalt[i] == 0;
+				if (moving == wasMoving && gameTime - sim.stick[i] < interval)
 					continue;
 			}
-			acquireResolvedDelta().prepare(id, sim, i);
+			acquireResolvedDelta().prepare(id, sim, i, pendingRelocations.contains(id));
 		}
 		pendingImmediate.clear();
+		pendingRelocations.clear();
 		if (resolvedDeltaCount == 0)
 			return;
 		try {

@@ -1,0 +1,74 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "conditions": [
+        {
+          "condition": "minecraft:random_chance",
+          "chance": 0.8
+        }
+      ],
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "minecraft:coarse_dirt"
+        }
+      ]
+    },
+    {
+      "rolls": 1,
+      "conditions": [
+        {
+          "condition": "minecraft:random_chance",
+          "chance": 0.35
+        }
+      ],
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "frostedheart:antifreeze"
+        },
+        {
+          "type": "minecraft:item",
+          "name": "frostedheart:engine_oil"
+        },
+        {
+          "type": "minecraft:item",
+          "name": "frostedheart:rust_remover"
+        },
+        {
+          "type": "minecraft:item",
+          "name": "frostedheart:silicone_grease"
+        },
+        {
+          "type": "minecraft:item",
+          "name": "frostedheart:thinner"
+        }
+      ]
+    },
+    {
+      "rolls": 1,
+      "conditions": [
+        {
+          "condition": "minecraft:random_chance",
+          "chance": 0.03
+        }
+      ],
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "frostedheart:packed_nuts"
+        },
+        {
+          "type": "minecraft:item",
+          "name": "frostedheart:compressed_biscuits_pack"
+        },
+        {
+          "type": "minecraft:item",
+          "name": "frostedheart:dried_vegetables"
+        }
+      ]
+    }
+  ]
+}

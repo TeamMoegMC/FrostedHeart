@@ -20,6 +20,7 @@
 package com.teammoeg.frostedheart.item.townmanager;
 
 import com.teammoeg.chorda.client.cui.screenadapter.CUIScreenWrapper;
+import com.teammoeg.frostedheart.content.town.network.TownSealPacket;
 import com.teammoeg.frostedheart.content.town.resource.VirtualResourceType;
 
 /**
@@ -34,6 +35,12 @@ public class TownManagerClientHelper {
 
     public static void openScreen() {
         CUIScreenWrapper.open(new TownManagerScreen());
+    }
+
+    /** Drop late editor replies if the requesting board has already been closed. */
+    public static void openSealEditor(TownSealPacket.Editor editor) {
+        if (net.minecraft.client.Minecraft.getInstance().screen instanceof CUIScreenWrapper wrapper
+                && wrapper.getPrimaryLayer() instanceof TownManagerScreen screen) screen.openSealEditor(editor);
     }
 
     public static void openEvents() {

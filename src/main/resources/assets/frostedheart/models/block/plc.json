@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "particle": "frostedheart:block/ruined_machines/plc_side",
+    "up": "frostedheart:block/ruined_machines/plc_top",
+    "down": "frostedheart:block/ruined_machines/general_machine_top",
+    "north": "frostedheart:block/ruined_machines/plc_panel",
+    "south": "frostedheart:block/ruined_machines/plc_panel",
+    "west": "frostedheart:block/ruined_machines/plc_side",
+    "east": "frostedheart:block/ruined_machines/plc_side"
+  }
+}

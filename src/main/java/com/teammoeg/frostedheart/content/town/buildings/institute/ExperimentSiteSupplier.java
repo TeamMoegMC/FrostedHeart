@@ -25,9 +25,6 @@ import com.teammoeg.frostedheart.content.town.citizen.sim.BehaviorSystem;
 import com.teammoeg.frostedheart.content.town.resident.Resident;
 import com.teammoeg.frostedheart.content.town.resource.ItemStackResourceKey;
 import com.teammoeg.frostedheart.content.town.resource.TeamTownResourceHolder;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionType;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActions;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentSiteSupply;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -47,7 +44,7 @@ import java.util.function.Predicate;
  * <ul>
  *   <li>能派人：本队有研究所；有一名可工作研究所的合格研究员空着，或者已经在这张实验台的岗位上；岗位没有暂停；正在上工时间。</li>
  *   <li>领料：在接受的物品里挑库存最多的一种，同样多时按物品 id 定，最多取要的数量。</li>
- *   <li>退料：放回镇仓，仓库满了放不下的交回调用方。</li>
+ *   <li>退料：放回镇仓，仓库满了或达到物品上限而放不下的交回调用方，不会按上限规则销毁。</li>
  * </ul>
  * <p>
  * The research institute's hands and stock for experiment site preparation: whether researchers can come now, and
@@ -55,7 +52,7 @@ import java.util.function.Predicate;
  * can come when the team has an institute, a qualified researcher of a workable institute is free or already holds this
  * table's post, the post is not paused and it is work time. Taking picks the accepted item the warehouse holds most of,
  * by item id among equals, up to the count asked for. Giving back adds to the warehouse and hands back what does not
- * fit.
+ * fit under its capacity or item limits, which never destroy returned materials.
  */
 public final class ExperimentSiteSupplier implements ExperimentSiteSupply.Provider {
     @Override
@@ -88,7 +85,8 @@ public final class ExperimentSiteSupplier implements ExperimentSiteSupply.Provid
     public Optional<ItemStack> take(TeamDataHolder team, Predicate<ItemStack> accepts, int count) {
         TeamTown town = ResearchPostPlanner.town(team).orElse(null);
         if (town == null) return Optional.empty();
-        List<Map.Entry<ItemStackResourceKey, Double>> stock = new ArrayList<>(town.getResourceHolder().getAllItems().entrySet());
+        var holder = town.getResourceHolder();
+        List<Map.Entry<ItemStackResourceKey, Double>> stock = new ArrayList<>(holder.getAllItems().entrySet());
         stock.sort(Comparator.comparing((Map.Entry<ItemStackResourceKey, Double> entry) -> BuiltInRegistries.ITEM.getKey(entry.getKey().getItem()).toString())
                 .thenComparing(entry -> String.valueOf(entry.getKey().getCompoundTag())));
         ItemStackResourceKey best = null;
@@ -102,22 +100,26 @@ public final class ExperimentSiteSupplier implements ExperimentSiteSupply.Provid
             }
         }
         if (best == null) return Optional.of(ItemStack.EMPTY);
+        // The chosen kind holds at least one whole item, so this many leave the warehouse in full.
         int amount = (int) Math.min(count, Math.floor(most + TeamTownResourceHolder.DELTA));
-        ItemStack wanted = best.toItemStack();
-        wanted.setCount(Math.max(1, amount));
-        var result = town.getActionExecutorHandler().execute(new TownResourceActions.ItemStackAction(wanted, ResourceActionType.COST,
-                ResourceActionMode.MAXIMIZE));
-        ItemStack taken = result.itemStackModified();
-        return Optional.of(taken == null ? ItemStack.EMPTY : taken.copy());
+        try (var tx = holder.openTransaction()) {
+            holder.extract(best, amount);
+            tx.commit();
+        }
+        ItemStack taken = best.toItemStack();
+        taken.setCount(amount);
+        return Optional.of(taken);
     }
 
     @Override
     public Optional<ItemStack> give(TeamDataHolder team, ItemStack stack) {
         TeamTown town = ResearchPostPlanner.town(team).orElse(null);
         if (town == null) return Optional.empty();
-        var result = town.getActionExecutorHandler().execute(new TownResourceActions.ItemStackAction(stack.copy(), ResourceActionType.ADD,
-                ResourceActionMode.MAXIMIZE));
-        ItemStack left = result.itemStackLeft();
-        return Optional.of(left == null ? ItemStack.EMPTY : left.copy());
+        var holder = town.getResourceHolder();
+        try (var tx = holder.openTransaction()) {
+            int stored = holder.returnItems(stack);
+            tx.commit();
+            return Optional.of(stack.copyWithCount(stack.getCount() - stored));
+        }
     }
 }

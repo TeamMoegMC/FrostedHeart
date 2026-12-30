@@ -41,7 +41,7 @@ public enum VirtualResourceType implements ITownResourceType{
     /**
      * 运力：运送物资的能力。
      * 不占仓库容量（{@code needCapacity=false}），是每日重建的 service（{@code isService=true}），无等级
-     * （{@code maxLevel=0}）。货运站产出统一走 {@code VirtualResourceAttributeAction} 的 ADD 路径；运输使用方
+     * （{@code maxLevel=0}）。货运站产出统一走 {@code Transaction.insert} 的 ADD 路径；运输使用方
      * 只登记占用，不通过 COST 消耗该资源。
      */
     TRANSPORT_CAPACITY(false, true, 0),

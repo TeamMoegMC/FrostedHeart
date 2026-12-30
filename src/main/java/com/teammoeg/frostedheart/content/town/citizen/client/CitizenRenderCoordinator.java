@@ -157,6 +157,10 @@ public final class CitizenRenderCoordinator {
 		}
 	}
 
+	static boolean hasBatchBody(int id) {
+		return BATCH_OWNERS.get(id) == CitizenRenderOwner.BODY_BATCH;
+	}
+
 	static boolean hasDetailedOwnership(ClientCitizen citizen) {
 		return citizen.state != CitizenState.SLEEP && FakeCitizenManager.has(citizen.id);
 	}

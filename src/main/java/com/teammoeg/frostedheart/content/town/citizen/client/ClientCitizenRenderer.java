@@ -103,8 +103,10 @@ public final class ClientCitizenRenderer {
 			recordMetrics(frameStart, 0, 0, 0, 0);
 			return;
 		}
+		// World time only schedules light resampling. Snapshot, yaw and gait timestamps all use the
+		// local presentation clock, so positions must be sampled on that clock too.
 		long gameTime = level.getGameTime();
-		double timeSeconds = (gameTime + event.getPartialTick()) / 20.0;
+		double timeSeconds = ClientCitizen.currentTimeSeconds();
 		int frustumBatchCount = 0;
 		int bodyCount = 0;
 		int billboardCount = 0;

@@ -22,14 +22,16 @@ package com.teammoeg.frostedheart.content.town.observation;
 /** Client-side latest-value cache with monotonic server-time rejection. */
 public final class TownOperationalStatusClientCache {
     private static TownOperationalStatus latest;
+    private static boolean canEditSeal;
     private static long latestServerGameTime = Long.MIN_VALUE;
 
     private TownOperationalStatusClientCache() {
     }
 
-    public static synchronized boolean accept(TownOperationalStatus status) {
+    public static synchronized boolean accept(TownOperationalStatus status, boolean mayEditSeal) {
         if (status.serverGameTime() < latestServerGameTime) return false;
         latest = status;
+        canEditSeal = mayEditSeal;
         latestServerGameTime = status.serverGameTime();
         return true;
     }
@@ -38,8 +40,14 @@ public final class TownOperationalStatusClientCache {
         return latest;
     }
 
+    /** Only the current player's status response grants access to the editor. */
+    public static synchronized boolean canEditSeal() {
+        return canEditSeal;
+    }
+
     public static synchronized void reset() {
         latest = null;
+        canEditSeal = false;
         latestServerGameTime = Long.MIN_VALUE;
     }
 }

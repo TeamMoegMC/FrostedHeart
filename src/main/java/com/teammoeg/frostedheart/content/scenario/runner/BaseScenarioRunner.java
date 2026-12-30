@@ -18,15 +18,16 @@
  */
 
 package com.teammoeg.frostedheart.content.scenario.runner;
+import com.teammoeg.chorda.kscript.ScriptValues;
+import com.teammoeg.chorda.kscript.ScriptExpression;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import net.minecraft.nbt.Tag;
 import java.util.LinkedList;
-import java.util.List;
 import java.util.Map;
+import com.teammoeg.chorda.kscript.ScriptProgram;
 import java.util.Map.Entry;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+
 
 import com.teammoeg.chorda.math.evaluator.Evaluator;
 import com.teammoeg.frostedheart.content.scenario.FHScenario;
@@ -45,19 +46,58 @@ import net.minecraft.nbt.CompoundTag;
  * The Class BaseScenarioRunner.
  */
 public class BaseScenarioRunner implements ScenarioThread{
+    private boolean scriptFailed;
+    public boolean scriptFailed() { return scriptFailed; }
 	
 	/** Current scenario. */
 	protected Scenario sp;
 	
 	/** Program register. */
 	protected int nodeNum=0;
-	
-	protected SceneContext scene;
+    private ScriptProgram.Continuation scriptResume;
+
+    // A node may contain several predicates or substitutions. Replay only their values on resume.
+    private final ArrayList<Tag> completedScripts = new ArrayList<>();
+    private int scriptIndex;
+    private boolean scriptYielded, insideNode, chargedScript;
+
+    protected final void clearScripts() {
+        scriptResume = null;
+        completedScripts.clear();
+    }
+
+    @Override public Tag executeScript(ScenarioCommandContext context, ScriptProgram program) {
+        if (insideNode && scriptIndex < completedScripts.size()) return completedScripts.get(scriptIndex++);
+        var conductor = context.context() instanceof ActScenarioContext player ? player.conductor() : null;
+        // The outer node paid for one instruction. Each subsequent program pays its own first instruction.
+        if (insideNode && chargedScript && conductor != null && !conductor.takeNode(this)) {
+            scriptYielded = true;
+            return null;
+        }
+        chargedScript = true;
+        int effort = conductor == null ? 1000 : conductor.remainingNodes() + 1;
+        var result = program.run(context.variables(), effort, scriptResume, context::assign);
+        if (conductor != null) conductor.chargeScript(result.executed());
+        scriptResume = result.continuation();
+        if (!result.finished()) {
+            scriptYielded = true;
+            if (conductor != null && result.status() == ScriptProgram.Status.EXHAUSTED) conductor.takeNode(this);
+            return null;
+        }
+        Tag value = result.value().orElseGet(ScriptValues::nil);
+        if (insideNode) {
+            completedScripts.add(value);
+            scriptIndex++;
+        }
+        return value;
+    }
+
+    protected SceneContext scene;
 	
 	@Override
 	public String toString() {
 		return "BaseScenarioRunner [sp=" + sp + ", nodeNum=" + nodeNum + ", scene=" + scene + ", toExecute=" + toExecute
-				+ ", triggers=" + triggers + ", status=" + status + ", waiting=" + waiting + ", callStack=" + callStack
+				+ ", status=" + status + ", waiting=" + waiting + ", callStack=" + callStack
 				+ ", isConducting=" + isConducting + ", currentLabel=" + currentLabel + "]";
 	}
 
@@ -66,8 +106,6 @@ public class BaseScenarioRunner implements ScenarioThread{
 	/** Actions appended by trigger and awaiting execution. */
 	protected LinkedList<ScenarioTarget> toExecute=new LinkedList<>();
 
-	/** Triggers. */
-	protected List<TriggerTarget> triggers=new ArrayList<>();
 	
 	/** Running Status. */
 	protected RunStatus status=RunStatus.STOPPED;
@@ -105,6 +143,7 @@ public class BaseScenarioRunner implements ScenarioThread{
 	 */
 	@Override
 	public void setScenario(Scenario sp) {
+		clearScripts();
 		this.sp = sp;
 	}
 	
@@ -115,6 +154,7 @@ public class BaseScenarioRunner implements ScenarioThread{
 	 */
 	@Override
 	public void setExecutePos(int num) {
+        clearScripts();
 		nodeNum = num;
 	}
 	
@@ -179,6 +219,7 @@ public class BaseScenarioRunner implements ScenarioThread{
 	 */
 	public final void addToQueue(ScenarioTarget questExecuteTarget) {
 		toExecute.add(questExecuteTarget);
+        workChanged();
 	}
     
     /**
@@ -231,22 +272,41 @@ public class BaseScenarioRunner implements ScenarioThread{
 	/**
 	 * Run code.
 	 */
-	protected void runCode(ScenarioContext ctx) {
+    protected void runCode(ScenarioContext ctx) {
+        scriptFailed = false;
+        scriptYielded = false;
     	ScenarioCommandContext commandCtx=new ScenarioCommandContext(ctx,this);
     	while(isRunning()&&getScenario()!=null&&nodeNum<getScenario().pieces().size()) {
-    		Node node=getScenario().pieces().get(nodeNum++);
+            if (ctx instanceof ActScenarioContext player && !player.conductor().takeNode(this)) return;
+			Node node=getScenario().pieces().get(nodeNum++);
     		try {
-    			scene.appendLiteral(node.getLiteral(commandCtx));
-    			node.run(commandCtx);
-    		}catch(Throwable t) {
-    			new ScenarioExecutionException("Unexpected error when executing scenario",t).printStackTrace();
+                insideNode = true;
+                chargedScript = false;
+                scriptIndex = 0;
+                String literal = node.getLiteral(commandCtx);
+                if (!scriptYielded) {
+                    scene.appendLiteral(literal);
+                    node.run(commandCtx);
+                }
+                if (scriptYielded) {
+                    nodeNum--;
+                    return;
+                }
+                clearScripts();
+            }catch(Throwable t) {
+                scriptFailed = true;
+                new ScenarioExecutionException("Unexpected error when executing scenario",t).printStackTrace();
     			ctx.sendMessage("Execution Exception when executing scenario: "+t.getMessage()+" see logs for more detail");
     			setStatus((RunStatus.STOPPED));
     			//ctx.scene().clear(this);
 	    		//sendCachedSence();
     			break;
-    		}
-	    	if(getScenario()==null||nodeNum>=getScenario().pieces().size()) {
+            } finally {
+                insideNode = false;
+            }
+            if (getStatus() == RunStatus.WAITTRIGGER || getStatus() == RunStatus.PAUSED
+                    || getStatus() == RunStatus.WAITCLIENT) return;
+            if(getScenario()==null||nodeNum>=getScenario().pieces().size()) {
 	    		setStatus((RunStatus.STOPPED));
 	    		//ctx.scene().clear(this);
 	    		//sendCachedSence();
@@ -310,6 +370,8 @@ public class BaseScenarioRunner implements ScenarioThread{
     protected void runCodeExecutionLoop(ScenarioContext ctx) {
 		while(isRunning()){
     		runCode(ctx);
+            if (scriptYielded) return;
+			if (ctx instanceof ActScenarioContext player && player.conductor().budgetYielded()) return;
     		runScheduled(ctx);
 		}
     }
@@ -318,8 +380,6 @@ public class BaseScenarioRunner implements ScenarioThread{
 	 */
 	public void tick(ScenarioContext ctx) {
 		runIfNeeded(ctx);
-    	//detect triggers
-		tickTrigger(ctx);
 		if(tickWaitIfNeeded())
 			return;
     	runScheduled(ctx);
@@ -347,40 +407,8 @@ public class BaseScenarioRunner implements ScenarioThread{
 			runCodeExecutionLoop(ctx);
 		}
 	}
-	public void tickTrigger(ScenarioContext ctx) {
-    	for(TriggerTarget t:triggers) {
-    		if(t.trigger().test(ctx)) {
-    			if(t.trigger().use()) {
-    				if(t.trigger().isAsync())
-    					addToQueue(t.target());
-					else
-						jump(ctx,t.target());
-    			}
-    		}
-    	}
-    	triggers.removeIf(t->!t.trigger().canUse());
-    	
-	}
-	
-	/**
-	 * Adds the trigger.
-	 *
-	 * @param trig the trig
-	 * @param targ the targ
-	 */
-	@Override
-	public void addTrigger(IScenarioTrigger trig,ScenarioTarget targ) {
-		triggers.add(new TriggerTarget(trig,targ));
-	}
-    
+	protected void workChanged() {}
 
-	
-	/** The Constant cmd. */
-	private static final Pattern cmd=Pattern.compile("\\@([^@$;]+);");
-	
-	/** The Constant cmd2. */
-	private static final Pattern cmd2=Pattern.compile("\\$([^@$;]+);");
-	
 	/**
 	 * Call command.
 	 *
@@ -389,35 +417,16 @@ public class BaseScenarioRunner implements ScenarioThread{
 	 */
 	public void callCommand(ScenarioCommandContext ctx,String name,Map<String,String> params) {
 		name=name.toLowerCase();
-		Map<String,String> cparams=new HashMap<>();
-		for(Entry<String, String> i:params.entrySet()) {
-			String val=i.getValue();
-			Matcher m=cmd.matcher(val);
-	        StringBuffer sb=new StringBuffer();
-            while(m.find()){
-                String replacement = ""+eval(ctx.context(),m.group(1));
-                m.appendReplacement(sb, replacement);
-            }
-            m.appendTail(sb);
-			m=cmd2.matcher(sb.toString());
-			sb=new StringBuffer();
-            while(m.find()){
-                String replacement = ""+eval(ctx.context(),m.group(1));
-                m.appendReplacement(sb, replacement);
-            }
-            m.appendTail(sb);
-			cparams.put(i.getKey(), sb.toString());
-		}
 		if(ctx.context().macros.containsKey(name)) {
 			CompoundTag mp=new CompoundTag();
-			for(Entry<String, String> e:cparams.entrySet()) {
+			for(Entry<String, String> e:params.entrySet()) {
 				mp.putString(e.getKey(), e.getValue());
 			}
-			ctx.context().varData.getExtraData().put("mp", mp);
+			ctx.variables().getExecutionData().put("mp", mp);
 			addCallStack(null);
 			jump(ctx.context(),ctx.context().macros.get(name));
 		}else
-			FHScenario.callCommand(name, ctx, cparams);
+			FHScenario.callCommand(name, ctx, params);
 			
 	}
 	
@@ -429,9 +438,7 @@ public class BaseScenarioRunner implements ScenarioThread{
      * @return the double
      */
     public double eval(ScenarioContext ctx,String exp) {
-        com.teammoeg.chorda.math.evaluator.Node n= Evaluator.eval(exp);
-        //System.out.println(n);
-        return n.eval(ctx.varData);
+        return ScriptValues.number(ScriptExpression.compile(exp).eval(variables(ctx)));
     }
     @Override
 	public void addWait( int time) {
@@ -455,6 +462,9 @@ public class BaseScenarioRunner implements ScenarioThread{
 	}
 	@Override
 	public void setStatus(RunStatus status) {
+		if (status == RunStatus.STOPPED) {
+            clearScripts();
+        }
 		this.status=status;
 	}
 	@Override

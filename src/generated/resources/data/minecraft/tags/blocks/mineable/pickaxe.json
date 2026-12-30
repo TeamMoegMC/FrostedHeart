@@ -1,5 +1,8 @@
 {
   "values": [
+    "frostedheart:rusted_sheetmetal",
+    "frostedheart:heavily_rusted_sheetmetal",
+    "frostedheart:scrap_metal_pile",
     "frostedheart:ice_crystal",
     "frostedheart:large_ice_crystal",
     "frostedheart:thin_ice",
@@ -135,6 +138,11 @@
     "#frostedheart:permafrost",
     "frostedheart:generator_t1",
     "frostedheart:generator_t2",
-    "frostedheart:radiator"
+    "frostedheart:radiator",
+    "frostedheart:cassette_stove",
+    "frostedheart:iron_room_stove",
+    "frostedheart:saltpeter_crystal",
+    "frostedheart:saltpeter_rock",
+    "frostedheart:saltpeter_ore"
   ]
 }

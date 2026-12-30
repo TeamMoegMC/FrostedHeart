@@ -19,20 +19,14 @@
 
 package com.teammoeg.frostedheart.content.town.citizen;
 
-import com.teammoeg.frostedheart.content.town.citizen.client.CitizenMenuClient;
 
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.Pose;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkHooks;
 
 /**
@@ -129,31 +123,8 @@ public class FakeCitizenEntity extends Mob {
 
 	@Override
 	public boolean isPickable() {
-		return true;
-	}
-
-	@Override
-	public boolean isAttackable() {
+		// Let vanilla target the block or entity behind this render proxy.
 		return false;
-	}
-
-	/**
-	 * 右键交互：客户端打开交互菜单（流浪难民同款对话 GUI，菜单按钮再发 C2S 动作包）。
-	 * 正常情况下准星拦截（CitizenClientEvents）已先行处理，本方法作为实体射线命中时的兜底路径。
-	 * <p>
-	 * Right-click interaction: the client opens the interaction menu (the same
-	 * dialogue GUI the wandering refugee uses; menu buttons send C2S action
-	 * packets). Normally crosshair interception (CitizenClientEvents) handles
-	 * it first; this is the fallback path when the entity ray trace wins.
-	 */
-	@Override
-	protected InteractionResult mobInteract(Player player, InteractionHand hand) {
-		if (level().isClientSide) {
-			if (citizenId >= 0)
-				DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> CitizenMenuClient.open(citizenId));
-			return InteractionResult.SUCCESS;
-		}
-		return InteractionResult.PASS;
 	}
 
 	/**

@@ -30,7 +30,7 @@ import com.teammoeg.frostedheart.content.health.nutrition.FoodNutritionProfile;
 /**
  * Pure shared-menu planner used for one house or one simulated recipient group.
  *
- * <p>The planner preserves the existing absolute food-tier priority. Within the highest
+ * <p>The planner applies town preferences before food-tier priority. Within the highest
  * available tier, it repeatedly chooses the candidate that reduces the group's aggregate
  * nutrition deficit most per food resource unit. The resulting menu composition is shared by
  * all recipients in that group; each recipient receives it scaled only by that resident's
@@ -70,7 +70,7 @@ public final class ResidentPublicMenuModel {
      * Selects one shared menu for a recipient group.
      *
      * <p>The requested food amount is divided into {@code selectionChunks}. For each fragment,
-     * candidates in lower tiers are ignored while a higher-tier candidate remains available.
+     * within a preference rank, higher tiers take precedence.
      * Candidates within the active tier are scored by simulating their proportional distribution
      * to all recipients and measuring reduction of deficit relative to the healthy reserve.
      * Stable keys resolve equal scores deterministically.</p>
@@ -107,15 +107,13 @@ public final class ResidentPublicMenuModel {
         for (int chunk = 0; chunk < chunks && remaining > EPSILON; chunk++) {
             double chunkRemaining = Math.min(remaining, chunkSize);
             while (chunkRemaining > EPSILON) {
-                int highestTier = available.stream().filter(CandidateState::available)
-                        .mapToInt(candidate -> candidate.source.tier()).max().orElse(-1);
-                if (highestTier < 0) break;
                 double request = chunkRemaining;
                 ResidentNutrition.NutritionIntake before = intake;
                 CandidateState<K> selected = available.stream()
                         .filter(CandidateState::available)
-                        .filter(candidate -> candidate.source.tier() == highestTier)
-                        .max(Comparator.comparingDouble((CandidateState<K> candidate) ->
+                        .max(Comparator.comparingInt((CandidateState<K> candidate) -> -candidate.source.priority())
+                                .thenComparingInt(candidate -> candidate.source.tier())
+                                .thenComparingDouble(candidate ->
                                         utility(candidate, request, before, recipients, safeParameters))
                                 .thenComparing(candidate -> candidate.source.stableKey(),
                                         Comparator.reverseOrder()))
@@ -181,7 +179,7 @@ public final class ResidentPublicMenuModel {
                             candidate.key(), candidate.stableKey(), candidate.tier(),
                             Math.min(candidate.availableItems(),
                                     remainingByKey.getOrDefault(candidate.key(), 0.0)),
-                            candidate.foodUnitsPerItem(), candidate.nutritionPoints()))
+                            candidate.foodUnitsPerItem(), candidate.nutritionPoints(), candidate.priority()))
                     .toList();
             Plan<K> groupPlan = plan(
                     group.requestedFoodUnits(), selectionChunks, remainingCandidates,
@@ -258,8 +256,14 @@ public final class ResidentPublicMenuModel {
             int tier,
             double availableItems,
             double foodUnitsPerItem,
-            ResidentNutrition.NutritionIntake nutritionPoints
+            ResidentNutrition.NutritionIntake nutritionPoints,
+            int priority
     ) {
+        public Candidate(K key, String stableKey, int tier, double availableItems, double foodUnitsPerItem,
+                         ResidentNutrition.NutritionIntake nutritionPoints) {
+            this(key, stableKey, tier, availableItems, foodUnitsPerItem, nutritionPoints, 0);
+        }
+
         public Candidate {
             stableKey = stableKey == null ? "" : stableKey;
             availableItems = nonNegative(availableItems);

@@ -101,8 +101,10 @@ public final class TownResearchSettlement {
 
     static ResearchLaborPool laborPool(TeamTownResourceHolder resources) {
         ResearchLaborPool pool = new ResearchLaborPool();
-        for (int education = 0; education <= VirtualResourceType.RESEARCH_LABOR.getMaxLevel(); education++)
-            pool.add(education, resources.get(VirtualResourceType.RESEARCH_LABOR.generateAttribute(education)));
+        for (int education = 0; education <= VirtualResourceType.RESEARCH_LABOR.getMaxLevel(); education++) {
+            var resourceKey = VirtualResourceType.RESEARCH_LABOR.generateAttribute(education);
+            pool.add(education, resources.get(resourceKey));
+        }
         return pool;
     }
 }

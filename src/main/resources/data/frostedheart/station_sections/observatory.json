@@ -1,0 +1,82 @@
+{
+  "levels": [
+    {
+      "role": "research",
+      "tier": 1,
+      "slots": 1,
+      "ring": "any",
+      "days": 1,
+      "workers": 1,
+      "research": 30,
+      "inputs": {
+        "electric": 6
+      },
+      "outputs": {
+        "intelligence": 4
+      },
+      "materials": {
+        "metal": 12,
+        "component": 4
+      },
+      "tags": [],
+      "requires": [],
+      "effects": {
+        "observation": 1,
+        "intel_range": 3.0,
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "research",
+      "tier": 2,
+      "slots": 1,
+      "ring": "any",
+      "days": 2,
+      "workers": 1,
+      "research": 130,
+      "inputs": {
+        "electric": 9
+      },
+      "outputs": {
+        "intelligence": 6
+      },
+      "materials": {
+        "metal": 24,
+        "component": 8
+      },
+      "tags": [],
+      "requires": [],
+      "effects": {
+        "observation": 1,
+        "intel_range": 4.5,
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "research",
+      "tier": 3,
+      "slots": 1,
+      "ring": "any",
+      "days": 3,
+      "workers": 1,
+      "research": 230,
+      "inputs": {
+        "electric": 12
+      },
+      "outputs": {
+        "intelligence": 8
+      },
+      "materials": {
+        "metal": 36,
+        "component": 12
+      },
+      "tags": [],
+      "requires": [],
+      "effects": {
+        "observation": 1,
+        "intel_range": 6.0,
+        "failure": 0.002
+      }
+    }
+  ]
+}

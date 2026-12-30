@@ -30,7 +30,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.WeakHashMap;
 
-/** Heat-blind copies are for display and simulated matching only. Never install them in a recipe manager. */
+/** Server-side working basin checks and the shared rule for revealing the heat hint. */
 @Mod.EventBusSubscriber(modid = FRMain.MODID)
 public final class BasinHeating {
     public static final ResourceLocation BURNER_RECIPE = new ResourceLocation("the_winter_rescue", "mechanical_crafting/blaze_burner");
@@ -46,7 +46,7 @@ public final class BasinHeating {
         return burner.managed() && burner.sources().stream().allMatch(AccessSource.TemporaryResearchSource.class::isInstance);
     }
 
-    /** Preserve the complete recipe, including fluid-only results and chance outputs, under a separate display id. */
+    /** Build a heat-blind probe for simulated matching, preserving ingredients, fluids and chance outputs. */
     public static BasinRecipe unheated(BasinRecipe recipe) {
         var id = recipe.getId();
         var displayId = FRMain.rl("basin_preview/" + id.getNamespace() + "/" + id.getPath());

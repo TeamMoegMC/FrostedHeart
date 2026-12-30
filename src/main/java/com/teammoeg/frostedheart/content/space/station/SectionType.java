@@ -22,11 +22,10 @@ package com.teammoeg.frostedheart.content.space.station;
 import java.util.Locale;
 
 /**
- * The seven kinds of section a station ring can hold.
+ * The ten kinds of section a station ring can hold.
  * <p>
- * A type is only a role label here. Production, consumption and power behaviour belong to the future section
- * implementations in {@link com.teammoeg.frostedheart.content.space.station.sections}; this enum deliberately keeps
- * balance data out of the geometry model.
+ * A type is a behaviour role. Concrete specifications and balance values are supplied by
+ * {@link SectionDefinition} datapack entries and executed by the shared station simulation.
  */
 public enum SectionType {
     /** Housing and life of the crew. */
@@ -42,7 +41,13 @@ public enum SectionType {
     /** Docking and cargo handling. */
     PORT,
     /** Oxygen, water and temperature control. */
-    LIFE_SUPPORT;
+    LIFE_SUPPORT,
+    /** General and specialized inventory storage. */
+    STORAGE,
+    /** Crew health and disease treatment. */
+    MEDICAL,
+    /** Research and observation. */
+    RESEARCH;
 
     private final String key = name().toLowerCase(Locale.ROOT);
 

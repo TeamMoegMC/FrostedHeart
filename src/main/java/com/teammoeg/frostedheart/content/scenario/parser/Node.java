@@ -22,6 +22,7 @@ package com.teammoeg.frostedheart.content.scenario.parser;
 import com.teammoeg.frostedheart.content.scenario.runner.ScenarioCommandContext;
 
 public interface Node {
+
     String getLiteral(ScenarioCommandContext scenarioVM);
 
     String getText();

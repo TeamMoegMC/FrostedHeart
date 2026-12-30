@@ -30,7 +30,7 @@ import com.teammoeg.frostedheart.content.town.resident.ResidentGenerationModel;
 import com.teammoeg.frostedheart.content.town.resident.ResidentNutrition;
 import com.teammoeg.frostedheart.content.town.resource.TownFoodInventoryModel;
 import com.teammoeg.frostedheart.content.town.resource.TownInventoryModel;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
+import com.teammoeg.frostedheart.content.town.resource.TownInventoryModel.Mode;
 
 /** Mutable, serializable-in-principle state for one stage-3 Monte Carlo run. */
 public final class TownStageThreeState {
@@ -161,7 +161,7 @@ public final class TownStageThreeState {
                 weights.infant(), weights.child(), weights.adult(), weights.elder());
     }
 
-    public InventoryMutation add(String item, double requested, ResourceActionMode mode) {
+    public InventoryMutation add(String item, double requested, Mode mode) {
         TownInventoryModel.Mutation mutation = TownInventoryModel.settle(
                 requested, capacityLeft(), mode);
         if (mutation.modifiedAmount() > TownFoodInventoryModel.RESOURCE_EPSILON) {
@@ -171,7 +171,7 @@ public final class TownStageThreeState {
         return new InventoryMutation(item, true, mode, mutation);
     }
 
-    public InventoryMutation cost(String item, double requested, ResourceActionMode mode) {
+    public InventoryMutation cost(String item, double requested, Mode mode) {
         TownInventoryModel.Mutation mutation = TownInventoryModel.settle(
                 requested, amount(item), mode);
         if (mutation.modifiedAmount() > TownFoodInventoryModel.RESOURCE_EPSILON) {
@@ -335,7 +335,7 @@ public final class TownStageThreeState {
     public record InventoryMutation(
             String item,
             boolean add,
-            ResourceActionMode mode,
+            Mode mode,
             TownInventoryModel.Mutation result
     ) {
     }

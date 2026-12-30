@@ -109,6 +109,8 @@ The factory also adds `$experiment_points`, a read-only system row backed by `ge
 
 A destination never submits an item, starts or settles the theory game, grants points, completes a clue, or sends a research action packet.
 
+`ResearchProjectWorkspace.drawMaterials` uses the shared `VirtualItemRenderer`: item icons are drawn first, then full required-count labels with normal shadows, bottom-right alignment and width fitting. Counts render at relative Z+200 so item models cannot cover them; the count pass flushes once. Material render data caches formatted labels and no longer stores a separate count X offset.
+
 ## Archive State And Navigation
 
 `ResearchWorkspaceState` is client-only and is not serialized into team data. It retains surface, normalized research type, search text, selected research/clue, project tab, bookmarks, list expansion/scroll, per-type camera/zoom, and a one-shot drawing-desk focus target. Zoom is clamped to `0.15-1.75`.
@@ -224,3 +226,7 @@ The workspace offers no old activation, points or clue actions. Undiscovered new
 the old entry cannot disclose their hidden requirements. Every knowledge snapshot refreshes the archive's prerequisite
 and workspace caches using the server's `legacy_replacements.effective_completed` projection. See the owning
 [workbench behavior](../knowledge/workbench.md#旧研究接替入口m3-b) and [state contract](../knowledge/state-and-api.md#旧研究承接与完成等价查询m3-b).
+
+## Bookmark persistence (verified 2026-12-05)
+
+`ResearchWorkspaceState` loads bookmarks from `FHSpecialDataTypes.SCENARIO_COOKIES` using the namespaced key `frostedresearch:research_bookmarks` (NBT string list). `setBookmarked` writes additions and removals immediately to the client holder and calls `markDirty`; the existing `CClientDataStorage` lifecycle persists them to disk. Closing and reopening either research surface restores bookmarks without storing team progress or adding packets. Definition reconciliation filters the current view without overwriting the cookie, so temporary visibility changes do not erase stored favorites.

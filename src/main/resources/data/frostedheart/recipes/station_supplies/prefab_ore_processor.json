@@ -1,0 +1,9 @@
+{
+  "type": "frostedheart:station_supply",
+  "station": "columbiat",
+  "price": 80,
+  "stock": 10,
+  "prefabs": {
+    "frostedheart:ore_processor@1": 1
+  }
+}

@@ -7,10 +7,10 @@ import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.context.BlockPlaceContext;
-import net.minecraft.world.level.BlockGetter;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
@@ -18,37 +18,43 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DirectionProperty;
 
 public class TemperatureSensorBlock extends CGuiBlock<TemperatureSensorBlockEntity> {
-    /**
-     * 表盘朝向。旧存档中未记录朝向的气温计默认朝北。
-     * <p>
-     * The dial faces north for air thermometers saved before facing was recorded.
-     */
-    public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
+    /** The dial faces the player. Existing thermometers without a facing default to north. */
+    public static final class AirThermometer extends TemperatureSensorBlock {
+        public AirThermometer(Properties properties) {
+            super(properties, Direction.NORTH);
+        }
+
+        @Override protected DirectionProperty facing() { return BlockStateProperties.HORIZONTAL_FACING; }
+
+        @Override public BlockState getStateForPlacement(BlockPlaceContext context) {
+            return defaultBlockState().setValue(facing(), context.getHorizontalDirection().getOpposite());
+        }
+    }
 
     public TemperatureSensorBlock(Properties properties) {
-        super(properties);
-        registerDefaultState(stateDefinition.any().setValue(BlockStateProperties.POWERED, false).setValue(FACING, Direction.NORTH));
+        this(properties, Direction.UP);
     }
+
+    private TemperatureSensorBlock(Properties properties, Direction initialFacing) {
+        super(properties);
+        registerDefaultState(stateDefinition.any().setValue(facing(), initialFacing).setValue(BlockStateProperties.POWERED, false));
+    }
+
+    /** Called by Block during state definition, before instance fields are initialized. */
+    protected DirectionProperty facing() { return BlockStateProperties.FACING; }
+
     @Override protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         super.createBlockStateDefinition(builder);
-        builder.add(BlockStateProperties.POWERED, FACING);
+        builder.add(facing(), BlockStateProperties.POWERED);
     }
-
-    @Override
-    public BlockState getStateForPlacement(BlockPlaceContext context) {
-        return defaultBlockState().setValue(FACING, context.getHorizontalDirection().getOpposite());
+    @Override public BlockState getStateForPlacement(BlockPlaceContext context) {
+        return defaultBlockState().setValue(facing(), context.getClickedFace());
     }
-
-    @SuppressWarnings("deprecation")
-    @Override
-    public BlockState rotate(BlockState state, Rotation rotation) {
-        return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
+    @Override public BlockState rotate(BlockState state, Rotation rotation) {
+        return state.setValue(facing(), rotation.rotate(state.getValue(facing())));
     }
-
-    @SuppressWarnings("deprecation")
-    @Override
-    public BlockState mirror(BlockState state, Mirror mirror) {
-        return state.rotate(mirror.getRotation(state.getValue(FACING)));
+    @Override public BlockState mirror(BlockState state, Mirror mirror) {
+        return state.setValue(facing(), mirror.mirror(state.getValue(facing())));
     }
     @Override public Supplier<BlockEntityType<TemperatureSensorBlockEntity>> getBlock() {
         return FHBlockEntityTypes.TEMPERATURE_SENSOR;

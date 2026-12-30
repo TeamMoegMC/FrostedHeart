@@ -18,6 +18,7 @@
  */
 
 package com.teammoeg.frostedheart.content.scenario.commands;
+import com.teammoeg.chorda.kscript.ScriptValues;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -27,13 +28,8 @@ import com.teammoeg.chorda.util.CDistHelper;
 import com.teammoeg.chorda.util.CRegistryHelper;
 import com.teammoeg.chorda.util.CUtils;
 import com.teammoeg.frostedheart.FHMain;
-import com.teammoeg.frostedheart.content.scenario.EventTriggerType;
 import com.teammoeg.frostedheart.content.scenario.Param;
 import com.teammoeg.frostedheart.content.scenario.runner.ScenarioCommandContext;
-import com.teammoeg.frostedheart.content.scenario.runner.target.ExecuteTarget;
-import com.teammoeg.frostedheart.content.scenario.runner.trigger.MovementTrigger;
-import com.teammoeg.frostedheart.content.scenario.runner.trigger.OrTrigger;
-import com.teammoeg.frostedheart.content.scenario.runner.trigger.VariantTrigger;
 import com.teammoeg.frostedresearch.api.ResearchDataAPI;
 import com.teammoeg.frostedresearch.api.TeamResearchService;
 
@@ -93,10 +89,10 @@ public class MCCommands {
 			FHMain.LOGGER.warn("Scenario completeResearchResult {}: {}", resultId, granted.status());
 	}
 
-	public void waitPlayerStart(ScenarioCommandContext runner, @Param("s") String s, @Param("l") String l) {
-		runner.thread().addTrigger(new OrTrigger(new MovementTrigger(runner.context().player()), new VariantTrigger().register(runner.context().player(), EventTriggerType.PLAYER_INTERACT)).setSync(),
-			new ExecuteTarget( s, l));
-	}
+    /** Publish a player flag. Use @wt separately when this act should suspend. */
+    public void flag(ScenarioCommandContext runner, @Param("name") String name, @Param("value") String value) {
+        ((com.teammoeg.frostedheart.content.scenario.runner.ActScenarioContext) runner.context()).flags.set(name, value == null || ScriptValues.truth(runner.value(value)), runner.thread().getRunId());
+    }
 
 	public void gameCommand(ScenarioCommandContext runner,@Param("op")boolean op,@Param("asPlayer")boolean asp, @Param("cmd") @Param("command") String s) {
 		Map<String, Object> overrides = new HashMap<>();

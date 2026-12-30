@@ -39,8 +39,8 @@ public class LayeredDiskFeature extends Feature<LayeredDiskConfiguration> {
         RandomSource random = context.random();
         boolean flag = false;
         int baseY = origin.getY();
-        int maxY = baseY + config.verticalSpan(); // top layer
-        int minY = baseY - config.verticalSpan() - 1; // bottom layer
+        int maxY = baseY + config.verticalSpan(); // highest surface, inclusive
+        int minY = baseY - config.verticalSpan() - 1; // lowest surface, exclusive
 
         BlockPos.MutableBlockPos mutablePos = new BlockPos.MutableBlockPos();
 
@@ -57,37 +57,24 @@ public class LayeredDiskFeature extends Feature<LayeredDiskConfiguration> {
         return flag;
     }
 
+    /**
+     * Replaces the highest matching block of the column with the top layer and the matching block right below it
+     * with the bottom layer. Only the top layer is limited to the vertical span: on level ground the surface is
+     * already the lowest block of that span.
+     */
     protected boolean placeLayeredColumn(LayeredDiskConfiguration config, WorldGenLevel level, RandomSource random, int maxY, int minY, BlockPos.MutableBlockPos pos) {
-        boolean placedTop = false;
-        boolean placedBottom = false;
-        boolean flag = false;
-
-        // Traverse vertically from the top down
         for (int y = maxY; y > minY; y--) {
             pos.setY(y);
             if (config.target().test(level, pos)) {
-                // If the top layer hasn't been placed, place it
-                if (!placedTop) {
-                    BlockState topState = config.topStateProvider().getState(level, random, pos);
-                    level.setBlock(pos, topState, 2);
-                    this.markAboveForPostProcessing(level, pos);
-                    placedTop = true;
-                    flag = true;
+                level.setBlock(pos, config.topStateProvider().getState(level, random, pos), 2);
+                this.markAboveForPostProcessing(level, pos);
+                pos.setY(y - 1);
+                if (config.target().test(level, pos)) {
+                    level.setBlock(pos, config.bottomStateProvider().getState(level, random, pos), 2);
                 }
-                // Otherwise, if the top is placed and bottom is not, place the bottom layer
-                else if (!placedBottom) {
-                    BlockState bottomState = config.bottomStateProvider().getState(level, random, pos);
-                    level.setBlock(pos, bottomState, 2);
-                    this.markAboveForPostProcessing(level, pos);
-                    placedBottom = true;
-                    flag = true;
-                } else {
-                    // If both layers have been placed, we can exit early for this column
-                    break;
-                }
+                return true;
             }
         }
-        return flag;
+        return false;
     }
 }
-

@@ -25,6 +25,7 @@ import net.minecraft.core.RegistryAccess;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.crafting.RecipeManager;
+import net.minecraft.world.level.Level;
 import net.minecraftforge.event.server.ServerAboutToStartEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
@@ -32,6 +33,7 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.loading.FMLEnvironment;
 
+import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -90,15 +92,19 @@ public class CDistHelper {
     }
 	/**
 	 * 获取配方管理器实例，服务端优先，否则回退到客户端。
+	 * 主界面没有世界时返回null，例如切换语言时重建物品搜索表会在那里生成物品提示。
 	 * <p>
 	 * Get the recipe manager instance, server-side preferred, falling back to client-side.
+	 * Returns null on the title screen, where a resource reload still builds item tooltips.
 	 *
-	 * @return 配方管理器 / the recipe manager
+	 * @return 配方管理器，没有世界时为null / the recipe manager, or null when no world is loaded
 	 */
+	@Nullable
 	public static RecipeManager getRecipeManager() {
 	    if (getServer() != null)
 	        return getServer().getRecipeManager();
-	    return ClientUtils.getWorld().getRecipeManager();
+	    Level level = ClientUtils.getWorld();
+	    return level == null ? null : level.getRecipeManager();
 	}
 	/**
 	 * 获取注册表访问实例（注册表的注册表），推荐通过此方法获取动态注册表。

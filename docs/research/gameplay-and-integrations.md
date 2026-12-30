@@ -205,7 +205,7 @@ This is an integration contract, not a global interception mechanism. Every reci
 | IE multiblocks | player formation event plus persisted owner UUID for machine/server checks | FakePlayer formation is rejected; ownerless locked targets fail closed |
 | IE assembler | persisted pattern owner on server, client team only for preview | checks recipe unlock for the owning team |
 | generator upgrade | generator state's persisted owner | client preview uses local team; server mutation uses owner and fails closed |
-| JEI | `ResearchJeiBridge#sync` / `JEICompat#syncJEI` | presentation only: schedules visibility changes on the client main thread and matches runtime entries by stable recipe ID, including after grant/revoke |
+| JEI | `ResearchJeiBridge#sync` / `JEICompat#syncJEI` | Normal JEI lookups filter locked recipe IDs from the rows JEI makes visible. `includeHidden()` retains all registrations. |
 
 The system is not a universal authorization layer. A new crafting machine, automated placer, alternate recipe executor, or direct capability path must opt into these contracts if research should restrict it. The outstanding third-party-machine audit is tracked in `plans/`; current code does not claim unknown paths are covered automatically.
 
@@ -302,7 +302,7 @@ The valid names are `/research edit true` or `/frostedheart research edit true`;
 
 | Mod | Registration/ID | Behavior |
 |---|---|---|
-| JEI | plugin UID `frostedresearch:jei_plugin` | hides locked recipes/categories, supplies research info and tooltips, resyncs on relevant effect progress |
+| JEI | plugin UID `frostedresearch:jei_plugin` | filters locked recipes, supplies research notices and tooltips, resyncs on relevant effect progress |
 | FTB Quests | reward type `frostedheart:insight` | claiming directly adds insight to the player's team |
 | FTB Teams | Chorda team backend | Chorda's event bridge is the sole contract for join, leave, creation/deletion, ownership transfer, data transfer, and `PlayerTeamChangedEvent`; Frosted Research has no duplicate FTB event registration |
 | Tetra | crafting requirement `frostedheart:research` | JSON field `research`; calls `ResearchDataAPI.isResearchComplete` |

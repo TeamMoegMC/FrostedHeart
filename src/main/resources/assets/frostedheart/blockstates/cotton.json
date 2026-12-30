@@ -1,0 +1,28 @@
+{
+  "variants": {
+    "age=0": {
+      "model": "frostedheart:block/cotton_stage0"
+    },
+    "age=1": {
+      "model": "frostedheart:block/cotton_stage0"
+    },
+    "age=2": {
+      "model": "frostedheart:block/cotton_stage1"
+    },
+    "age=3": {
+      "model": "frostedheart:block/cotton_stage1"
+    },
+    "age=4": {
+      "model": "frostedheart:block/cotton_stage2"
+    },
+    "age=5": {
+      "model": "frostedheart:block/cotton_stage2"
+    },
+    "age=6": {
+      "model": "frostedheart:block/cotton_stage3"
+    },
+    "age=7": {
+      "model": "frostedheart:block/cotton_stage3"
+    }
+  }
+}

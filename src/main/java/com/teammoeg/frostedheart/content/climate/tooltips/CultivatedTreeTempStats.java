@@ -2,7 +2,6 @@ package com.teammoeg.frostedheart.content.climate.tooltips;
 
 import java.util.ArrayList;
 import java.util.List;
-import com.teammoeg.chorda.client.CInputHelper;
 import com.teammoeg.chorda.util.TextProgressBarHelper;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.content.climate.network.SoilThermometerUpdatePacket.TreeInfo;
@@ -17,11 +16,6 @@ import org.jetbrains.annotations.Nullable;
 /** Crop-style thermometer rows built from a matching server snapshot, never client profile defaults. */
 public final class CultivatedTreeTempStats {
     private CultivatedTreeTempStats() {}
-
-    public static List<Component> getStats(@Nullable TreeInfo tree, @Nullable Component fallback,
-            BlockState soil, float temperature) {
-        return getStats(tree, fallback, soil, temperature, true, CInputHelper.isShiftKeyDown());
-    }
 
     public static List<Component> getStats(@Nullable TreeInfo tree, @Nullable Component fallback,
             BlockState soil, float temperature, boolean unlocked, boolean shiftDown) {

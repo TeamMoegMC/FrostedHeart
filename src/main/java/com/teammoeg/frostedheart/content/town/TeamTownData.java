@@ -22,6 +22,7 @@ package com.teammoeg.frostedheart.content.town;
 import com.teammoeg.frostedheart.content.town.block.blockscanner.TownConnectivity;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -157,8 +158,8 @@ import java.util.Collections;
 public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentComponent {
     public static final MapCodec<TeamTownData> MAP_CODEC = createMapCodec(BuildingRecordsCodec.DISK, true);
     public static final Codec<TeamTownData> MANAGEMENT_CODEC = createMapCodec(BuildingRecordsCodec.MANAGEMENT, false).codec();
-    /** {@code withRoads}: the save keeps the road view; clients get links with each building and ask for routes apart. */
-    private static MapCodec<TeamTownData> createMapCodec(MapCodec<TownBuildingStore> buildingFields, boolean withRoads) {
+    /** The disk format includes the saved road view and the daily work-count baseline marker. */
+    private static MapCodec<TeamTownData> createMapCodec(MapCodec<TownBuildingStore> buildingFields, boolean persistent) {
         return CodecUtil.mapCodec(t->t
     	.add(CodecUtil.wrap(CodecUtil.defaultSupply(Codec.STRING, () -> "Default Town")
     	    .fieldOf("name").forGetter(o -> o.name)))
@@ -195,10 +196,24 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
         .add(CodecUtil.wrap(AutoSettlementState.CODEC.optionalFieldOf("autoSettlement", AutoSettlementState.pendingLegacy())
             .forGetter(TeamTownData::getAutoSettlement)))
         // Older saves have no road view: their links come back with the first scan, as before.
-        .add(CodecUtil.wrap((withRoads
+        .add(CodecUtil.wrap((persistent
                 ? CodecUtil.defaultSupply(CodecUtil.catchingCodec(TownConnectivity.RESULT_CODEC), () -> TownConnectivity.EMPTY).fieldOf("roads")
                 : MapCodec.unit(TownConnectivity.EMPTY))
             .forGetter(o -> o.connectivity.view())))
+        .add(CodecUtil.wrap((persistent
+                ? Codec.BOOL.optionalFieldOf("latestWorkCountExcludesInfants", false)
+                : MapCodec.unit(false))
+            .forGetter(o -> o.latestWorkCountExcludesInfants)))
+        .add(CodecUtil.wrap(net.minecraft.util.ExtraCodecs.BIT_SET.optionalFieldOf("seal", new BitSet())
+            .forGetter(TeamTownData::getSeal)))
+        .add(CodecUtil.wrap((persistent
+                ? Codec.LONG.optionalFieldOf("sealModifiedAt", 0L)
+                : MapCodec.unit(0L))
+            .forGetter(TeamTownData::getSealModifiedAt)))
+        .add(CodecUtil.wrap((persistent
+                ? net.minecraft.util.ExtraCodecs.BIT_SET.optionalFieldOf("pendingSeal", new BitSet())
+                : MapCodec.unit(new BitSet()))
+            .forGetter(TeamTownData::getPendingSeal)))
         .apply(TeamTownData::new));
     }
 
@@ -209,6 +224,57 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
      * The town name.
      */
     String name = "Default ITown";
+    public static final int SEAL_SIZE = 48;
+    public static final int SEAL_BITS = SEAL_SIZE * SEAL_SIZE;
+    private BitSet seal = new BitSet();
+    private BitSet pendingSeal = new BitSet();
+    private long sealModifiedAt;
+
+    /** Read-only, row-major seal. An empty mask selects the automatic town name stamp. */
+    public BitSet getSeal() {
+        return seal;
+    }
+
+    /** Server Unix time in milliseconds, or zero for an unchanged or undated legacy seal. */
+    public long getSealModifiedAt() {
+        return sealModifiedAt;
+    }
+
+    /** Server-only proposal. An empty mask means no submission is waiting for review. */
+    public BitSet getPendingSeal() {
+        return pendingSeal;
+    }
+
+    /** Compare with the latest editable version. A reset always clears both masks immediately. */
+    public boolean setSeal(BitSet pixels, boolean requireReview) {
+        BitSet next = pixels.get(0, SEAL_BITS);
+        if ((pendingSeal.isEmpty() ? seal : pendingSeal).equals(next)) return false;
+        if (requireReview && !next.isEmpty() && !seal.equals(next)) {
+            pendingSeal = next;
+        } else {
+            pendingSeal = new BitSet();
+            if (!seal.equals(next)) seal = next;
+        }
+        // Also serves as the review version, including two edits within one millisecond.
+        sealModifiedAt = Math.max(System.currentTimeMillis(), sealModifiedAt + 1);
+        persistentChanged();
+        return true;
+    }
+
+    /** Decide only the displayed submission. Reviewing does not change the player's edit time. */
+    public boolean reviewSeal(long version, boolean approve) {
+        if (pendingSeal.isEmpty() || version != sealModifiedAt) return false;
+        if (approve) seal = pendingSeal;
+        pendingSeal = new BitSet();
+        persistentChanged();
+        return true;
+    }
+
+    /** Install the server's mask on the client without generating a local modification time. */
+    public void applySealUpdate(BitSet pixels) {
+        seal = pixels.get(0, SEAL_BITS);
+    }
+
     /**
      * The town residents.
      */
@@ -216,7 +282,6 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
     /**
      * ITown resources. Including normal resources and town services. Including
      * resources gathered from town and resources gathered from player. Must be
-     * changed by TownResourceManager.
      */
     TeamTownResourceHolder resources = new TeamTownResourceHolder();
     /**
@@ -237,6 +302,8 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
      * to clients with the full town data sync.
      */
     List<TownHistoryEntry> history = new ArrayList<>();
+    /** Whether the latest saved day used the work count that excludes infants. */
+    private boolean latestWorkCountExcludesInfants;
 
     public List<TownHistoryEntry> getHistory() {
         return Collections.unmodifiableList(history);
@@ -467,8 +534,23 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
     }
 
     public TeamTownData(String name, TeamTownResourceHolder resources, TownBuildingStore decodedBuildings, Map<UUID, Resident> residents, Map<TerrainResourceType, TerrainResourceData> terrainResource, List<TownHistoryEntry> history, long townDay, TownStaffingPlan staffingPlan, TownHousingPlan housingPlan, TownPolicyState policyState, TownTransportState transportState, P2PBindingState p2pBindingState, P2PFilterSummaryState p2pFilterSummaryState, long lastRefugeeSpawnDay, AutoSettlementState autoSettlement, TownConnectivity.Result roads) {
+        this(name, resources, decodedBuildings, residents, terrainResource, history, townDay, staffingPlan, housingPlan,
+                policyState, transportState, p2pBindingState, p2pFilterSummaryState, lastRefugeeSpawnDay, autoSettlement, roads, false, new BitSet(), 0L, new BitSet());
+    }
+
+    private TeamTownData(String name, TeamTownResourceHolder resources, TownBuildingStore decodedBuildings,
+                         Map<UUID, Resident> residents, Map<TerrainResourceType, TerrainResourceData> terrainResource,
+                         List<TownHistoryEntry> history, long townDay, TownStaffingPlan staffingPlan,
+                         TownHousingPlan housingPlan, TownPolicyState policyState, TownTransportState transportState,
+                         P2PBindingState p2pBindingState, P2PFilterSummaryState p2pFilterSummaryState,
+                         long lastRefugeeSpawnDay, AutoSettlementState autoSettlement, TownConnectivity.Result roads,
+                         boolean latestWorkCountExcludesInfants, BitSet seal, long sealModifiedAt, BitSet pendingSeal) {
         super();
+        this.seal = seal.get(0, SEAL_BITS);
+        this.sealModifiedAt = sealModifiedAt;
+        this.pendingSeal = pendingSeal.get(0, SEAL_BITS);
         this.history = new ArrayList<>(history);
+        this.latestWorkCountExcludesInfants = latestWorkCountExcludesInfants;
         this.townDay = townDay >= 0L ? townDay : history.size();
         this.name = name;
         this.resources = resources;
@@ -1008,7 +1090,7 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
         int dispatchWorkers = buildings.values().stream()
                 .filter(com.teammoeg.frostedheart.content.town.buildings.dispatch.LaborDispatchBuilding.class::isInstance)
                 .map(com.teammoeg.frostedheart.content.town.buildings.dispatch.LaborDispatchBuilding.class::cast)
-                .mapToInt(building -> building.availableWorkers(createTeamTown())).sum();
+                .mapToInt(building -> building.getLaborSupply()).sum();
         teamData.getData(FHSpecialDataTypes.LABOUR_DATA).setExtraProviderValue(
                 com.teammoeg.frostedheart.content.robotics.LaborTypes.WORKER, dispatchWorkers);
         TownSync.tick(this, level, teamData);
@@ -1142,6 +1224,7 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
 
     void commitDay(PreparedDayCommit prepared, java.util.OptionalLong automaticWindow) {
         history = prepared.history();
+        latestWorkCountExcludesInfants = true;
         townDay = prepared.townDay();
         if (automaticWindow.isPresent()) autoSettlement = autoSettlement.afterCompletion(automaticWindow.getAsLong());
         pendingDailySignals.subList(0, Math.min(prepared.signalCount(), pendingDailySignals.size())).clear();
@@ -1167,7 +1250,7 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
         commitDay(prepared, java.util.OptionalLong.empty());
         publishDayEffects(prepared, holder);
     }
-    private static void addDailyThresholdSignals(
+    private void addDailyThresholdSignals(
             long day,
             TownHistoryEntry previous,
             TownOperationalStatus current,
@@ -1182,9 +1265,11 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
             addUniqueSignal(signals, new TownSignalEvent(day, 0, TownSignalEvent.Type.CLIMATE_COLD_ENDED,
                     TownSignalEvent.Severity.INFORMATION, 1, "current temperature category returned to normal"));
         }
-        addCountCrossing(day, previous.unableToWorkCount(), current.unableToWorkCount(),
-                TownSignalEvent.Type.WORK_CAPACITY_LOST,
-                TownSignalEvent.Type.WORK_CAPACITY_RECOVERED, signals);
+        if (latestWorkCountExcludesInfants) {
+            addCountCrossing(day, previous.unableToWorkCount(), current.unableToWorkCount(),
+                    TownSignalEvent.Type.WORK_CAPACITY_LOST,
+                    TownSignalEvent.Type.WORK_CAPACITY_RECOVERED, signals);
+        }
         addCountCrossing(day, previous.exitRiskCount(), current.exitRiskCount(),
                 TownSignalEvent.Type.EXIT_RISK_ENTERED,
                 TownSignalEvent.Type.EXIT_RISK_RECOVERED, signals);
@@ -1448,11 +1533,11 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
         if (Math.abs(totalCapacity - resources.get(VirtualResourceType.MAX_CAPACITY.generateAttribute(0))) < TeamTownResourceHolder.DELTA) {
             return;
         }
-        resources.resetMaxCapacity();
-        TeamTown teamTown = this.createTeamTown();
-        buildings.values().stream().filter(building -> building instanceof WarehouseBuilding)
-                .filter(AbstractTownBuilding::isBuildingWorkable)
-                .forEach(building -> ((WarehouseBuilding) building).addCapacity(teamTown));
+        try (var tx = resources.openTransaction()) {
+            resources.resetMaxCapacity();
+            resources.insert(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), totalCapacity);
+            tx.commit();
+        }
     }
 
     private static final Function<TerrainResourceType, TerrainResourceData> RESOURCE_DATA_SUPPLIER = type -> {
@@ -1624,10 +1709,13 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
             double occupiedCapacity,
             TownTransportSnapshot transportSnapshot
     ) {
-        for (Map.Entry<ITownResourceKey, Double> entry : changes.entrySet()) {
-            resources.applySyncEntry(entry.getKey(), entry.getValue());
+        try (var tx = resources.openTransaction()) {
+            for (Map.Entry<ITownResourceKey, Double> entry : changes.entrySet()) {
+                resources.applySyncEntry(entry.getKey(), entry.getValue());
+            }
+            resources.setOccupiedCapacity(occupiedCapacity);
+            tx.commit();
         }
-        resources.setOccupiedCapacity(occupiedCapacity);
         applyTransportSnapshot(transportSnapshot);
         fireResourcesChanged();
     }

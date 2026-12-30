@@ -20,9 +20,11 @@
 package com.teammoeg.frostedheart.mixin.minecraft.thermal;
 
 import com.teammoeg.frostedheart.content.climate.ClimateBlockUpdates;
+import com.teammoeg.frostedheart.content.climate.ClimatePassContext;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.chunk.LevelChunk;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -30,11 +32,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /** The custom climate pass retains the existing post-thunder sampling contract. */
 @Mixin(ServerLevel.class)
 public abstract class ServerLevelMixin_TemperatureUpdate {
+    @Unique
+    private final ClimatePassContext frostedheart$climatePass = new ClimatePassContext();
+
     @Inject(method = "tickChunk", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/util/profiling/ProfilerFiller;popPush(Ljava/lang/String;)V",
             ordinal = 0, shift = At.Shift.BEFORE), cancellable = true)
     private void frostedheart$tickClimate(LevelChunk chunk, int randomTickSpeed, CallbackInfo callback) {
-        ClimateBlockUpdates.tickAfterThunder((ServerLevel) (Object) this, chunk, randomTickSpeed);
+        ServerLevel level = (ServerLevel) (Object) this;
+        frostedheart$climatePass.refreshOncePerTick(level);
+        ClimateBlockUpdates.tickAfterThunder(level, chunk, randomTickSpeed, frostedheart$climatePass);
         callback.cancel();
     }
 }

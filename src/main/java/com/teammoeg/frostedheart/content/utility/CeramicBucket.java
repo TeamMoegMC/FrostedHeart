@@ -23,6 +23,7 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 
 import com.teammoeg.chorda.util.CUtils;
+import com.teammoeg.frostedheart.bootstrap.common.FHFluids;
 import com.teammoeg.frostedheart.item.FHBaseItem;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeBehaviorBridge;
 
@@ -108,7 +109,7 @@ public class CeramicBucket extends FHBaseItem {
 
 			@Override
 			public boolean isFluidValid(int tank, @Nonnull FluidStack stack) {
-				return !stack.getFluid().getFluidType().isLighterThanAir();
+				return !stack.getFluid().getFluidType().isLighterThanAir() && stack.getFluid() != FHFluids.SNOW.get();
 			}
 
 		};

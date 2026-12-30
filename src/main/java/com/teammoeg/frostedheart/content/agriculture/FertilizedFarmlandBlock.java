@@ -50,6 +50,12 @@ public class FertilizedFarmlandBlock extends FarmBlock {
 				.setValue(FertilizedDirt.GRADE, Fertilizer.FertilizerGrade.BASIC));
 	}
 
+    /** Preserves vanilla moist farmland fertility for the fertilized variant. */
+    @Override
+    public boolean isFertile(BlockState state, BlockGetter level, BlockPos pos) {
+        return state.getValue(MOISTURE) > 0;
+    }
+
 	@Override
 	protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> pBuilder) {
 		super.createBlockStateDefinition(pBuilder);

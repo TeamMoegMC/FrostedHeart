@@ -20,6 +20,7 @@
 package com.teammoeg.frostedheart.bootstrap.common;
 
 import com.teammoeg.frostedheart.content.assembly.AssemblyTableBlock;
+import com.teammoeg.frostedheart.content.world.PileBlock;
 import com.teammoeg.frostedheart.content.climate.block.sensor.*;
 
 import com.teammoeg.frostedheart.content.town.buildings.dispatch.*;
@@ -43,11 +44,14 @@ import com.teammoeg.frostedheart.content.agriculture.RyeBlock;
 import com.teammoeg.frostedheart.content.agriculture.WhiteTurnipBlock;
 import com.teammoeg.frostedheart.content.agriculture.WildRubberDandelionBlock;
 import com.teammoeg.frostedheart.content.climate.block.CooledMagmaBlock;
+import com.teammoeg.frostedheart.content.climate.snowyleaves.SnowyLeavesBlock;
 import com.teammoeg.frostedheart.content.climate.block.LayeredThinIceBlock;
 import com.teammoeg.frostedheart.content.climate.block.ThinIceBlock;
 import com.teammoeg.frostedheart.content.climate.block.IcicleBlock;
 import com.teammoeg.frostedheart.content.climate.block.EaveIcicleBlock;
 import com.teammoeg.frostedheart.content.climate.block.wardrobe.WardrobeBlock;
+import com.teammoeg.frostedheart.content.climate.block.stove.CassetteStoveBlock;
+import com.teammoeg.frostedheart.content.climate.block.stove.IronRoomStoveBlock;
 import com.teammoeg.frostedheart.content.climate.player.thermalitem.ThermalReservoirBlock;
 import com.teammoeg.frostedheart.content.climate.player.thermalitem.WarmStoneItem;
 import com.teammoeg.frostedheart.content.climate.player.thermalitem.WearableThermalProfile;
@@ -90,8 +94,11 @@ import com.teammoeg.frostedheart.infrastructure.gen.FHBlockStateGen;
 import com.teammoeg.frostedheart.infrastructure.gen.FHLootGen;
 import com.teammoeg.frostedheart.item.FHBlockItem;
 import com.teammoeg.frostedheart.util.FUtils;
+import com.tterrag.registrate.providers.ProviderType;
 import com.tterrag.registrate.providers.loot.RegistrateBlockLootTables;
 import com.tterrag.registrate.util.entry.BlockEntry;
+import com.tterrag.registrate.util.nullness.NonNullBiConsumer;
+import com.tterrag.registrate.util.nullness.NonNullSupplier;
 import net.minecraft.advancements.critereon.StatePropertiesPredicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.data.loot.packs.VanillaBlockLoot;
@@ -114,6 +121,7 @@ import net.minecraft.world.level.storage.loot.entries.LootItem;
 import net.minecraft.world.level.storage.loot.functions.ApplyBonusCount;
 import net.minecraft.world.level.storage.loot.functions.SetItemCountFunction;
 import net.minecraft.world.level.storage.loot.predicates.LootItemBlockStatePropertyCondition;
+import net.minecraft.world.level.storage.loot.predicates.LootItemRandomChanceCondition;
 import net.minecraft.world.level.storage.loot.providers.number.ConstantValue;
 import net.minecraft.world.level.storage.loot.providers.number.UniformGenerator;
 import net.minecraft.world.phys.shapes.Shapes;
@@ -166,6 +174,7 @@ public class FHBlocks {
             .register();
 
     public static final DeferredRegister<Block> BLOCKS = DeferredRegister.create(ForgeRegistries.BLOCKS, FHMain.MODID);
+    public static final RegistryObject<com.teammoeg.frostedheart.content.town.pattern.PatternWorkbenchBlock> PATTERN_WORKBENCH = register("pattern_workbench", com.teammoeg.frostedheart.content.town.pattern.PatternWorkbenchBlock::new, block -> new net.minecraft.world.item.BlockItem(block, new net.minecraft.world.item.Item.Properties()));
 
     @Deprecated
     protected static <T extends Block> RegistryObject<T> register(String name, Supplier<T> block, String itemName, Function<T, Item> item) {
@@ -192,13 +201,78 @@ public class FHBlocks {
         REGISTRATE.setCreativeTab(FHTabs.NATURAL_BLOCKS);
     }
 
+    public static final BlockEntry<Block> RUSTED_SHEETMETAL = rustedSheetmetal("rusted_sheetmetal", "Rusted Sheet Metal");
+    public static final BlockEntry<Block> HEAVILY_RUSTED_SHEETMETAL = rustedSheetmetal("heavily_rusted_sheetmetal", "Heavily Rusted Sheet Metal");
+
+    private static BlockEntry<Block> rustedSheetmetal(String id, String name) {
+        return REGISTRATE.block(id, Block::new)
+                .properties(p -> p.strength(3.0F, 1.5F).sound(SoundType.METAL))
+                .transform(pickaxeOnly())
+                .lang(name)
+                .loot((lt, block) -> lt.add(block, LootTable.lootTable()
+                        .withPool(LootPool.lootPool().when(LootItemRandomChanceCondition.randomChance(0.8F))
+                                .add(LootItem.lootTableItem(FHItems.IRON_PLATING.get())))))
+                .simpleItem()
+                .register();
+    }
+
+    public static final BlockEntry<PileBlock> SCRAP_METAL_PILE = REGISTRATE.block("scrap_metal_pile", PileBlock::new)
+            .properties(p -> p.strength(3.0F, 1.5F).sound(SoundType.COPPER))
+            .transform(pickaxeOnly())
+            .blockstate(FHBlockStateGen.existed())
+            .lang("Scrap Metal Pile")
+            .loot((lt, block) -> lt.add(block, LootTable.lootTable()
+                    .withPool(LootPool.lootPool().when(LootItemRandomChanceCondition.randomChance(0.75F))
+                            .add(LootItem.lootTableItem(FHItems.IRON_PARTS.get()))
+                            .add(LootItem.lootTableItem(FHItems.IRON_PLATING.get()))
+                            .add(LootItem.lootTableItem(FHItems.IRON_FENCE_REMAINS.get()))
+                            .add(LootItem.lootTableItem(FHItems.IRON_TRUSS_REMAINS.get())))
+                    .withPool(LootPool.lootPool().when(LootItemRandomChanceCondition.randomChance(0.25F))
+                            .add(LootItem.lootTableItem(FHItems.RUSTED_IRON_INGOT.get()))
+                            .add(LootItem.lootTableItem(FHItems.RUSTED_COPPER_INGOT.get()))
+                            .add(LootItem.lootTableItem(FHItems.GRAY_TIN_INGOT.get())))))
+            .item().model(FHBlockStateGen.existingItemModel()).build().register();
+
+    public static final BlockEntry<PileBlock> SCRAP_WOOD_PILE = REGISTRATE.block("scrap_wood_pile", PileBlock::new)
+            .properties(p -> p.strength(2.0F, 1.0F).sound(SoundType.WOOD))
+            .transform(axeOnly())
+            .blockstate(FHBlockStateGen.existed())
+            .lang("Scrap Wood Pile")
+            .loot((lt, block) -> lt.add(block, LootTable.lootTable()
+                    .withPool(LootPool.lootPool().when(LootItemRandomChanceCondition.randomChance(0.5F))
+                            .add(LootItem.lootTableItem(FHItems.SAWDUST.get())
+                                    .apply(SetItemCountFunction.setCount(UniformGenerator.between(1, 4)))))
+                    .withPool(LootPool.lootPool().when(LootItemRandomChanceCondition.randomChance(0.3F))
+                            .add(LootItem.lootTableItem(Items.OAK_PLANKS)))))
+            .item().model(FHBlockStateGen.existingItemModel()).build().register();
+
+    public static final BlockEntry<PileBlock> GARBAGE_PILE = REGISTRATE.block("garbage_pile", PileBlock::new)
+            .properties(p -> p.strength(0.8F).sound(SoundType.GRAVEL))
+            .tag(BlockTags.MINEABLE_WITH_SHOVEL)
+            .blockstate(FHBlockStateGen.existed())
+            .lang("Garbage Pile")
+            .loot((lt, block) -> lt.add(block, LootTable.lootTable()
+                    .withPool(LootPool.lootPool().when(LootItemRandomChanceCondition.randomChance(0.8F))
+                            .add(LootItem.lootTableItem(Items.COARSE_DIRT)))
+                    .withPool(LootPool.lootPool().when(LootItemRandomChanceCondition.randomChance(0.35F))
+                            .add(LootItem.lootTableItem(FHItems.ANTIFREEZE.get()))
+                            .add(LootItem.lootTableItem(FHItems.ENGINE_OIL.get()))
+                            .add(LootItem.lootTableItem(FHItems.RUST_REMOVER.get()))
+                            .add(LootItem.lootTableItem(FHItems.SILICONE_GREASE.get()))
+                            .add(LootItem.lootTableItem(FHItems.THINNER.get())))
+                    .withPool(LootPool.lootPool().when(LootItemRandomChanceCondition.randomChance(0.03F))
+                            .add(LootItem.lootTableItem(FHItems.packed_nuts.get()))
+                            .add(LootItem.lootTableItem(FHItems.compressed_biscuits_pack.get()))
+                            .add(LootItem.lootTableItem(FHItems.dried_vegetables.get())))))
+            .item().model(FHBlockStateGen.existingItemModel()).build().register();
+
     public static final BlockEntry<IcicleBlock> ICICLE = REGISTRATE.block("icicle", IcicleBlock::new)
             .properties(p -> p.mapColor(MapColor.ICE).randomTicks().strength(.25F).sound(SoundType.GLASS)
                     .noOcclusion().pushReaction(PushReaction.DESTROY)
                     .isRedstoneConductor(FHBlocks::never).isValidSpawn((state, level, pos, type) -> false))
             .blockstate(FHBlockStateGen.icicle())
             .lang("Icicle")
-            .loot((lt, block) -> lt.add(block, RegistrateBlockLootTables.createSilkTouchOnlyTable(block)))
+            .loot((lt, block) -> lt.add(block, RegistrateBlockLootTables.createSilkTouchDispatchTable(block, LootItem.lootTableItem(FHItems.ICE_CHIP.get()))))
             .item().model((c, p) -> p.withExistingParent(c.getName(), p.modLoc("block/icicle_tip")))
             .build().register();
 
@@ -207,9 +281,28 @@ public class FHBlocks {
             .properties(p -> p.randomTicks())
             .blockstate(FHBlockStateGen.eaveIcicles())
             .lang("Eave Icicles")
-            .loot((lt, block) -> lt.add(block, RegistrateBlockLootTables.createSilkTouchOnlyTable(block)))
+            .loot((lt, block) -> lt.add(block, RegistrateBlockLootTables.createSilkTouchDispatchTable(block, LootItem.lootTableItem(FHItems.ICE_CHIP.get()))))
             .item().model((c, p) -> p.withExistingParent(c.getName(), p.modLoc("block/eave_icicles")))
             .build().register();
+
+    public static final BlockEntry<AmethystClusterBlock> SALTPETER_CRYSTAL = REGISTRATE.block("saltpeter_crystal", p -> new AmethystClusterBlock(5, 3, p))
+            .properties(p -> p.strength(0.5F).sound(SoundType.CALCITE).noOcclusion())
+            .tag(BlockTags.MINEABLE_WITH_PICKAXE)
+            .blockstate(FHBlockStateGen.existed())
+            .loot((lt, b) -> lt.dropOther(b, FHItems.SALTPETER_SOIL.get()))
+            .item().model(FHBlockStateGen.existingItemModel()).build().register();
+
+    public static final BlockEntry<Block> SALTPETER_ROCK = REGISTRATE.block("saltpeter_rock", Block::new)
+            .initialProperties(() -> Blocks.STONE).transform(pickaxeOnly())
+            .blockstate(FHBlockStateGen.existed())
+            .loot((lt, b) -> lt.dropOther(b, FHItems.SALTPETER_SOIL.get()))
+            .item().model(FHBlockStateGen.existingItemModel()).build().register();
+
+    public static final BlockEntry<Block> SALTPETER_ORE = REGISTRATE.block("saltpeter_ore", Block::new)
+            .initialProperties(() -> Blocks.SANDSTONE).transform(pickaxeOnly())
+            .blockstate(FHBlockStateGen.existed())
+            .loot((lt, b) -> lt.dropOther(b, FHItems.SALTPETER_SOIL.get()))
+            .item().model(FHBlockStateGen.existingItemModel()).build().register();
 
     public static final BlockEntry<AmethystClusterBlock> ICE_CRYSTAL = REGISTRATE.block("ice_crystal", p -> new AmethystClusterBlock(7, 3, p))
             .properties(p -> p.mapColor(MapColor.ICE).strength(0.5F).sound(SoundType.GLASS)
@@ -1066,6 +1159,13 @@ public class FHBlocks {
                         .modelForState().modelFile(prov.models().getExistingFile(prov.modLoc("block/" + ctx.getName() + "_snow")))
                         .addModel();
             })
+            // Clay balls and ice chips; silk touch keeps the block, which defrosts into four clay balls
+            .loot((lt, block) -> lt.add(block, RegistrateBlockLootTables.createSilkTouchDispatchTable(block,
+                            lt.applyExplosionDecay(block, LootItem.lootTableItem(Items.CLAY_BALL)
+                                    .apply(SetItemCountFunction.setCount(UniformGenerator.between(2, 4)))))
+                    .withPool(LootPool.lootPool().when(FHLootGen.HAS_NO_SILK_TOUCH)
+                            .add(lt.applyExplosionDecay(block, LootItem.lootTableItem(FHItems.ICE_CHIP.get())
+                                    .apply(SetItemCountFunction.setCount(UniformGenerator.between(1, 3))))))))
             .tag(FHTags.Blocks.PERMAFROST.tag)
             .item()
             .tag(FHTags.Items.PERMAFROST.tag)
@@ -1258,6 +1358,14 @@ public class FHBlocks {
             .loot((lt, b) -> lt.add(b,
                     lt.createSingleItemTableWithSilkTouch(b, Items.RAW_COPPER, ConstantValue.exactly(1))))
             .register();
+    public static final BlockEntry<com.teammoeg.frostedheart.content.agriculture.CottonBlock> COTTON = REGISTRATE
+            .block("cotton", p -> new com.teammoeg.frostedheart.content.agriculture.CottonBlock(FHProps.cropProps))
+            .blockstate(FHBlockStateGen.existed())
+            .loot(FHLootGen.existed())
+            .tag(BlockTags.CROPS)
+            .lang("Cotton")
+            .register();
+
     public static final BlockEntry<RyeBlock> RYE_BLOCK = REGISTRATE.block("rye_block", p -> new RyeBlock(FHProps.cropProps))
             .blockstate(FHBlockStateGen.existed())
             .loot(FHLootGen.existed())
@@ -1484,6 +1592,42 @@ public class FHBlocks {
             "jack_pine",
             DefaultTreeGrower.supply(FHFeatures.FHConfiguredFeatures.JACK_PINE_CFG)
     );
+
+    /*
+     * Snowy forms of leaves, one block each holding snow tiers 1 to 3 (tier 0 is the plain leaves). They are separate
+     * blocks so that vanilla leaves keep their vanilla block states: a property added to vanilla blocks shifts every
+     * vanilla block state ID after them and breaks servers without Frosted Heart. No items; drops, pick block and name
+     * come from the plain leaves.
+     */
+    public static final List<BlockEntry<SnowyLeavesBlock>> SNOWY_LEAVES = List.of(
+            snowyLeaves("oak", () -> OAK_LEAVES, () -> OAK_LEAVES),
+            snowyLeaves("spruce", () -> SPRUCE_LEAVES, () -> SPRUCE_LEAVES),
+            snowyLeaves("birch", () -> BIRCH_LEAVES, () -> BIRCH_LEAVES),
+            snowyLeaves("jungle", () -> JUNGLE_LEAVES, () -> JUNGLE_LEAVES),
+            snowyLeaves("acacia", () -> ACACIA_LEAVES, () -> ACACIA_LEAVES),
+            snowyLeaves("cherry", () -> CHERRY_LEAVES, () -> CHERRY_LEAVES),
+            snowyLeaves("dark_oak", () -> DARK_OAK_LEAVES, () -> DARK_OAK_LEAVES),
+            snowyLeaves("mangrove", () -> MANGROVE_LEAVES, () -> MANGROVE_LEAVES),
+            snowyLeaves("azalea", () -> AZALEA_LEAVES, () -> AZALEA_LEAVES),
+            snowyLeaves("flowering_azalea", () -> FLOWERING_AZALEA_LEAVES, () -> FLOWERING_AZALEA_LEAVES),
+            snowyLeaves("jack_pine", JACK_PINE.leaves(), () -> SPRUCE_LEAVES)
+    );
+
+    /**
+     * @param base           the plain leaves, read lazily for the loot table and at runtime
+     * @param propertiesFrom a block registered before this one whose properties the snowy form copies
+     */
+    private static BlockEntry<SnowyLeavesBlock> snowyLeaves(String name,
+            NonNullSupplier<? extends Block> base, NonNullSupplier<? extends Block> propertiesFrom) {
+        return REGISTRATE.block("snowy_" + name + "_leaves", p -> new SnowyLeavesBlock(p, base))
+                .initialProperties(propertiesFrom)
+                .properties(p -> p.lootFrom(base))
+                .blockstate(FHBlockStateGen.existed())
+                .loot(FHLootGen.existed())
+                .setData(ProviderType.LANG, NonNullBiConsumer.noop())
+                .tag(BlockTags.LEAVES)
+                .register();
+    }
 
 
     static {
@@ -2328,6 +2472,26 @@ public class FHBlocks {
             .build()
             .register();
 
+    public static final BlockEntry<CassetteStoveBlock> CASSETTE_STOVE = REGISTRATE
+            .block("cassette_stove", CassetteStoveBlock::new)
+            .properties(p -> p.mapColor(MapColor.METAL).sound(SoundType.METAL)
+                    .strength(2.0F, 6.0F).requiresCorrectToolForDrops().noOcclusion())
+            .blockstate(FHBlockStateGen.existed())
+            .tag(BlockTags.MINEABLE_WITH_PICKAXE, FHTags.Blocks.METAL_MACHINES.tag)
+            .item().model(FHBlockStateGen.existingItemModel()).build()
+            .lang("Cassette Stove")
+            .register();
+
+    public static final BlockEntry<IronRoomStoveBlock> IRON_ROOM_STOVE = REGISTRATE
+            .block("iron_room_stove", IronRoomStoveBlock::new)
+            .properties(p -> p.mapColor(MapColor.METAL).sound(SoundType.METAL)
+                    .strength(3.0F, 10.0F).requiresCorrectToolForDrops().noOcclusion())
+            .blockstate(FHBlockStateGen.existed())
+            .tag(BlockTags.MINEABLE_WITH_PICKAXE, FHTags.Blocks.METAL_MACHINES.tag)
+            .item().model(FHBlockStateGen.existingItemModel()).build()
+            .lang("Cast-Iron Room Stove")
+            .register();
+
     // CHARGER
     public static final BlockEntry<AssemblyTableBlock> ASSEMBLY_TABLE = REGISTRATE.block("cast_iron_assembly_table", AssemblyTableBlock::new)
             .properties(p -> p.mapColor(MapColor.METAL).sound(SoundType.METAL).strength(3, 8).noOcclusion())
@@ -2535,13 +2699,38 @@ public class FHBlocks {
                     .lang("Warehouse Interface")
                     .register();
 
-    public static final BlockEntry<TemperatureSensorBlock> TEMPERATURE_SENSOR =
-            REGISTRATE.block("temperature_sensor", TemperatureSensorBlock::new)
+    public static final BlockEntry<com.teammoeg.frostedheart.content.plc.PlcBlock> PLC = REGISTRATE.block("plc", com.teammoeg.frostedheart.content.plc.PlcBlock::new)
+            .initialProperties(() -> Blocks.IRON_BLOCK)
+            .tag(FHTags.Blocks.METAL_MACHINES.tag)
+            .blockstate(FHBlockStateGen.existed())
+            .item().model(existingItemModel()).build()
+            .lang("PLC").register();
+    public static final BlockEntry<TemperatureSensorBlock.AirThermometer> TEMPERATURE_SENSOR =
+            REGISTRATE.block("temperature_sensor", TemperatureSensorBlock.AirThermometer::new)
                     .initialProperties(() -> Blocks.IRON_BLOCK)
+                    .properties(p -> p.noOcclusion())
                     .tag(FHTags.Blocks.METAL_MACHINES.tag)
                     .blockstate(FHBlockStateGen.existed())
                     .item().model(existingItemModel()).build()
                     .lang("Air Thermometer").register();
+
+    public static final BlockEntry<TemperatureSensorBlock> DIRECTIONAL_TEMPERATURE_SENSOR =
+            REGISTRATE.block("directional_temperature_sensor", TemperatureSensorBlock::new)
+                    .initialProperties(() -> Blocks.IRON_BLOCK)
+                    .properties(p -> p.noOcclusion())
+                    .tag(FHTags.Blocks.METAL_MACHINES.tag)
+                    .blockstate(FHBlockStateGen.existed())
+                    .item().model(existingItemModel()).build()
+                    .lang("Temperature Sensor").register();
+
+    public static final BlockEntry<TemperatureSensorBlock> WEATHER_FORECASTER =
+            REGISTRATE.block("weather_forecaster", TemperatureSensorBlock::new)
+                    .initialProperties(() -> Blocks.IRON_BLOCK)
+                    .properties(p -> p.noOcclusion())
+                    .tag(FHTags.Blocks.METAL_MACHINES.tag)
+                    .blockstate(FHBlockStateGen.existed())
+                    .item().model(existingItemModel()).build()
+                    .lang("Weather Forecaster").register();
 
     public static final BlockEntry<WarehouseLevelEmitterBlock> WAREHOUSE_LEVEL_EMITTER =
             REGISTRATE.block("warehouse_level_emitter", WarehouseLevelEmitterBlock::new)
@@ -2637,6 +2826,30 @@ public class FHBlocks {
             .item().model(existingItemModel()).build()
             .lang("Transport Station")
             .register();
+
+    public static final BlockEntry<com.teammoeg.frostedheart.content.town.buildings.workshop.CraftingWorkshopBlock> CRAFTING_WORKSHOP = REGISTRATE
+        .block("crafting_workshop", com.teammoeg.frostedheart.content.town.buildings.workshop.CraftingWorkshopBlock::new)
+        .properties(t -> AbstractTownBuildingBlock.TOWN_BUILDING_CORE_BLOCK_BASE_PROPERTY)
+        .tag(FHTags.Blocks.TOWN_BLOCKS.tag)
+        .transform(axeOnly())
+        .blockstate((ctx, provider) -> {
+            var side = provider.modLoc("block/transport_station");
+            provider.simpleBlock(ctx.get(), provider.models().cube(ctx.getName(), provider.mcLoc("block/spruce_planks"),
+                provider.mcLoc("block/crafting_table_top"), side, side, side, side).texture("particle", side));
+        })
+        .simpleItem().lang("Crafting Workshop").register();
+
+    public static final BlockEntry<com.teammoeg.frostedheart.content.town.buildings.workshop.BlacksmithBlock> BLACKSMITH = REGISTRATE
+        .block("blacksmith", com.teammoeg.frostedheart.content.town.buildings.workshop.BlacksmithBlock::new)
+        .properties(t -> AbstractTownBuildingBlock.TOWN_BUILDING_CORE_BLOCK_BASE_PROPERTY)
+        .tag(FHTags.Blocks.TOWN_BLOCKS.tag)
+        .transform(axeOnly())
+        .blockstate((ctx, provider) -> {
+            var side = provider.modLoc("block/transport_station");
+            provider.simpleBlock(ctx.get(), provider.models().cube(ctx.getName(), provider.mcLoc("block/spruce_planks"),
+                provider.mcLoc("block/smithing_table_top"), side, side, side, side).texture("particle", side));
+        })
+        .simpleItem().lang("Blacksmith").register();
 
     public static final BlockEntry<ResearchInstituteBlock> RESEARCH_INSTITUTE = REGISTRATE
             .block("research_institute", ResearchInstituteBlock::new)

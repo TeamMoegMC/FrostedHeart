@@ -38,6 +38,7 @@ public class SnowParticle extends WaterDropParticle {
 
         public Particle createParticle(SimpleParticleType type, ClientLevel level, double x, double y, double z, double vx, double vy, double vz) {
             WaterDropParticle particle = new SnowParticle(level, x, y, z);
+            if (vx != 0.0 || vy != 0.0 || vz != 0.0) particle.setParticleSpeed(vx, vy, vz);
             particle.pickSprite(this.sprite);
             return particle;
         }

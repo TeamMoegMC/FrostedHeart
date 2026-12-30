@@ -333,6 +333,7 @@ public final class ClientWeatherState {
                 float snow = baseSnow;
                 float whiteout = baseWhiteout;
                 float wind = baseWind;
+                float directionalWind = 0.0F;
                 float windX = 0.0F;
                 float windZ = 0.0F;
                 float visibility = baseVisibility;
@@ -347,8 +348,9 @@ public final class ClientWeatherState {
                     snow = Math.max(snow, scratch.snowIntensity);
                     whiteout = Math.max(whiteout, scratch.whiteoutIntensity);
                     visibility = Math.min(visibility, scratch.visibilityBlocks);
-                    if (scratch.windIntensity > wind) {
-                        wind = scratch.windIntensity;
+                    wind = Math.max(wind, scratch.windIntensity);
+                    if (scratch.windIntensity > directionalWind) {
+                        directionalWind = scratch.windIntensity;
                         windX = scratch.windX;
                         windZ = scratch.windZ;
                     }

@@ -24,11 +24,12 @@ import com.google.gson.GsonBuilder;
 import com.mojang.logging.LogUtils;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import com.teammoeg.chorda.client.ClickActions;
 import com.teammoeg.chorda.math.Colors;
+import com.teammoeg.chorda.text.ClickAction;
+import com.teammoeg.chorda.util.CDistHelper;
 import com.teammoeg.frostedheart.FHMain;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import org.slf4j.Logger;
 
@@ -43,8 +44,8 @@ import java.util.Optional;
 // 1. 在下面加
 // 2. 在 Tip 构造函数中添加
 // 3. 在 Tip.Builder 中添加，添加对应方法
-// 2. 在 CODEC 中添加
-// 4. 在 TipHelper EDITOR 中添加
+// 4. 在 CODEC 中添加
+// 5. 在 TipHelper EDITOR 中添加
 // 6. 注意顺序，以及 CODEC 最大只支持 16 个参数
 
 public record Tip(
@@ -55,7 +56,7 @@ public record Tip(
         String nextTip,
         List<String> unlocks,
         List<String> children,
-        ClickActions.ClickAction clickAction,
+        ClickAction clickAction,
         Display display,
         boolean temporary,
         List<Component> runtimeContents
@@ -68,7 +69,7 @@ public record Tip(
             Codec.STRING.optionalFieldOf("nextTip", "").forGetter(Tip::nextTip),
             Codec.STRING.listOf().optionalFieldOf("unlock", List.of()).forGetter(Tip::unlocks),
             Codec.STRING.listOf().optionalFieldOf("children", List.of()).forGetter(Tip::children),
-            ClickActions.CODEC.optionalFieldOf("clickAction", ClickActions.NO_ACTION).forGetter(Tip::clickAction),
+            ClickAction.CODEC.optionalFieldOf("clickAction", ClickAction.NO_ACTION).forGetter(Tip::clickAction),
             Display.CODEC.optionalFieldOf("display", Display.DEFAULT).forGetter(Tip::display)
     ).apply(instance, Tip::new));
 
@@ -94,7 +95,7 @@ public record Tip(
     public static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     public static final Logger LOGGER = LogUtils.getLogger();
 
-    Tip(String id, Collection<String> contents, String category, ResourceLocation image, String nextTip, Collection<String> unlocks, Collection<String> children, ClickActions.ClickAction clickAction, Display display) {
+    Tip(String id, Collection<String> contents, String category, ResourceLocation image, String nextTip, Collection<String> unlocks, Collection<String> children, ClickAction clickAction, Display display) {
         this(id,
                 new ArrayList<>(contents == null ? List.of() : contents),
                 category,
@@ -107,7 +108,7 @@ public record Tip(
                 false,
                 List.of());
     }
-    Tip(String id, Collection<String> contents, String category, Optional<ResourceLocation> image, String nextTip, Collection<String> unlocks, Collection<String> children, ClickActions.ClickAction clickAction, Display display) {
+    Tip(String id, Collection<String> contents, String category, Optional<ResourceLocation> image, String nextTip, Collection<String> unlocks, Collection<String> children, ClickAction clickAction, Display display) {
         this(id,
                 new ArrayList<>(contents == null ? List.of() : contents),
                 category,
@@ -128,7 +129,7 @@ public record Tip(
     }
 
     public Builder copy() {
-        return new Builder(TipHelper.randomString())
+        return new Builder(ServerTipHelper.randomString())
                 .contents(contents)
                 .components(runtimeContents)
                 .children(children)
@@ -142,7 +143,7 @@ public record Tip(
     }
 
     public Builder copy(String newId) {
-        if (id.equals(newId) || TipManager.INSTANCE.hasTip(newId)) {
+        if (id.equals(newId) || (CDistHelper.isClient() && TipManager.INSTANCE.hasTip(newId))) {
             return copy();
         }
         return new Builder(newId)
@@ -171,7 +172,7 @@ public record Tip(
         private String category = "";
         private String nextTip = "";
         private ResourceLocation image;
-        private ClickActions.ClickAction clickAction = ClickActions.NO_ACTION;
+        private ClickAction clickAction = ClickAction.NO_ACTION;
 
         private final List<ItemStack> displayItems = new ArrayList<>();
         private boolean alwaysVisible = Display.DEFAULT.alwaysVisible;
@@ -309,13 +310,13 @@ public record Tip(
             return this;
         }
 
-        public Builder clickAction(ClickActions.ClickAction action) {
+        public Builder clickAction(ClickAction action) {
             this.clickAction = action;
             return this;
         }
 
         public Builder clickAction(ResourceLocation action, String content) {
-            this.clickAction = ClickActions.create(action, content);
+            this.clickAction = new ClickAction(action, content);
             return this;
         }
 

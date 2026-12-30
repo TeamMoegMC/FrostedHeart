@@ -54,7 +54,7 @@ import com.teammoeg.frostedheart.compat.create.CreateCompat;
 import com.teammoeg.frostedheart.compat.curios.CuriosCompat;
 import com.teammoeg.frostedheart.compat.ftbq.FHRewardTypes;
 import com.teammoeg.frostedheart.content.robotics.MachineTypes;
-import com.teammoeg.frostedheart.content.stratadrill.TetraStrataDrillItem;
+import com.teammoeg.frostedheart.content.handheld.stratadrill.TetraStrataDrillItem;
 import com.teammoeg.frostedheart.content.town.provider.ITownProviderSerializable;
 import com.teammoeg.frostedheart.infrastructure.gen.FHRegistrate;
 import com.teammoeg.frostedheart.restarter.TssapProtocolHandler;
@@ -97,6 +97,10 @@ public class FHMain {
 	public static final String TWRID = "twr";
 	public static final String MODNAME = "Frosted Heart";
 	public static final String MODPACK = "The Winter Rescue";
+
+    /** World-local approval requirement for custom town seals. */
+    public static final GameRules.Key<GameRules.BooleanValue> TOWN_SEAL_REVIEW = GameRules.register(
+            "fhTownSealReview", GameRules.Category.MISC, GameRules.BooleanValue.create(false));
 
 	// Logger
 	public static final Logger LOGGER = LogManager.getLogger(MODNAME + " (" + MODPACK + ")");
@@ -181,8 +185,10 @@ public class FHMain {
 			CreateCompat.init();
 		//if (CompatModule.isTetraLoaded())
 		//	TetraCompat.init();
-		if (CompatModule.isFTBQLoaded())
+		if (CompatModule.isFTBQLoaded()) {
 			FHRewardTypes.init();
+            com.teammoeg.frostedheart.content.scenario.trigger.QuestConditions.register();
+        }
 		//if (CompatModule.isFTBTLoaded())
 		//	FTBTeamsEvents.init();
 		if (CompatModule.isCauponaLoaded())
@@ -238,6 +244,7 @@ public class FHMain {
 	 * @param event The event
 	 */
 	private void setup(final FMLCommonSetupEvent event) {
+        event.enqueueWork(com.teammoeg.frostedheart.content.plc.PlcDisplay::register);
 		if (CompatModule.isTetraLoaded()) event.enqueueWork(TetraStrataDrillItem::registerHeadModule);
 
         event.enqueueWork(() -> com.teammoeg.chorda.dataholders.team.CTeamDataManager.registerExtension(
@@ -275,7 +282,6 @@ public class FHMain {
 		ComposterBlock.COMPOSTABLES.putIfAbsent(FHItems.frozen_seeds.asItem(), 0.3f);
 		ComposterBlock.COMPOSTABLES.putIfAbsent(FHItems.rye_flour.asItem(), 0.65f);
 		ComposterBlock.COMPOSTABLES.putIfAbsent(FHItems.raw_rye_bread.asItem(), 0.65f);
-		ComposterBlock.COMPOSTABLES.putIfAbsent(FHItems.random_seeds.asItem(), 0.3f);
 		ComposterBlock.COMPOSTABLES.putIfAbsent(FHItems.rye_bread.asItem(), 0.65f);
 		ComposterBlock.COMPOSTABLES.putIfAbsent(FHItems.black_bread.asItem(), 0.1f);
 		ComposterBlock.COMPOSTABLES.putIfAbsent(FHItems.vegetable_sawdust_soup.asItem(), 0.1f);

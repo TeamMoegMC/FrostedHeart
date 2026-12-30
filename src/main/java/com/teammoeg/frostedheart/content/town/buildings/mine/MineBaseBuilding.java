@@ -21,6 +21,8 @@ package com.teammoeg.frostedheart.content.town.buildings.mine;
 
 import com.teammoeg.frostedheart.content.town.building.AbstractTownBuilding;
 import java.util.ArrayList;
+import com.teammoeg.frostedheart.content.town.building.TownOutputBuffer;
+import com.teammoeg.frostedheart.content.town.resource.ItemStackResourceKey;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -43,10 +45,6 @@ import com.teammoeg.frostedheart.content.town.building.ITownBuilding;
 import com.teammoeg.frostedheart.content.town.building.TownProductionReportItem;
 import com.teammoeg.frostedheart.content.town.building.TownProductionStopReason;
 import com.teammoeg.frostedheart.content.town.resident.Resident;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionType;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActionResults;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActions;
 import com.teammoeg.frostedheart.content.town.terrainresource.TerrainResourceType;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 
@@ -89,9 +87,6 @@ public class MineBaseBuilding extends AbstractTownResidentWorkBuilding {
             return items.stream().mapToDouble(TownProductionReportItem::stored).sum();
         }
 
-        public double lost() {
-            return items.stream().mapToDouble(TownProductionReportItem::lost).sum();
-        }
 
         // EMPTY can initialize before the enclosing building's codec during save loading.
         private static double sanitize(double value) {
@@ -120,7 +115,9 @@ public class MineBaseBuilding extends AbstractTownResidentWorkBuilding {
                     strict(Codec.list(BlockPos.CODEC)).optionalFieldOf("linkedMines", new ArrayList<>())
                             .forGetter(o -> o.getLinkedMines() == null ? new ArrayList<>() : new ArrayList<>(o.getLinkedMines())),
                     strict(MiningDailyReport.CODEC).optionalFieldOf("dailyReport", MiningDailyReport.EMPTY)
-                            .forGetter(MineBaseBuilding::getDailyReport)
+                            .forGetter(MineBaseBuilding::getDailyReport),
+                    strict(TownOutputBuffer.CODEC).optionalFieldOf("outputBuffer", Map.of())
+                            .forGetter(o -> o.outputBuffer.items())
 			)
 			.apply(t, MineBaseBuilding::new)));
         public static final Codec<MineBaseBuilding> CODEC = MAP_CODEC.codec();
@@ -134,6 +131,8 @@ public class MineBaseBuilding extends AbstractTownResidentWorkBuilding {
     private Set<BlockPos> linkedMines = new HashSet<>();
     @Getter
     private MiningDailyReport dailyReport = MiningDailyReport.EMPTY;
+    @Getter
+    private final TownOutputBuffer outputBuffer = new TownOutputBuffer();
 
 	public void setArea(int area) {
 	    if (this.area == area) {
@@ -175,7 +174,7 @@ public class MineBaseBuilding extends AbstractTownResidentWorkBuilding {
                             boolean isStructureValid, OccupiedZoneInfo occupiedVolume,
                             java.util.List<UUID> residentsID, int area, int volume,
                             int maxResidents, List<BlockPos> linkedMines,
-                            MiningDailyReport dailyReport) {
+                            MiningDailyReport dailyReport, Map<ItemStackResourceKey, Double> pending) {
 		super(pos);
         this.setInitialized(initialized);
 		this.setIsStructureValid(isStructureValid);
@@ -185,6 +184,7 @@ public class MineBaseBuilding extends AbstractTownResidentWorkBuilding {
 		this.setVolume(volume);
         this.setMaxResidents(maxResidents);
         this.linkedMines = new HashSet<>(linkedMines);
+        pending.forEach(outputBuffer::add);
         this.dailyReport = dailyReport == null ? MiningDailyReport.EMPTY : dailyReport;
 	}
 
@@ -193,6 +193,15 @@ public class MineBaseBuilding extends AbstractTownResidentWorkBuilding {
 
         if (!(town instanceof TeamTown teamTown)) {
             throw new IllegalArgumentException("MineBaseBuilding ERROR: Can't work in non-team town :" + town);
+        }
+
+        if (outputBuffer.blocked()) {
+            outputBuffer.deliver(teamTown.getResourceHolder());
+            if (outputBuffer.blocked()) {
+                setDailyReport(new MiningDailyReport(true, 0, 0, List.of(), TownProductionStopReason.OUTPUT_BLOCKED));
+                return false;
+            }
+            fireChange();
         }
 
         List<Resident> workingResidents = residentsID.stream()
@@ -249,7 +258,6 @@ public class MineBaseBuilding extends AbstractTownResidentWorkBuilding {
         // 3. 逐区块开采
         boolean performedWork = false;
         double extractedTotal = 0.0;
-        Map<Item, double[]> reportAmounts = new HashMap<>();
         for (Map.Entry<ChunkPos, Map<Item, Integer>> entry : chunkWeights.entrySet()) {
             ChunkPos chunk = entry.getKey();
             Map<Item, Integer> weights = entry.getValue();
@@ -267,17 +275,10 @@ public class MineBaseBuilding extends AbstractTownResidentWorkBuilding {
                 Item item = wEntry.getKey();
                 double itemAmount = MiningDailyModel.weightedShare(
                         actual, wEntry.getValue(), weightSum);
-                TownResourceActionResults.ItemResourceActionResult result =
-                        teamTown.getActionExecutorHandler().execute(
-                        new TownResourceActions.ItemResourceAction(
-                                new ItemStack(item), ResourceActionType.ADD, itemAmount, ResourceActionMode.ATTEMPT
-                        )
-                );
-                double[] amounts = reportAmounts.computeIfAbsent(item, ignored -> new double[2]);
-                amounts[0] += itemAmount;
-                amounts[1] += result.modifiedAmount();
+                outputBuffer.add(new ItemStackResourceKey(item), itemAmount);
             }
         }
+        var delivered = outputBuffer.deliver(teamTown.getResourceHolder());
         TownProductionStopReason stopReason =
                 performedWork && extractedTotal + 1.0e-9 >= requestedOutputPerDay
                         ? TownProductionStopReason.NONE
@@ -286,8 +287,8 @@ public class MineBaseBuilding extends AbstractTownResidentWorkBuilding {
                 true,
                 requestedOutputPerDay,
                 extractedTotal,
-                toReportItems(reportAmounts),
-                stopReason
+                delivered,
+                outputBuffer.blocked() ? TownProductionStopReason.OUTPUT_BLOCKED : stopReason
         ));
         if (performedWork) {
             FHConfig.Server.Town.ResidentProgression progression =
@@ -306,6 +307,7 @@ public class MineBaseBuilding extends AbstractTownResidentWorkBuilding {
 	}
 
     public MiningForecast getForecast(TeamTown town) {
+        if (outputBuffer.blocked()) return new MiningForecast(0, 0, 0, TownProductionStopReason.OUTPUT_BLOCKED);
         double totalProductivity = residentsID.stream()
                 .map(id -> town.getResident(id).orElse(null))
                 .filter(Objects::nonNull)
@@ -355,14 +357,6 @@ public class MineBaseBuilding extends AbstractTownResidentWorkBuilding {
         fireChange();
     }
 
-    private static List<TownProductionReportItem> toReportItems(Map<Item, double[]> amounts) {
-        return amounts.entrySet().stream()
-                .map(entry -> new TownProductionReportItem(
-                        entry.getKey(), entry.getValue()[0], entry.getValue()[1]))
-                .sorted(Comparator.comparingDouble(TownProductionReportItem::produced).reversed()
-                        .thenComparing(item -> item.item().getDescriptionId()))
-                .toList();
-    }
 
     @Override
     public double getResidentScore(Resident resident) {

@@ -20,6 +20,7 @@ public class BlockFertilizerLootMixin {
     @Inject(method = "getDrops(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/entity/BlockEntity;)Ljava/util/List;", at = @At("RETURN"), cancellable = true)
     private static void fh$environmentalYield(BlockState state, ServerLevel level, BlockPos pos, @Nullable BlockEntity be,
             CallbackInfoReturnable<List<ItemStack>> cir) {
+        CropFertilization.inheritSapling(be, cir.getReturnValue());
         List<ItemStack> result = CropFertilization.harvest(level, pos, state, cir.getReturnValue());
         if (result != cir.getReturnValue()) cir.setReturnValue(result);
     }

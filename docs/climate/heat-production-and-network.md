@@ -1,41 +1,85 @@
 # Heat Production And Network
 
-- Status: `Transitional; current source and material ownership described below, earlier measurements retain their build scope`
-- Last verified: `2026-11-22` for T2 pressure accounting; `2026-11-20` for six-face campfire heat exchange and material-frontier propagation without a depth cutoff, `2026-11-19` for fixed-field outlet mixing and source-triggered coverage updates, `2026-11-17` for fixed T1/T2 exhaust power, 2,000 W radiation, four horizontal targets and smooth 5°C center boost; `2026-11-06` for energy-complete phase submission; `2026-10-25` for source ownership and internal subsystem retirement; `2026-10-12` for campfire fuel countdown. Other sections retain their existing provenance.
-- Scope: physical Minecraft sources, worker energy integration, material/phase sinks, and the separate heat-network model
-- Primary code anchors: `MinecraftPhysicalSourceProfile`, `PhysicalSourceSpatialIndex`, `WorkerPhysicalSourceBindings`, `AirMixingRegion`, `SpatialSourceTimeline`, `SpatialSourceIngress`, `SpatialHeatStore`, `ThermalSourceBatch`, `ThermalSourceLedger`, `LocalMaterialBoundary`, `MaterialThermalLaw.initialBranch`, `RegionalQuerySnapshot.materialPerturbationAtSlotC`, `WorkerPageStore.collectMaterialFrontier`, `HeatEndpoint`, `HeatNetwork`
+- Status: `Current for the consolidated TiledThermalField runtime; earlier dated measurements retain their build scope`
+- Last verified: `2026-12-23` (material registration, ambient lava cooling, and stove output acceptance, source inspection); `2026-12-21` (source integration, pending heat, discovery, and residency admission sections rewritten for `ThermalSourceRegistry`); `2026-12-20` (4-tier blocked-outlet spill, radiator `y+3` anchor, `RadiantSurfaceCache` hemisphere surface radiation, `nearFieldHemisphereFlux`, programmatic `snow_layer_1..8` recipes, and consolidated `ThermalSourceRegistry`)
+- Scope: physical Minecraft sources, 4-tier spill routing, hemisphere surface radiation, material/phase sinks, and the separate heat-network model
+- Primary code anchors: `ThermalSourceRegistry`, `ThermalHeatStep`, `MinecraftPhysicalSourceProfile`, `BlockStatePhysicalSource`, `AirMixingRegion`, `RadiantSurfaceCache`, `RadiationService`, `BlockRadiationIndex`, `MinecraftRadiationOcclusion`, `TiledThermalField`, `MaterialBoundaryRegistry`, `MaterialThermalLaw`, `HeatEndpoint`, `HeatNetwork`
 
 ## Physical Sources
 
-当前SHARED_GRID使用`SpatialSourceTimeline → SpatialSourceIngress → SpatialHeatStore`，producer接管、按结构边界绑定和区域提交消费是三个进度。Page片段不再携带源窗口；`ThermalSourceBatch`保留源控制的有序表达，旧后端已于2026-10-25删除。当前实现、计账、保存与不同编译版本的验证范围见[运行时所有权](thermal-runtime-control.md)。
+Physical sources are observed on the server thread and owned by one `ThermalSourceRegistry` per dimension.
+It keeps one `ActiveEmitter` per packed source `BlockPos` and indexes emitters by section and chunk,
+so changing one machine or campfire does not scan all sources. An emitter has a lifecycle revision,
+an origin, an anchor/target, an immutable `MinecraftPhysicalSourceProfile`, and its ports.
 
-Physical sources are observed on the server thread and integrated by `SpatialSourceTimeline`.
-For power W and event interval deltaTick, input J is W * deltaTick / 20; signed impulses
-already contain J. The producer normally seals a window every 20 ticks. A source has one packed BlockPos identity, a
-lifecycle generation, an origin, an anchor/target, a profile, and immutable
-ports. `PhysicalSourceSpatialIndex` indexes origin section/chunk and target
-section, so changing one machine or campfire does not scan all sources.
+For power W over an integration interval deltaTick, `integrateEmitterToPending` books
+W * deltaTick / 20 J and splits it by port share. `AIR_FACE` shares go to the outlet's resolved
+spill route, `SOURCE_MATERIAL` shares go to the source's own material cell, and `RADIATION_LOSS`
+shares go to the emitter's per-cut radiant budget (capped at `MAX_RADIANT_CUT_SECONDS = 3.0` s of
+radiative power). Air and material shares accumulate as per-position pending joules, bucketed by
+chunk with at most `MAX_PENDING_PER_CHUNK = 1024` positions per chunk.
 
-Source windows retain their event times and total signed energy when delayed intervals
-are compacted. `ThermalSourceBatch` only describes registration, power, enabled state
-and unload controls; it no longer transports a second impulse or node-integration path.
-Regional jobs consume claimed J only when the accepted result is published. The coarse
-exchange step does not reconstruct intermediate geometry changes.
+`prepareCut` drains matching pending records, Tier-4 solid shares, and radiant surface shares into
+one immutable `CutStep` (`ThermalHeatStep`) per cut. Joules count as delivered only when the step
+commits. Deferred slots return to pending, and `CutStep.cancel()` restores pending records and
+Tier-4 route energy. Radiant slots of a cancelled cut cannot be returned and are counted in
+`throttledSpillJoules`. Chunk save and unload write the chunk's pending heat, including the
+deferrable slots of an in-flight cut, into its v7 `PendingHeatCheckpoint`.
 
-Each positive-share `AIR_FACE` or `SOURCE_MATERIAL` port retains its target Brick.
-Its zero/nonzero source reference transition updates one main-thread source-seed
-bit. Multiple sources in the same Brick share one lazy count. Source seeds are the only main-thread
-cause of new thermal residency. The worker retains warmed Pages and advances
-heat through loaded neighboring Bricks with changed absolute residency masks;
-players and other queries do not hold Pages open.
+`collectSeedBricks` marks every Brick that holds an active emitter or a resolved outlet target,
+plus a 1-Brick protective shell. Source seeds are the only main-thread cause of new thermal
+residency. `SectionResidencyManager` admits or grows those Bricks and expands the frontier where
+heat spreads; players and other queries do not hold Bricks open.
+
+Both [stoves](stoves.md) debit one fuel tick only when `MinecraftThermalInput.onStoveOutput`
+accepts that interval. A rejected registration leaves the stove switched on for retry without
+advancing cooking or accumulating missed fuel charges. A blocked outlet remains subject to
+the normal heat-loss rules after acceptance.
 
 | Profile | Rated power | Thermal port | Other ports |
 |---|---:|---:|---|
-| Campfire and soul campfire | `8,000 W` default | `60%` to the Air above and `20%` to the campfire body at default settings | `20%` direct radiation by default |
+| Campfire and soul campfire | `8,000 W` default | `50%` to the Air above and `30%` to the campfire body at default settings | `20%` direct radiation by default |
+| Vanilla furnace | `1,500 W` while lit | `100%` to its own material cell | None |
+| Steam Powered boiler burners | `3,000 W` per lit block | `100%` to its own material cell | None |
+| Burning pottery kiln | `3,000 W` for one firing | `70%` to the Air above | `30%` to the kiln body; the fire on top radiates separately |
 | T1 generator | `26,000 W` while emitting | Four horizontal exhaust targets, `6,000 W` each (`24,000 W` combined) | `2,000 W` radiation |
 | T2 generator | `34,000 W` while emitting | Four horizontal exhaust targets, `8,000 W` each (`32,000 W` combined) | `2,000 W` radiation |
 | Fountain | `2,000 W * level` | `90%` convection | `10%` radiation loss |
-| Radiator | `4,000 W * level` | `90%` convection | `10%` radiation loss |
+| Radiator | `16,000 W * level` | `90%` convection | `10%` radiation loss |
+| [Cassette stove](stoves.md) | `2,000 W` while paying for a burn tick | `100%` to Air above | No direct radiation |
+| [Cast-iron room stove](stoves.md) | `10,000 W` while paying for a burn tick | `90%` to Air above; `10%` to the stove's own material | No direct radiation |
+
+
+### Steam Radiator
+
+A powered `frostedheart:radiator` consumes 4 steam-network heat units per tick. At network temperature level 1 it supplies 16,000 W, of which 14,400 W goes to the air outlet. Physical power scales with the network temperature level. `RadiatorLogic` targets the canonical air outlet directly above the multiblock (`sourcePosition.above(3)`), and `ThermalSourceRegistry`'s 4-tier spill policy routes power cleanly to the 4 horizontal neighbors at `y = 2` when `y = 3` is blocked by a 3-block ceiling.
+
+`RadiatorState.updateGameplayField` also sets a uniform temperature floor of **local natural temperature + 15°C** throughout a sphere centered on the bottom block. Its radius is `floor(8 × level)` blocks, including the boundary. At level 1, a natural temperature of −10°C gives a floor of +5°C through a radius of 8 blocks. Higher levels extend the radius with the same 15°C increase. Overlapping floors use the highest value. The floor is withdrawn when the steam buffer runs out, the master unloads or the structure is dismantled.
+
+### Furnace And Steam Powered Burner Self-Heating
+
+`BlockStatePhysicalSource` recognizes `minecraft:furnace`,
+`steampowered:bronze_burner`, `steampowered:cast_iron_burner`, and
+`steampowered:steel_burner`. `MinecraftPhysicalSourceProfile.FURNACE` (ID `8`)
+and `STEAM_BURNER` (ID `9`) supply fixed power while `BlockStateProperties.LIT`
+is true. Each registers one `SOURCE_MATERIAL` port at its own position. The block has
+zero static radiation and zero source radiation. `ThermalSourceRegistry.visitSection`
+skips them because their radiative power is zero. The heated body
+exchanges heat across its normal material contacts. Steam Powered's boiler
+continues receiving its own HU from the burner through `BurnerBlockEntity.emitHeat`.
+
+The bronze, cast-iron, and steel burner recipes in `recipes/state_transition/steampowered/` set `up` to `5.6 W/K` for every state. A solid directly above the burner uses the top-face `solid_contact_boost` of `117/28`. Whole-face conductance is **30 W/K** with either ordinary rock or a boiler. At a 20 K difference the stone initially receives 600 W. The four sides and bottom use ordinary stone values (10 W/K against a full stone block and 1.4 W/K to air). An exposed burner top exchanges with air at 5.6 W/K.
+
+### Burning Pottery Kiln
+
+`BlockStatePhysicalSource.KILN` (profile ID `10`) covers `charcoal_pit:pottery_kiln` while its
+`kiln_type` property is `active`, the `100 s` stage that burns the straw and logs. The other
+stages emit nothing. The block and property are resolved from the registry, so no Charcoal Pit
+class is loaded. The kiln uses the same `LevelChunk.setBlockState` hook as furnaces.
+
+Charcoal Pit keeps a `minecraft:fire` block on top while the kiln burns. That fire reaches players
+through static radiation, described [below](#static-fire-and-lava-radiation), so the kiln
+profile has no radiation port of its own.
 
 ### Generator Horizontal Exhaust
 
@@ -67,33 +111,25 @@ levels `1` and `10`. Gameplay temperature levels continue to determine the analy
 Power is distributed by the existing port mechanism from one registered source.
 Rotation and mirroring preserve the same four world directions.
 
-Each outlet binds, seeds its target Brick and responds to block changes through
-the existing source lifecycle. A blocked outlet's own share becomes declared
-loss; the other outlets keep their shares. Reopening the outlet restores its
-normal binding. Unavailable topology retains the existing degraded-loss path.
-`PhysicalSourceSpatialIndex.MAX_TARGET_BRICKS` reserves four deduplicated target
-slots per source; unchanged machine reports do not reconstruct the static port table.
-`SpatialSourceTimeline.MAX_PORTS_PER_SOURCE = 5` is the shared implementation
-capacity for four `PortKind.AIR_FACE` records and one `PortKind.RADIATION_LOSS`
-record. `ThermalDimensionEngine` uses
-that same value for the ledger and heat-buffer bounds; the producer retains one
-additional common channel and computes its reserved backing from the resulting size.
-These are code capacities, not server configuration settings.
-Here `Port` and `EmissionPort` count entries in the source's power-share array,
-not just physical openings. `WorkerPhysicalSourceBindings.initialPorts` converts
-every profile entry into an `EmissionPort`: `AIR_FACE` has a world offset and face,
-whereas `RADIATION_LOSS` has neither and uses `SourceBinding.declaredLoss`.
-The latter therefore occupies an array slot under the current representation.
-The radiation query itself uses the separately summed `radiativePowerShare`;
-it does not require an Air target or an additional physical outlet.
+Each `AIR_FACE` outlet resolves its own `PortRoute` through the 4-tier spill policy
+below, seeds its target Brick, and responds to block changes through
+`refreshOutletRoutes`. A blocked outlet's share spills to the next open tier; the
+other outlets keep their shares. Reopening the outlet restores its primary route.
+Unchanged machine reports do not rebuild the static port table.
+The profile's port array holds four `PortKind.AIR_FACE` entries and one
+`PortKind.RADIATION_LOSS` entry. These count entries in the source's power-share
+array, not physical openings: `AIR_FACE` has a world offset and face, whereas
+`RADIATION_LOSS` has neither and feeds the emitter's per-cut radiant budget.
+The player radiation query uses `profile.radiativePowerW(totalPowerW)` and
+does not require an Air target or an additional physical outlet.
 The separate 5°C analytic center boost is described under
 [Generator Gameplay Floor](#generator-gameplay-floor).
 
 `RADIATION_LOSS` is an energy-accounting destination, not an additional opening
 on the multiblock. The earlier generator profile used a 20% radiation fraction;
 the current tier profiles fix radiation at `2,000 W` and derive its fraction from
-the tier's total power. The Air/material ledger records it as declared loss, while
-`PhysicalSourceSpatialIndex.visitSection` exposes the active machine's
+the tier's total power. `RadiantSurfaceCache` deposits that budget onto visible
+surfaces, while `ThermalSourceRegistry.visitSection` exposes the active machine's
 `profile.radiativePowerW(totalPowerW)` to `RadiationService`. Actual received flux
 also depends on distance, occlusion and query budgets.
 This dynamic machine-source path is separate from `MinecraftThermalProfiles` /
@@ -108,24 +144,28 @@ of this declared radiation share.
 `MinecraftPhysicalSourceProfile.campfire` applies `campfirePowerW` (total power
 `P` in W, default `8,000 W`) and `campfireRadiationShare` (fraction `r` in `[0, 1]`,
 default `0.20`) from `FHConfig.COMMON.THERMAL_RUNTIME`. The shares of power are
-`0.75 × (1 − r) × P` for the upward `AIR_FACE` port, `0.25 × (1 − r) × P` for the
+`0.625 × (1 − r) × P` for the upward `AIR_FACE` port, `0.375 × (1 − r) × P` for the
 `SOURCE_MATERIAL` port at the campfire position, and `r × P` for direct radiation.
-At the defaults this gives `4,800 W`, `1,600 W`, and `1,600 W`, respectively.
+At the defaults this gives `4,000 W`, `2,400 W`, and `1,600 W`, respectively.
 The partition of the non-radiative share is a source default.
 
 `MinecraftThermalProfiles` gives `minecraft:campfire` and `minecraft:soul_campfire`
-an effective material heat capacity of `900 J/K` and per-face conductance of
-`3 W/K` before waterlogging and material data overrides. It assigns six thermal
+an effective material heat capacity of `390 J/K` before waterlogging and overrides. Each face has a base air conductance of `1.5 W/K` and a solid conductance of about `10.71 W/K`. It assigns six thermal
 contact faces to represent the area around the fuel and flame. `TiledThermalField`
 exchanges heat between the body and each face-adjacent Air or contacting material
 cell according to the modeled temperature difference and contact conductance.
-`PhysicalSourceSpatialIndex.refreshTargets` retains the positive-share port
-targets: the body and the upward Air target (at most two distinct Bricks).
-`WorkerPageStore.collectMaterialFrontier` admits contacting neighbors once the
-body's Accepted temperature differs from its natural material background by at
-least 1 K; an existing request uses 0.5 K. This applies to every material on a
-Brick boundary, including completely enclosed campfires and heated inner stone.
-The six neighbors are not unconditional source seeds.
+In the open stone-floor calibration at −20°C, with 8 kW of fuel power, the fire body reached 135°C after 15 minutes and transferred about 226 kJ into the ground in the first three minutes. The test's 200–300°C body-temperature target is still open.
+`collectSeedBricks` seeds the positive-share port targets, the body and the
+upward Air target (at most two distinct Bricks), plus a 1-Brick shell.
+`SectionResidencyManager` admits a neighboring Brick once a boundary face of a
+resident Brick departs from its natural background by at least `0.5 K`
+(`BASE_ENTER_C`, raised to `2.0 K` above 85% and `6.0 K` above 95% residency
+pressure). A Brick is released below `EXIT_C = 0.2 K` after `3` cooldown steps.
+A release that is held back, by a block edit waiting for the next step or by
+`MAX_RETIRE_SECTIONS_PER_CUT = 16`, is tried again at the next cut without a new cooldown.
+This applies to every material on a Brick boundary, including completely
+enclosed campfires and heated inner stone. The six neighbors are not
+unconditional source seeds.
 Neighbors already inside a captured Brick can exchange immediately; a neighbor
 outside it waits for the ordinary threshold and geometry admission.
 If a solid blocks the upward outlet, the body still receives its share and
@@ -151,20 +191,39 @@ lifetime were retained;23 matched Air observations differed by at most0.000119C.
 See the [fuel comparison](../../build/checkpoint-hotspots-fuel-comparison-20261012.json)
 and [save hotspot execution plan](../../plans/2026-10-12_checkpoint-save-hotspots-next.md).
 
-### Port Binding And Mixing
+### Port Binding, 4-Tier Blocked-Outlet Spill, And Mixing
 
-Blocked AIR_FACE ports become declared loss; topology-unavailable ports become
-degraded loss until their exact source Brick is compiled. Neither creates a
-fake natural sink, accumulates pending energy, or forces a chunk load. Campfire block-state changes are
-coalesced by position, and a lit/unlit change with identical thermal signature
-updates the source state and the nearby Air coefficients. The campfire body
-carries its accumulated heat through the lit state transition.
+`ThermalSourceRegistry` replaces the earlier multi-class source ingress/ledger stack and applies a centralized 4-tier spill policy (`resolveSpillTier`) whenever a primary `AIR_FACE` outlet is obstructed:
 
-Each air cell whose center lies within 4 blocks of a positive-share `AIR_FACE`
-outlet on an emitting source gets a mixing factor of 4. The factor is 1 outside
-the union of these spheres. At a direct horizontal air-to-air face the solver
+1. **Tier 1 (Primary air):** deliver to the source's nominal `AIR_FACE` outlet when open.
+2. **Tier 2 (Cardinal / orthogonal air):** when the primary outlet is blocked, spill across open cardinal side air neighbors (or orthogonal exhaust air for generators), with 1-cut switch hysteresis (`SPILL_SWITCH_HYSTERESIS_CUTS = 1`) to avoid chatter.
+3. **Tier 3 (Diagonal eave air):** when cardinal sides are occupied by sub-half-height obstacles such as thin snow layers or bottom slabs (precomputed in `MinecraftThermalProfiles.Snapshot.subHalfHeightSpillObstacleStates`), spill into the diagonal eave air cell above the obstacle.
+4. **Tier 4 (Non-deferred solid fallback):** when completely enclosed, route into the source solid body and contacting solid neighbors as non-deferred per-cut heat (`ThermalHeatStep.deferrable(i) == false`), bounded by `TIER4_TEMPERATURE_CEILING_C = 300.0 C` and a shared-target water-fill cap of `TIER4_MAX_POWER_PER_TARGET_W = 500.0 W` (using `TiledThermalField.inspectSolidHeatTargets`, skipping `isWaiting` cells and uncapping active `HEATING`-plateau cells so phase transitions do not stall). Excess power above the cap is accounted in `throttledSpillJoules` / `throttledSpillEvents` rather than causing runaway enclosure temperatures.
+
+Unloaded border routes hold briefly (`BLOCKED_HOLD_MAX_SECONDS = 2.0`) without forcing chunk loads; `CutStep.cancel()` restores routes and returns uncommitted joules cleanly on abort or shutdown. Cast-iron stoves retain `allowAirMixing = false`.
+
+### Hemisphere Surface Radiation (`RadiantSurfaceCache`)
+
+Radiative physical sources (campfires, generators, fountains, radiators) deposit their radiative share into visible solid, snow, and ice boundary faces via the main-thread `RadiantSurfaceCache`:
+
+- **Search volume & occlusion:** scans the `r <= 5` (`11 x 7 x 11`, `dy in [-2, +4]`) AABB using 3D DDA over `MinecraftRadiationOcclusion`'s 2-bit per-state occlusion (`TRANSPARENT`, `BOTTOM_HALF`, `TOP_HALF`, `FULL_OPAQUE`) and snow-layer heights, excluding the supporting block `(0, -1, 0)`.
+- **Energy-conserving weights:** weights visible faces by hemisphere solid-angle view factor normalized to `sum <= 1.0`, capped at `64` targets per source, and dispatches non-deferred per-cut solid heat (`deferrable = false`) sharing Tier-4 headroom accounting (`tier4AllocatedByPos`). Bricks receiving `>= 25 W` are deterministically seeded (`seedBrickCoords`).
+- **Snow and slab shielding:** `VoxelSampler.shieldsLowerSurface` culls a block's `+Y` top face when snow layers or a bottom slab cover it, and rays stop below a covering block's `topHeight`, so thin snow absorbs the radiation that hits it instead of also counting the ground beneath. This applies only to surface deposition; player and item radiation keep `MinecraftRadiationOcclusion`, which treats `1..3` layer snow as transparent.
+- **Post-cap renormalization:** after sorting and truncating to the top `64` targets, the kept weights are rescaled to `Math.min(rawTotalWeight, 1.0)`, so truncation in enclosed rooms or on flat snow fields does not discard part of the radiant budget, and open scenes with `rawTotalWeight < 1.0` are not amplified.
+- **Invalidation:** indexed by `4 x 4 x 4` brick and chunk for targeted invalidation on block edits, budgeted at `<= 16` rebuilds per cut. Until a queued rebuild finishes, `readyEntry` excludes that source from surface deposition and snow visibility queries. The last seed list remains a residency hint. Unspent radiation waits in `radiantCutJ` up to 3 seconds of power; overflow and remaining budget on source removal count in `throttledSpillJoules`. A rebuilt surface with no targets still permits normal escape. Each source also watches the bricks at `ty +- 1` around its scan volume, so edits just outside the AABB still invalidate boundary-face checks, and a rebuild that changes only `seedBrickWeights` re-seeds residency.
+- **Player near-field kernel:** `RadiationService.nearFieldHemisphereFlux` uses `q = directionalBound * power / (2 * pi * (d^2 + 0.5))` with the same 2-bit occlusion and no 64-slot admission cap. Per-receiver witness caches store only `VISIBLE` and `BLOCKED` traces; `BUDGET_LIMITED` and `UNRESOLVED` traces are traced again on the next sample, so hitting the tracked-section cap never leaves a receiver permanently dark.
+
+`enableHeatSourceAirMixing` in `config/frostedheart-common.toml` under
+`["Thermal Runtime"]` defaults to `true`. Setting it to `false` disables the boost
+for all sources after restarting the dedicated server or single-player client.
+
+When enabled, each air cell whose center lies within 4 blocks of a positive-share
+`AIR_FACE` outlet on an emitting, eligible source gets a mixing factor of 4.
+The factor is 1 outside the union of these spheres. Source eligibility comes from
+`MinecraftPhysicalSourceProfile.hasAirMixingOutlets()`. The cast-iron stove profile
+opts out. At a direct horizontal air-to-air face the solver
 averages the two cells’ factors, so a face crossing the radius uses 2.5 times
-its base conductance. Vertical exchange also applies each cell’s buoyancy factor.
+its base conductance. Vertical air-to-air exchange scales this face conductance by 2 when the lower cell is at least 1°C warmer, by 0.5 when the upper cell is at least 1°C warmer, and by 1 between those thresholds.
 The radius defines the local mixing boost. Heat continues to propagate across its boundary.
 
 `AirMixingRegion.cellMask` computes the union. `TiledThermalField.replaceMixing`
@@ -187,8 +246,12 @@ off/on transitions across cuts use normal unload/register generations.
 Ordinary fire and exposed lava optionally contribute direct player radiation
 through `BlockRadiationIndex`. They are not physical sources: no power enters
 Air, crops, soil, material cells, machines, dormant checkpoints, or
-`ThermalSourceLedger`. A wall blocks the DDA ray, and removing line of sight
+the `ThermalSourceRegistry` pending heat. A wall blocks the DDA ray, and removing line of sight
 removes the contribution without residual room heat.
+
+The `thermal/static_fire_radiators` tag selects the fire blocks. `FHRegistrateTags` generates it; do
+not add a second copy under `src/main/resources`, because the generated file replaces it in the
+built jar. An empty generated copy did that from 2026-10-09 to 2026-12-25, when fire warmed nobody.
 
 Fire power is `FHConfig.COMMON.THERMAL_RUNTIME.fireRadiantPowerW` (`1000 W`
 default). Lava uses the configured `lavaRadiationTemperatureC` (`1000 C`),
@@ -211,28 +274,31 @@ hundred-player workloads.
 
 ## Worker Energy
 
-The formal runtime uses `SpatialSourceTimeline` to capture event-time power and signed impulses,
-`SpatialSourceIngress` to transfer source windows, and `SpatialHeatStore` to own accepted,
-unconsumed joules. Regional jobs claim a prefix and consume it only when their result commits;
-cancellation returns the claim. `ThermalSourceLedger` supplies source metadata and the energy
-balance, while `MaterialStateAccess` reads the actual regional material owner. See
-[the current ownership contract](thermal-runtime-control.md). The old node accumulator,
-direct arena delivery and dual recording-mode switch have been deleted. Binding changes
-affect the current port identity; already accepted J keeps the Store's world identity and
-handoff rules. The ledger accounts for committed delivery, unaccepted energy, declared
-loss, unavailable-geometry loss and exported pending heat without integrating power again.
+`ThermalSourceRegistry` integrates emitter power into per-position pending joules and hands one
+immutable `CutStep` to the dimension worker per cut. The worker consumes a slot only when the
+step commits, and `TiledThermalField.externalEnergyJ()` records every joule that enters or leaves
+the field. Deferred slots return to pending, cancellation restores pending records and Tier-4
+route energy, and chunk save or unload writes pending heat into the v7 `PendingHeatCheckpoint`.
+Spill that cannot be delivered (blocked-hold overflow, Tier-4 caps, unloaded border targets, and
+radiant slots of a cancelled cut) is counted in `throttledSpillJoules` / `throttledSpillEvents`.
+Route changes affect only future integration; already pending J keeps its world position.
+See [the current ownership contract](thermal-runtime-control.md).
 
 ## Materials And Phase
 
 `TiledThermalField` stores one accepted enthalpy and phase branch per resident material cell. `MaterialThermalLaw` converts that state to degrees Celsius. Local air/material and material/material exchange transfers equal and opposite joules. Geometry, world mutation acknowledgement and chunk handoff use the same cell identity. See the [fixed-field contract](thermal-runtime-control.md).
 
 The phase plateau is part of H-to-temperature conversion, not a separate reservoir.
-`PhaseTransitionRuntime` owns completed-transition requests and applies explicit
-gameplay phase controls through the selected material owner. Main-thread ACK
-requires the matching block, Page lifecycle, profile, branch and request sequence;
-an applied ACK does not subtract latent energy again.
+`MinecraftPhaseController` collects completed-transition requests from the accepted
+frame (`TiledThermalField.collectCompletedPhaseRequests`) into split heating and
+cooling queues and applies them on the main thread. Applying a request requires the
+matching block state, material profile, material generation, branch and target state,
+and no pending block edit at that position; an applied ACK does not subtract latent
+energy again.
 `MinecraftPhaseController` applies `world_conditions.fluid_boundary_tag` when an
-untracked body starts a natural transition. A live or dormant body whose actual H
+untracked body starts a natural transition. Natural freezing then converts the block
+on that random tick without a dormant record, except `thin_ice`, which hardens through
+its latent interval. A live or dormant body whose actual H
 has completed the latent interval commits without that start-boundary condition;
 interior water can become thin ice after its finite energy interval is complete.
 The dormant entry rejects incomplete H. Random-tick switches, biome exclusions,
@@ -243,27 +309,64 @@ thread's 8-per-tick mutation limit can be used throughout the cut. A matching bo
 whose Page query has not caught up to topology publication is retried with the same
 sequence; a missing Page lifecycle or changed block identity is rejected.
 
-Contact conductance uses the material category whether or not the state has phase
-transitions: earth `1.0 W/K`, masonry `1.4 W/K` per full block face. A recipe's
-explicit `conductance_w_per_k` overrides that default. Adding a heating/cooling edge
-does not change conductance. The former `phaseFaceConductanceWPerK` override and
-configuration entry are removed; this applies to all phase-capable materials.
+Each material has a base full-face conductance in W/K. The air-facing side uses the base value. For contact with solids, `MinecraftThermalProfiles.SOLID_CONTACT_SCALE` scales the base by `10 / 1.4` when the material profiles are compiled. Rock and other masonry therefore use 10 W/K for solid contact. Two full stone blocks at a 20 K difference exchange 200 W initially. With 5,400 J/K in each block, the difference halves in about 187 seconds in isolation.
+
+| Material | Base / air (W/K) | Solid (W/K, rounded) |
+|---|---:|---:|
+| Insulating fabric and foliage | 0.12 | 0.86 |
+| Wood | 0.45 | 3.21 |
+| Glass | 0.7 | 5.00 |
+| Earth and generic solid | 1.0 | 7.14 |
+| Stone, ores and masonry | 1.4 | 10.00 |
+| Campfire, farmland | 1.5 | 10.71 |
+| Cast-iron room stove | 1.5 | 42.86 |
+| Crops | 2.5 | 17.86 |
+| Metal | 6.0 | 42.86 |
+
+A recipe's `conductance_w_per_k` supplies the base for both calculations. An explicit world-face entry in `face_conductance_w_per_k` supplies the final face value to both air and solid contacts. Face-adjacent material bodies currently use the full interface and the two opposing conductances.
+The bundled bronze burner recipe uses `up` for the positive world Y face.
+`all_states` applies the entry to all orientations and both lit and unlit states.
+The same field is available to every block state with a material body.
+
+```json
+{
+  "type": "frostedheart:state_transition",
+  "conditions": [{"type": "forge:mod_loaded", "modid": "steampowered"}],
+  "block": {"Name": "steampowered:bronze_burner"},
+  "all_states": true,
+  "face_conductance_w_per_k": {"up": 5.6},
+  "solid_contact_boost": {"up": 4.178571428571429}
+}
+```
+
+For two touching solids, the solver reads the facing sides. For contact area
+fraction `A` (currently 1 for adjacent material bodies) and face values `a` and `b`, it uses `A × 2ab/(a+b)` W/K. A zero on
+either side insulates that contact. For boosted faces the solver then multiplies by the larger of the two facing `solid_contact_boost` values. On a burner facing rock this gives `2 × 5.6 × 10 / (5.6 + 10) × (117/28) = 30 W/K` at full contact. A direct material-to-air contact uses the
+material's value. An indirect air passage uses the first face of the selected
+path at the material body. Fuel power and Steam Powered boiler HU still follow
+their respective source and block entity definitions. See the [face exchange tests and timing record](../../diary/2026-12-04_03-25-00_thermal-development-and-validation.md#材料六面热导).
+
+`MaterialBoundaryRegistry` compiles face overrides and solid boosts into one sparse table indexed by material profile.
+An ordinary solid pair reads its two default conductances and returns after checking the two table entries.
+A profile with only a solid boost keeps scalar air-passage routing. `TiledThermalField` reuses the resulting
+three-axis weights in its eight-entry cache for sensible heat exchange.
+
 Latent energy comes from the source/target C/O references described below.
 The old `phaseBaseEnergyJPerHeatCapacity` probability-derived configuration is removed.
 
-Blocks in `#minecraft:crops` use `GameplayMaterial.CROP` with a source-default
-heat capacity of `720 J/K` and per-face conductance of `2.5 W/K`. See
+Sugar cane and blocks in `#minecraft:crops` use `GameplayMaterial.CROP` with a source-default
+heat capacity of `720 J/K` and per-face conductance of `2.5 W/K` to air or about `17.86 W/K` to solids. See
 [crop temperature](crop-fertilization.md#生长温度) for the gameplay reader.
 
-Ordinary `minecraft:farmland` has a per-face conductance of `1.5 W/K` across
+Ordinary `minecraft:farmland` has a base per-face conductance of `1.5 W/K` across
 all moisture states. The source recipe sets `capacity_j_per_k` to `6,600`
 and the freezing transition to `frostedheart:dirt_permafrost` at `−10°C`.
-The value applies to physical exchange with air and adjacent solids. Glass
+Its solid-contact face value is about `10.71 W/K`. Glass
 shelter ventilation and the amount of heat supplied govern the long-term soil
-temperature. Crop status reads the surroundings at the crop position as
+temperature. Crop status reads the crop position with material-first temperature sampling as
 described in [Crop Temperature and Fertilizer](crop-fertilization.md).
 
-New material bodies initialize from the Page's captured natural temperature.
+New material bodies normally initialize from the Page's captured natural temperature. A crop replacing an air cell inherits that cell's physical temperature before its first material publication.
 `MaterialThermalLaw.initialBranch` selects the same initial phase branch for arena
 initialization and material-frontier background calculation. A cold natural water
 or soil body can therefore start on its freezing plateau. Its latent responsibility
@@ -284,10 +387,10 @@ latent progress and pending input retain their existing owners. See [residual li
 Material conduction has no fixed layer-depth cutoff or exclusive surface owner.
 Adjacent inner bodies can exchange and carry heat through the third and deeper
 layers. The fixed solver and reference contact compiler use
-`ThermalSignatureTable.contactFraction`. A slab or stair contributes its occupied
-eighths to the category-default heat capacity. Two adjacent bottom slabs share
-half a horizontal face; opposite halves share none. Full blocks use the full-face
-conductance. Material admission examines actual boundary-material perturbation
+`MaterialBoundaryRegistry.fullFaceConductance` for adjacent material bodies. A slab or stair contributes its occupied
+eighths to the category-default heat capacity. Direct conduction temporarily uses a full face
+for every face-adjacent pair of material bodies, including offset slabs, torches and hoppers.
+The retained face patches still determine open area for routed air-to-material exchange. Material admission examines actual boundary-material perturbation
 with the existing 1 K / 0.5 K thresholds, whether the body is exposed to Air or
 buried inside a wall. A heated inner boundary can request the next contacting
 Brick; capture alone does not create heat or authorize a cold chain of requests.
@@ -329,21 +432,18 @@ This distinction retains the existing field combination rules.
 
 `MinecraftPhaseController` marks unrecorded environmental conversions with
 `GAMEPLAY_TRANSITION`. Where a material layout is pending, this cause preserves
-material temperature under the target law. `BrickMigrationKernel` records the
-resulting H difference only after topology commit; normal physical phase ACK
-preserves H exactly. `ThermalCellArena.externalMaterialEnergyJ()` also includes
-modeled material replacement and effective-capacity changes, separately from
-the source ledger's finite-power energy balance.
+material temperature under the target law. `TiledThermalField.prepareTile` records
+the resulting H difference when the geometry change commits; normal physical phase
+ACK preserves H exactly. `TiledThermalField.externalEnergyJ()` includes modeled
+material replacement and effective-capacity changes alongside finite-power source
+input.
 
 Original random updates also submit completed dormant physical transitions without
-creating a Page. Data declares snow-to-Air, source-lava-to-basalt,
-flowing-water freezing and other terminal energy edges.
-Flowing lava shares the source lava's offset per unit heat capacity, so changing
-fluid amount does not change temperature solely because of a different H reference.
-Tracked snow is one material body, not a per-layer latent reservoir. Every declared
-direction is compiled; missing directions have no conversion. `GAMEPLAY / DEFERRED / CHANGED`
-distinguishes unowned native behavior, owned phase energy and successful mutation. Water/ice biome,
-water-edge and lava-height conditions apply to the relevant physical commits.
+creating a Page. Data declares snow-to-Air, flowing-water freezing and other
+terminal energy edges. Tracked snow is one material body with a shared latent
+reservoir. `GAMEPLAY / DEFERRED / CHANGED` distinguish unowned native behavior,
+owned phase energy and successful mutation. Water/ice biome and water-edge
+conditions apply to the relevant physical commits.
 Dormant heating forced by an explicit analytic floor supplies the required endpoint
 H through the same scoped mutation; additive fields alone do not supply latent heat.
 
@@ -357,8 +457,7 @@ heating 能量端点差的 1/3；比例由数据维护，编译器没有冰锥�
 被删除末端的部分潜热不转交源段。详细的生长、热裂与生命周期规则见 [icicle.md](icicle.md)。
 
 Authoring input: `src/datagen/resources/data/frostedheart/data/state_transition.xlsx`.
-`FHRecipeProvider` emits 74 `frostedheart:state_transition` recipes under the existing
-`state_transition/` path. `StateTransitionData.CODEC` reads only the new schema.
+`FHRecipeProvider` emits `frostedheart:state_transition` recipes under `state_transition/`, plus 8 programmatic exact-state `snow_layer_1..8` recipes (`capacity = 90 * L J/K`, `enthalpy_offset = 4,500 * (8 - L)`, `latent = 4,500 J/layer`, directional `face_conductance_w_per_k`, heating `layers = L -> L - 1` at `0 C`, replacing the broad `minecraft/snow` entry). `StateTransitionData.CODEC` reads only the new schema.
 
 Edit the workbook's original `block_temperature` data sheet, save, then use the
 project's `runData` task. `FHRecipeProvider.materialTransitions` reads the table with
@@ -381,7 +480,9 @@ disabled cooling declarations in the table, without changing the shipped behavio
 | `block`, `all_states` | Exact BlockState, or expand its block's states; `all_states=false` |
 | `capacity_j_per_k` | C in J/K; omitted uses material category defaults |
 | `enthalpy_offset_j` | O in J at 0°C; default 0 |
-| `conductance_w_per_k` | Per full-face conductance in W/K; omitted uses shared defaults |
+| `conductance_w_per_k` | Base full-face conductance in W/K, supplied by the material category when omitted. The solid default is this value times `10 / 1.4`. |
+| `face_conductance_w_per_k` | Optional map of `west`, `east`, `down`, `up`, `north`, `south` to finite W/K values ≥ 0. An omitted face uses the air or solid default for its neighbour. |
+| `solid_contact_boost` | Optional world-face multipliers for contacting solids, each ≥ 1. Omitted faces use 1. |
 | `heating`, `cooling` | Independent optional edges: `target` BlockState and `temperature_c` in °C |
 | edge `latent_heat_j` | Used only when target has no material law; default 38,000 J |
 | edge `world_conditions` | Optional flat `min_y_exclusive`, `fluid_boundary_tag`, `excluded_biome_tag` |
@@ -397,8 +498,44 @@ edge instead ends at Hs±L and removes the source record. Broad definitions scal
 C and O together by the existing effective quantity ratio. Exact definitions override
 broad definitions; within the same specificity, later sorted recipe IDs win.
 
-The compiler makes two passes at startup/reload: establish references, then resolve
-edges. It contains no material IDs, phase-family graph solver or strategy handlers.
+### Material registration and precedence
+
+`GameplayMaterial.register` builds a temporary block identity map during
+`MinecraftThermalProfiles.prepare()`. Capacities are whole-block J/K. Air and solid
+base conductances are W/K before the shared solid contact multiplier. Tag members are
+assigned in order, with later assignments taking priority.
+
+| Optional block tag | Preset | Full block J/K | Base W/K |
+|---|---|---:|---:|
+| `frostedheart:thermal/stone` | MASONRY | 5400 | 1.4 |
+| `frostedheart:thermal/earth` | EARTH | 6600 | 1 |
+| `frostedheart:thermal/wood` | WOOD | 2700 | 0.45 |
+| `frostedheart:thermal/metal` | METAL | 4200 | 6 |
+| `frostedheart:thermal/glass` | GLASS | 1500 | 0.7 |
+| `frostedheart:thermal/insulation` | INSULATING_FABRIC | 720 | 0.12 |
+| `frostedheart:thermal/crop` | CROP | 720 | 2.5 |
+
+1. Existing vanilla, Forge and mod tags infer the categories in the order stone, earth, wood,
+   metal, glass. Flowers, saplings and `#minecraft:replaceable` blocks then become NO_BODY, which
+   has no heat capacity. Leaves and wool become INSULATING_FABRIC, crops and sugar cane become CROP,
+   and snow and ice become EARTH. Unmatched blocks use GENERIC_SOLID (3900 J/K, 1 W/K).
+2. The optional tags above override inference, in table order. To assign existing
+   blocks to METAL, add their IDs to `data/frostedheart/tags/blocks/thermal/metal.json`
+   in a data pack. Empty or missing tags add no overrides.
+3. Fixed assignments for campfires and vanilla lava, and class defaults such as
+   `IronRoomStoveBlock`, take precedence over these tags. A new fixed block can
+   use one `byBlock.put` in `GameplayMaterial.register`. Traits describe full contact,
+   air inheritance, static fire suppression or reference-only behavior.
+4. `MinecraftThermalProfiles.StateDefaults` samples occupied eighths on demand.
+   The compiler accounts for state volume, fluid amount and waterlogging. `StateTransitionData`
+   can still override capacity, conductance, faces and multipliers for physical states.
+5. `MinecraftThermalProfiles.isAirPassage` decides per state and applies after every tag. Open doors,
+   carpets, fences, torches, rails and similar dry states count as air. A closed door or a
+   waterlogged fence keeps the body of its material.
+
+`MinecraftMaterialLawCompiler` first establishes state energy references. During
+profile creation, `compile` resolves edges against these references, including the
+nonphysical lava target. The temporary material map and shape caches are discarded.
 `MinecraftThermalProfiles.Snapshot` stores two edge-reference arrays indexed by shared
 profile ID. World conditions/effects participate in profile identity but are not
 copied into nodes, worker energy laws or NBT. Ordinary unconfigured materials need no recipe.
@@ -410,7 +547,7 @@ and never loads a missing chunk. Water's cooling edge retains `minecraft:water`
 boundary and `frostedheart:water_do_not_freeze` exclusion; ice heating retains
 `frostedheart:ice_do_not_smelt`; source lava cooling requires Y>−55.
 
-An eligible natural random update initializes an unrecorded body with the local environmental estimate. An incomplete latent interval becomes a dated chunk material record. A completed interval or an explicit heating floor can commit the declared transition. At the exact threshold zero progress needs no checkpoint. Snow's temperature conversion uses its whole-body
+An eligible natural random update normally initializes an unrecorded body with the local environmental estimate. An incomplete latent interval becomes a dated chunk material record. A completed interval or an explicit heating floor can commit the declared transition. At the exact threshold zero progress needs no checkpoint. Snow's temperature conversion uses its whole-body
 Air target; `SnowLayerBlockMixin_Melt` separately retains light>11 layer loss only when
 the phase controller yields to untracked gameplay. Lava's native ignition remains;
 its separate 1/1000 cooling path is removed. Water uses the original chunk surface
@@ -434,10 +571,26 @@ source lava O=−580,000 (C=6,600 J/K). This supplies a consistent target refere
 previously unmodeled edges, including magma→lava. Earlier valid gaps are retained where
 compatible; remaining gaps use the old content's nominal latent scale during migration.
 These values are gameplay tuning, not measured thermodynamic constants. The runtime does
-not infer or recompute offsets from a recipe graph. Natural lava's initial temperature
-remains deferred; radiation temperature is not used as its material initial state.
-Static radiation is an intentional gameplay balance setting, independent of material
-temperature; their separation is not a defect or a planned coupling change.
+not infer or recompute offsets from a recipe graph.
+
+### Lava and ambient cooling
+
+`MinecraftMaterialLawCompiler` uses the source lava reference above solely for incoming
+edges such as magma melting (190,000 J at 800°C with shipped data). All levels of
+`minecraft:lava` have zero ventilation and no physical material profile. Placement,
+flow and repeated pickup supply no heat to Air or solids and require no Brick activation.
+Player surface radiation retains its separate `lavaRadiationTemperatureC` setting.
+`MaterialSectionState.decode` skips previously saved lava rows in v7 checkpoints.
+
+`MinecraftPhaseController.tryCoolLava` runs on existing climate random samples, including
+in active Bricks. Only a source above Y = −55 is eligible with shipped
+`state_transition/minecraft/lava_level_0.json`. The cooling definition supplies the
+world conditions, target and effect. The former 700°C threshold has no role in this roll.
+`lavaCoolingChance` uses `WorldTemperature.getTempAtBlock(..., SURROUNDINGS)`.
+Each eligible sample has a 0%, 2%, 5%, 10%, 20% or 30% chance at 0, −20, −40,
+−60, −80 or −100°C respectively. Linear interpolation applies between points,
+with 0% above and 30% below the range. Basalt enters as an ordinary replacement
+at its natural background temperature. No heat transfers from the old lava.
 
 This contract covers declared material transitions. Cauldron drip collection and
 player ice-breaking are separate interactions and retain their existing rules.
@@ -510,31 +663,36 @@ consumption: machines recover on their next valid normal tick. Merely loaded
 but non-ticking machines are not actively advanced; town/offline simulation
 is not a physical-source publisher.
 
-Campfires are discovered through the runtime's shared startup/load/retry queue
+Campfires, vanilla furnaces, Steam Powered burners, and pottery kilns are discovered through the
+runtime's shared startup/load/retry queue
 after bootstrap by chunk load, first ignition, or the one-time loaded-source check
 at server start or after reloaded server tags bind. Ignition reuses the existing
 CampfireBlock mixin's `onPlace`, including same-block LIT transitions;
-there is no campfire tick poll. Subsequent changes use the source queue
-and final block-state mutation drain. Startup also attaches already-loaded
+furnaces, burners, and kilns reuse the server `LevelChunk.setBlockState` return hook
+in `LevelChunkMixin_DormantThermal`, where `MinecraftThermalInput.onMaterialStateWritten`
+checks for a change in the emitting block. These sources need no per-tick poll.
+The shared source queue reconciles changes against the final block state. Startup also attaches already-loaded
 sections, so later ignition is observed even in an initially source-free section.
-`PhysicalSourceSpatialIndex.discoverChunk` reads pending/live BE positions and
-current states without creating BEs. Refueling still only changes BE data;
-discovery does not depend on it or on campfire ticking. An unchanged observation
-does not enter the source dirty queue. `onPhysicalSourceRemoved` marks one packed
-source ID absent. Chunk unload settles and unloads sources in that origin chunk;
-coherent Page checkpoints retain H and its sampling time. Target Page references
-are released by the source index. Dormant data then follows natural relaxation;
-there is no one-shot source-support bit, seven-section support refresh, offline
-source integration or heat-network flow.
+`MinecraftThermalInput.drainPendingSources` reads the block-entity positions and
+current states of queued chunks without creating BEs. It starts at most
+`MAX_DISCOVERY_CHUNKS_PER_TICK = 4` chunks per tick and stops starting new chunks
+once `MAX_DISCOVERY_BLOCK_ENTITIES_PER_TICK = 64` block entities have been read;
+a chunk that has been started is always scanned to the end. Refueling still only
+changes BE data; discovery does not depend on it or on campfire ticking.
+A scanned chunk with stored heat then waits in `pendingDormantAdmissions`, because the field
+takes new sections only between worker steps. `MinecraftThermalInput.admitPendingDormantChunks`
+admits up to `MAX_DORMANT_ADMISSIONS_PER_TICK = 16` waiting chunks per tick while no step runs. A partially admitted chunk is retried via `deferredDormantAdmissions` after capacity pressure, without restoring already resident Bricks twice.
+`ThermalSourceRegistry.resyncBlock` updates an existing emitter in place and
+removes a state-managed emitter once its block is no longer lit. Machines report
+removal through `onPhysicalSourceRemoved`. Chunk unload removes the emitters whose
+origin is in that chunk and writes its pending heat into the v7
+`PendingHeatCheckpoint`. Dormant data then follows natural relaxation; there is no
+offline source integration or heat-network flow.
 
 Routine work is proportional to changed sources and affected target buckets.
-Stable campfires do not poll. Machines retain their existing O(1) observation
-per production tick; unchanged output produces no dirty worker message.
-Each dimension admits at most `65,536` physical sources and `131,072` retained
-source-node generations. A source refused at the physical-source cap cannot
-enter the worker batch. State-source refusals return a completion boolean and
-queue their exact chunk; machines retry through normal production. Discovery
-attempts at most eight pending chunks per tick and stops while capacity is full;
-ordinary removals continue and the next available drain resumes queued work.
-Completed chunks are not retained in a recovery directory. External JFR measures source event, binding, and accumulator
-costs; production source classes contain no counters or test probes.
+Stable state-driven sources do not poll. Generators, fountains, and radiators
+retain their existing O(1) observation per production tick.
+There is no per-dimension emitter cap; pending heat is capped at
+`MAX_PENDING_PER_CHUNK = 1024` positions per chunk, and further joules for a full
+chunk are dropped with a rate-limited warning. Telemetry for the 100-player load
+benchmark goes through `ThermalLoadTelemetry`.

@@ -19,27 +19,39 @@
 
 package com.teammoeg.frostedheart.content.climate.event;
 
+import com.simibubi.create.content.equipment.goggles.GoggleOverlayRenderer;
 import com.teammoeg.chorda.client.ClientUtils;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.bootstrap.reference.FHParticleTypes;
 import com.teammoeg.frostedheart.bootstrap.reference.FHSoundEvents;
 import com.teammoeg.frostedheart.content.climate.block.generator.GeneratorScreen;
 import com.teammoeg.frostedheart.content.climate.player.PlayerTemperatureData;
-import com.teammoeg.frostedheart.content.climate.render.TemperatureGoogleRenderer;
+import com.teammoeg.frostedheart.content.climate.render.goggle.TemperatureGoggleRenderer;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RegisterGuiOverlaysEvent;
+import net.minecraftforge.client.event.RenderGuiOverlayEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.level.LevelEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.LogicalSide;
 import net.minecraftforge.fml.common.Mod;
 
 @Mod.EventBusSubscriber(modid = FHMain.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
 public class ClimateClientEvents {
+
+    /** Suppresses Create's original goggles HUD, which is replaced by the temperature CUI overlay. */
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void suppressCreateGoggleOverlay(RenderGuiOverlayEvent.Pre event) {
+        if (event.getOverlay().overlay() == GoggleOverlayRenderer.OVERLAY) {
+            event.setCanceled(true);
+        }
+    }
+
 
     /**
      * Simulate breath particles when the player is in a cold environment
@@ -111,7 +123,7 @@ public class ClimateClientEvents {
     public static class ModBusEvents {
         @SubscribeEvent
         public static void registerGuiOverlays(RegisterGuiOverlaysEvent event) {
-            event.registerAboveAll("temperature_google_info", TemperatureGoogleRenderer.OVERLAY);
+            event.registerAboveAll("temperature_google_info", TemperatureGoggleRenderer.OVERLAY);
         }
     }
     

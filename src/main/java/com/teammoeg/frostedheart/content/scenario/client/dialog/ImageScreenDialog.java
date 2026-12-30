@@ -21,11 +21,20 @@ package com.teammoeg.frostedheart.content.scenario.client.dialog;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import com.teammoeg.frostedheart.FHNetwork;
+import com.teammoeg.frostedheart.bootstrap.client.FHKeyMappings;
+import com.teammoeg.frostedheart.content.scenario.DialogFreeze;
+import com.teammoeg.frostedheart.content.scenario.network.C2SDialogState;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.teammoeg.chorda.client.PartialTickTracker;
 import com.teammoeg.frostedheart.content.scenario.client.ClientScene;
+import com.teammoeg.frostedheart.content.scenario.client.FHScenarioClient;
+import com.teammoeg.frostedheart.content.scenario.objectives.ObjectiveScreen;
 import com.teammoeg.frostedheart.content.scenario.client.gui.layered.LayerManager;
 import com.teammoeg.frostedheart.content.scenario.client.gui.layered.RenderParams;
 import com.teammoeg.frostedheart.util.Lang;
@@ -81,7 +90,7 @@ public class ImageScreenDialog extends Screen implements IScenarioDialog {
 		this.width=ClientScene.fromRelativeXW(1);
 		this.height=ClientScene.fromRelativeYH(1);
 		matrixStack.pose().pushPose();
-		getPrimary().render(new RenderParams(this,matrixStack,mouseX,mouseY,partialTicks));
+		getPrimary().render(new RenderParams(matrixStack, partialTicks));
 		int y=ClientScene.fromRelativeYH(dialogY);
 		int h=9*chatlist.size()+4;
 		
@@ -98,11 +107,28 @@ public class ImageScreenDialog extends Screen implements IScenarioDialog {
 		}
 		RenderSystem.disableBlend();
 		matrixStack.pose().popPose();
+        var vote = ObjectiveScreen.teamNotice();
+        if (vote != null) matrixStack.drawCenteredString(font, vote, width / 2, 24, 0xffffce83);
+        ObjectiveScreen.drawFullScreenSkip(matrixStack, font);
 		if(escapes!=MAX_ESCAPE) {
 			matrixStack.drawString(this.minecraft.font, Lang.translateMessage("escape_count",escapes), 10, 10, 0xFFAAAAAA);
 		}
 	}
 
+
+    /** The in-game key mapping does not receive clicks while this screen owns input. */
+    private boolean skipDialogue(boolean matches) {
+        var key = FHKeyMappings.key_skipDialog.get();
+        if (!matches || !key.getKeyModifier().isActive(key.getKeyConflictContext())) return false;
+        ClientScene.INSTANCE.sendContinuePacket(true);
+        return true;
+    }
+
+    @Override
+    public boolean keyPressed(int key, int scan, int modifiers) {
+        return skipDialogue(FHKeyMappings.key_skipDialog.get().matches(key, scan))
+                || super.keyPressed(key, scan, modifiers);
+    }
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
@@ -116,11 +142,13 @@ public class ImageScreenDialog extends Screen implements IScenarioDialog {
 			 int x=(ClientScene.fromRelativeXW(dialogW)-crlen)/2+ClientScene.fromRelativeXW(dialogX)+12;
 			 int dx=(int) (mouseX-x);
 			 if(dx>0&&dx<crlen) {
-				 return this.handleComponentClicked(font.getSplitter().componentStyleAtWidth(line.asFinished(), dx));
+                 var style = font.getSplitter().componentStyleAtWidth(line.asFinished(), dx);
+                 if (FHScenarioClient.clickLink(style) || this.handleComponentClicked(style)) return true;
 
 			 }
 		}
-		return super.mouseClicked(mouseX, mouseY, button);
+		return skipDialogue(FHKeyMappings.key_skipDialog.get().matchesMouse(button))
+				|| super.mouseClicked(mouseX, mouseY, button);
 	}
 
     @Override
@@ -137,11 +165,38 @@ public class ImageScreenDialog extends Screen implements IScenarioDialog {
 		}
 	}
 	@Override
-	public void onClose() {
-		ClientScene.INSTANCE.dialog=null;
-		getPrimary().close();
-		super.onClose();
-	}
+    public void removed() {
+        if (ClientScene.INSTANCE.dialog == this) ClientScene.INSTANCE.dialog = null;
+        if (owner != null) {
+            DialogFreeze.release(owner);
+            if (minecraft.player == owner && minecraft.getConnection() != null && owner.connection.getConnection().isConnected())
+                FHNetwork.INSTANCE.sendToServer(new C2SDialogState(token, false));
+            owner = null;
+        }
+        getPrimary().close();
+        super.removed();
+    }
+
+    private UUID token;
+    private LocalPlayer owner;
+    private int heartbeat;
+
+    public static void bind(UUID token) {
+        var mc = Minecraft.getInstance();
+        if (mc.screen instanceof ImageScreenDialog screen && mc.player != null) {
+            screen.owner = mc.player;
+            screen.token = token;
+            DialogFreeze.lock(mc.player, token);
+        } else if (mc.getConnection() != null) {
+            FHNetwork.INSTANCE.sendToServer(new C2SDialogState(token, false));
+        }
+    }
+
+    @Override
+    public void tick() {
+        if (owner != null && owner == minecraft.player && heartbeat++ % 40 == 0)
+            FHNetwork.INSTANCE.sendToServer(new C2SDialogState(token, true));
+    }
 	@Override
 	public void closeDialog() {
 		onClose();

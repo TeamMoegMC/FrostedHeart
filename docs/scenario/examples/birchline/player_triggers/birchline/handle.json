@@ -1,0 +1,8 @@
+{
+  "name": "扳动手柄",
+  "condition": {
+    "type": "interact",
+    "display": "右键交互一次",
+    "icon": "minecraft:lever"
+  }
+}
