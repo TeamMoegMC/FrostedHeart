@@ -53,6 +53,8 @@ It uses actual server teams, RecipeManager and IE multiblock registration. Codec
 not an independent-process restart claim. Since the legacy locks were retired, it checks that a finished old research
 grants no access.
 
+The `frostedresearch_basin` suite uses the companion knowledge definitions, a powered Create mixer and one registered basin. It checks discovery, two heat sources, temporary and permanent access, cancellation and legacy rewards. It supplies test recipes because GameTest does not run KubeJS. Check JEI rendering separately in a client.
+
 `LockedAccessHintGameTests` (`frostedresearch_locked_hints`) checks research-lock hints: the `locked_recipes` entries in
 the knowledge view and the multiblock, block and tool-action needs stay anonymous until the project is discovered, then
 name the result, and an acquired result removes the hint. It also posts a real IE formation event and a right-click

@@ -162,6 +162,8 @@ JEI hides a recipe the team cannot use, so the player is told separately that it
 `locked_recipes` to the team knowledge view sent in each snapshot: one entry per managed recipe whose projection
 decision is not allowed, with its distinct `needs`.
 
+[Basin heating](../knowledge/heating-basin.md) also uses JEI display copies. A temporary burner grant enables crafting the burner while the ordinary heated mixing and compacting recipes still show their ingredients without heat. Finalizing the design restores the original displays. These copies never enter the game recipe manager.
+
 On the client, `LockedRecipeIndex` groups the entries by output item and exact NBT, rebuilt when the snapshot serial or
 the client recipe manager changes. JEI shows them in a category of its own, `LockedRecipeCategory`
 (`frostedresearch:locked_recipes`, 「尚未了解的配方」), rather than JEI's information page, which always draws a scroll

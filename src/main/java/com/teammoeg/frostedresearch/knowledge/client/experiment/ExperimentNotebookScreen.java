@@ -46,6 +46,7 @@ public final class ExperimentNotebookScreen extends PrimaryLayer implements Hide
     private final ItemStack lever = new ItemStack(Items.LEVER), lamp = new ItemStack(Items.REDSTONE_LAMP);
     private final ItemStack source = new ItemStack(Items.WATER_BUCKET), receiver = new ItemStack(Items.BUCKET);
     private final ItemStack pump = AllBlocks.MECHANICAL_PUMP.asStack();
+    private final ItemStack basin = AllBlocks.BASIN.asStack();
     private final ItemStack inlet = new ItemStack(FRContents.Blocks.TRIAL_EXCHANGER.get());
     private final ItemStack sensor = FHBlocks.TEMPERATURE_SENSOR.asStack();
     private CompoundTag trial = new CompoundTag();
@@ -182,6 +183,7 @@ public final class ExperimentNotebookScreen extends PrimaryLayer implements Hide
         return switch (trial.getString("kind")) {
             case "water" -> FieldExperiments.WATER_ROLES;
             case "heat" -> FieldExperiments.HEAT_ROLES;
+            case "basin_fire", "basin_burner" -> FieldExperiments.BASIN_ROLES;
             default -> roles(trial.getInt("question"));
         };
     }
@@ -190,6 +192,7 @@ public final class ExperimentNotebookScreen extends PrimaryLayer implements Hide
         return switch (role) {
             case "source" -> source;
             case "pump" -> pump;
+            case "basin" -> basin;
             case "receiver" -> receiver;
             case "inlet" -> inlet;
             case "sensor" -> sensor;

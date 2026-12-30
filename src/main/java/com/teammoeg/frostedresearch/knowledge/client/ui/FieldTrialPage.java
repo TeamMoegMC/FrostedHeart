@@ -60,9 +60,11 @@ public final class FieldTrialPage {
             int current = trial.getInt("progress"), target = trial.getInt("target");
             if (staff) page.paragraph(text(trial.getBoolean("operator") ? "operating" : "staffed"), ACCENT);
             else page.paragraph(text(kind + ".method"), MUTED);
-            if (kind.equals("water")) {
+            if (kind.equals("basin_fire")) {
+                page.paragraph(text("message.basin_progress", current), PINE);
+            } else if (kind.equals("water")) {
                 page.paragraph(text("message.water_progress", current, target), PINE);
-            } else {
+            } else if (kind.equals("heat")) {
                 page.paragraph(current < 100 ? text("message.heat_progress", current / 20)
                         : text("message.heat_warm", (current - 100) / 20), PINE);
                 if (trial.contains("temperature")) page.paragraph(text("heat.temperatures", trial.getString("temperature")), INK);

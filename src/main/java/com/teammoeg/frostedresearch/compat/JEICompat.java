@@ -19,7 +19,12 @@
 
 package com.teammoeg.frostedresearch.compat;
 
+import com.simibubi.create.content.kinetics.mixer.CompactingRecipe;
+import com.simibubi.create.content.kinetics.mixer.MixingRecipe;
+import com.simibubi.create.content.processing.basin.BasinRecipe;
+import com.simibubi.create.content.processing.recipe.HeatCondition;
 import com.teammoeg.frostedresearch.FRMain;
+import com.teammoeg.frostedresearch.knowledge.experiment.BasinHeating;
 import com.teammoeg.frostedresearch.api.ClientKnowledgeDataAPI;
 import com.teammoeg.frostedresearch.knowledge.client.LockedRecipeIndex;
 import mezz.jei.api.IModPlugin;
@@ -56,6 +61,12 @@ public class JEICompat implements IModPlugin {
     private static final Map<ResourceLocation, List<RegisteredRecipe>> registeredRecipes = new LinkedHashMap<>();
 
 
+    /** Each JEI runtime owns its display objects. Only original recipes enter the technology index. */
+    private static final Map<RecipeType<?>, List<BasinRecipe>> heated = new LinkedHashMap<>();
+    private static final Map<BasinRecipe, BasinRecipe> previews = new IdentityHashMap<>();
+    @Nullable
+    private static Boolean heatConcealed;
+
     public static Map<ResourceLocation, Recipe<?>> overrides = new HashMap<>();
 
     private static Map<ResourceLocation, Recipe<?>> lastManagedRecipes = new LinkedHashMap<>();
@@ -73,6 +84,9 @@ public class JEICompat implements IModPlugin {
         man = null;
         jei = null;
         registeredRecipes.clear();
+        heated.clear();
+        previews.clear();
+        heatConcealed = null;
         lastManagedRecipes.clear();
         notices.clear();
         shownNotices.clear();
@@ -105,9 +119,8 @@ public class JEICompat implements IModPlugin {
             boolean locked = currentlyManaged && !ClientKnowledgeDataAPI.technologyProjection().recipe(i.getId()).allowed();
             updateRecipeVisibility(i.getId(), locked);
         }
+        syncBasinPreviews();
         lastManagedRecipes = currentManagedRecipes;
-        // The retired legacy tree no longer hides JEI categories (EffectShowCategory); only knowledge results lock
-        // recipes, through the projection above.
         syncNotices();
     }
 
@@ -142,6 +155,42 @@ public class JEICompat implements IModPlugin {
         if (!add.isEmpty()) man.addRecipes(LockedRecipeCategory.TYPE, add);
     }
 
+    /** Trial permission lets the team build the burner. Only the permanent result reveals heating in JEI. */
+    private static void syncBasinPreviews() {
+        var access = ClientKnowledgeDataAPI.technologyProjection();
+        boolean conceal = BasinHeating.concealHeat(access);
+        boolean changed = !Objects.equals(heatConcealed, conceal);
+        heated.forEach((type, originals) -> syncCategory(type, originals, conceal, changed));
+        heatConcealed = conceal;
+    }
+
+    /** Batch changes per Create category. Hide both versions of independently locked recipes. */
+    private static <T> void syncCategory(RecipeType<T> type, List<BasinRecipe> originals, boolean conceal, boolean changed) {
+        var access = ClientKnowledgeDataAPI.technologyProjection();
+        var hide = new ArrayList<T>();
+        var show = new ArrayList<T>();
+        var add = new ArrayList<T>();
+        var recipeClass = type.getRecipeClass();
+        for (var original : originals) {
+            // The ordinary permission pass also refreshes managed recipes on each snapshot.
+            if (!changed && !access.managedRecipes().contains(original.getId())
+                    && !lastManagedRecipes.containsKey(original.getId())) continue;
+            boolean allowed = access.recipe(original.getId()).allowed();
+            var preview = previews.get(original);
+            if (preview == null && conceal && allowed) {
+                preview = BasinHeating.unheated(original);
+                previews.put(original, preview);
+                add.add(recipeClass.cast(preview));
+            } else if (preview != null) {
+                (conceal && allowed ? show : hide).add(recipeClass.cast(preview));
+            }
+            if (preview != null) (conceal || !allowed ? hide : show).add(recipeClass.cast(original));
+        }
+        if (!add.isEmpty()) man.addRecipes(type, add);
+        if (!hide.isEmpty()) man.hideRecipes(type, hide);
+        if (!show.isEmpty()) man.unhideRecipes(type, show);
+    }
+
     private static Map<ResourceLocation, Recipe<?>> managedRecipesById() {
         Map<ResourceLocation, Recipe<?>> managed = new LinkedHashMap<>();
         RecipeManager recipes = Minecraft.getInstance().level == null
@@ -160,21 +209,28 @@ public class JEICompat implements IModPlugin {
     }
     @Override
     public void onRuntimeAvailable(IJeiRuntime jeiRuntime) {
+        if (jei == jeiRuntime) { syncJEI(); return; }
+        resetRuntime();
         man = jeiRuntime.getRecipeManager();
         jei = jeiRuntime;
         indexRegisteredRecipes();
         syncJEI();
-        // man.hideRecipeCategory(RecipeTypes.BLASTING);
-        // man.hideRecipeCategory(RecipeTypes.SMOKING);
-        // man.hideRecipeCategory(RecipeTypes.SMELTING);
-
-
     }
+    @Override
+    public void onRuntimeUnavailable() {
+        resetRuntime();
+    }
+
     private static void indexRegisteredRecipes() {
-        registeredRecipes.clear();
         man.createRecipeCategoryLookup().includeHidden().get().forEach(category -> {
             RecipeType<?> type = category.getRecipeType();
             man.createRecipeLookup(type).includeHidden().get().forEach(recipe -> {
+                if (recipe instanceof BasinRecipe basin && basin.getRequiredHeat() == HeatCondition.HEATED
+                        && (recipe instanceof MixingRecipe || recipe instanceof CompactingRecipe)
+                        && type.getUid().getNamespace().equals("create")
+                        && (type.getUid().getPath().equals("mixing") || type.getUid().getPath().equals("packing"))) {
+                    heated.computeIfAbsent(type, ignored -> new ArrayList<>()).add(basin);
+                }
                 if (recipe instanceof Recipe<?> minecraftRecipe) {
                     registeredRecipes.computeIfAbsent(minecraftRecipe.getId(), ignored -> new ArrayList<>())
                             .add(new RegisteredRecipe(type, recipe));

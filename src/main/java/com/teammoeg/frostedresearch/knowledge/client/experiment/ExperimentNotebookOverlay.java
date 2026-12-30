@@ -36,7 +36,7 @@ import java.util.Map;
 public final class ExperimentNotebookOverlay {
     private static final String SLOT = "frostedresearch_notebook_";
     private static final int RANGE = 24;
-    private static final List<String> ROLES = List.of("a", "b", "lamp", "source", "pump", "receiver", "inlet", "sensor", "fault");
+    private static final List<String> ROLES = List.of("a", "b", "lamp", "source", "pump", "receiver", "inlet", "sensor", "basin", "fault");
     private static final Map<String, Mark> MARKS = new HashMap<>();
 
     private record Mark(BlockPos pos, Component title, int color, double height) {}

@@ -2,6 +2,7 @@ package com.teammoeg.frostedresearch.knowledge.experiment;
 
 import com.mojang.serialization.Codec;
 import com.simibubi.create.content.fluids.pump.PumpBlockEntity;
+import com.simibubi.create.content.processing.basin.BasinBlockEntity;
 import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
 import com.teammoeg.frostedheart.content.climate.block.sensor.TemperatureSensorBlockEntity;
 import com.teammoeg.frostedresearch.FRMain;
@@ -27,7 +28,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * One notebook measurement of a pump between two reservoirs or a straight heat line.
+ * One notebook measurement of a pump, a heat line or a working mixer.
  * Positions and finished work belong to the team. Consecutive samples never span a gap in loaded time.
  */
 final class FieldMeasurement {
@@ -40,6 +41,7 @@ final class FieldMeasurement {
     private final Map<String, BlockPos> line = new LinkedHashMap<>();
     private Rotation rotation;
     private SteamHeatTrial heat;
+    final BasinHeatTrial basin;
     private int delivered;
     private int beforeFrom = -1, beforeTo;
     private BlockPos fromStorage, toStorage;
@@ -58,20 +60,23 @@ final class FieldMeasurement {
 
     FieldMeasurement(ResearchSampleBinding binding) {
         this.binding = binding;
+        basin = BasinHeatTrial.supports(binding.experiment()) ? new BasinHeatTrial(binding.experiment()) : null;
         if (SteamHeatTrial.ID.equals(binding.experiment())) heat = new SteamHeatTrial();
     }
 
     /** Match the declared experiment, including definitions that use the implicit single pump operation. */
     static ResourceLocation type(ProjectRequirement task) {
         if (!task.usesNotebook()) return null;
+        if (task.basinTrial().isPresent()) return task.basinTrial().orElseThrow();
         if (task.measurement().isPresent())
             return WATER;
         return task.apparatus().filter(r -> r.steps().size() == 1 && r.steps().get(0) instanceof RigStep.SteamHeat)
                 .map(r -> SteamHeatTrial.ID).orElse(null);
     }
 
-    boolean water() { return heat == null; }
-    List<String> roles() { return water() ? FieldExperiments.WATER_ROLES : FieldExperiments.HEAT_ROLES; }
+    boolean water() { return WATER.equals(binding.experiment()); }
+    String kind() { return basin != null ? basin.kind() : water() ? "water" : "heat"; }
+    List<String> roles() { return basin != null ? FieldExperiments.BASIN_ROLES : water() ? FieldExperiments.WATER_ROLES : FieldExperiments.HEAT_ROLES; }
     boolean ready() { return devices.size() == roles().size(); }
     String nextRole() {
         for (String role : roles()) if (!devices.containsKey(role)) return role;
@@ -80,17 +85,17 @@ final class FieldMeasurement {
 
     /** A removed device can leave a gap anywhere in the normal registration order. */
     String setupMessage() {
-        return (water() ? "water_" : "heat_") + (ready() ? "ready" : nextRole());
+        return kind() + "_" + (ready() ? "ready" : nextRole());
     }
 
-    int progress() { return water() ? delivered : heat.progress(); }
+    int progress() { return basin != null ? basin.progress() : water() ? delivered : heat.progress(); }
     String reason() { return reason; }
     BlockPos fault() { return fault; }
 
     /** A new endpoint starts a new batch. An unavailable chunk only invalidates the previous reading. */
     void reset(ServerLevel level) {
         interrupt(level);
-        if (!water()) heat = new SteamHeatTrial();
+        if (heat != null) heat = new SteamHeatTrial();
         delivered = 0;
         session = UUID.randomUUID();
         if (!devices.containsKey("inlet")) rotation = null;
@@ -100,7 +105,8 @@ final class FieldMeasurement {
     }
 
     void interrupt(ServerLevel level) {
-        if (!water()) heat.stop(level, session);
+        if (basin != null) basin.interrupt();
+        if (heat != null) heat.stop(level, session);
         beforeFrom = -1;
         lastSample = -1;
         fromStorage = toStorage = null;
@@ -109,6 +115,8 @@ final class FieldMeasurement {
     /** Validates a registration without using a block or loading another chunk. */
     String check(ServerLevel level, ProjectRequirement task, String role, BlockPos pos) {
         if (devices.containsValue(pos)) return "duplicate";
+        if (basin != null) return level.getBlockEntity(pos) instanceof BasinBlockEntity
+                ? "" : "basin_missing";
         if (water()) {
             if (role.equals("pump")) return level.getBlockEntity(pos) instanceof PumpBlockEntity ? "" : "water_pump";
             var next = WaterMeasurement.endpoint(level, pos);
@@ -157,6 +165,7 @@ final class FieldMeasurement {
         reset(level);
         dimension = level.dimension();
         devices.put(role, pos.immutable());
+        if (basin != null) return;
         if (water()) {
             if (ready()) sampleWater(level, task.measurement().orElseThrow().targetMb());
         } else {
@@ -179,6 +188,11 @@ final class FieldMeasurement {
             sampleWater(level, target);
             return delivered >= target && service.recordPumpDelivery(binding.run(), binding.requirement(),
                     new ResearchHistory.PumpReport(session, delivered, true)).succeeded();
+        }
+        if (basin != null) {
+            reason = basin.sample(level, devices.get("basin"));
+            return basin.progress() >= basin.target()
+                    && service.recordObservationTask(binding.run(), binding.requirement()).succeeded();
         }
         measureHeat(level, team, task);
         return heat.progress() >= SteamHeatTrial.DURATION
@@ -251,8 +265,8 @@ final class FieldMeasurement {
         var tag = new CompoundTag();
         tag.putString("run", binding.run().toString());
         tag.putString("requirement", binding.requirement());
-        tag.putString("kind", water() ? "water" : "heat");
-        tag.putInt("target", water() ? task.measurement().orElseThrow().targetMb() : SteamHeatTrial.DURATION);
+        tag.putString("kind", kind());
+        tag.putInt("target", basin != null ? basin.target() : water() ? task.measurement().orElseThrow().targetMb() : SteamHeatTrial.DURATION);
         tag.putBoolean("active", true);
         if (rig != null) {
             tag.putBoolean("staffed", true);
@@ -265,7 +279,7 @@ final class FieldMeasurement {
             tag.putInt("progress", progress());
             tag.putString("reason", reason);
             if (fault != null) tag.putLong("fault", fault.asLong());
-            if (!water() && heat.sampled()) tag.putString("temperature", heat.label());
+            if (heat != null && heat.sampled()) tag.putString("temperature", heat.label());
         }
         return tag;
     }
