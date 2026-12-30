@@ -100,7 +100,8 @@ public final class WorkshopRecipe {
     long progress;
     int threads;
     public enum State { OFF, WAITING, RUNNING, LIMIT, SHORTAGE, NO_WORKERS, FULL, BLOCKED }
-    State state = State.WAITING;
+    // Only the scheduler can report a pattern waiting for a production line.
+    State state = State.OFF;
     public State state() { return enabled ? state : State.OFF; }
     WorkshopRecipe(ItemStack source, PatternData.Recorded pattern) {
         this.source = source; this.pattern = pattern;
@@ -125,8 +126,11 @@ public final class WorkshopRecipe {
         readMinimums(inputs);
         readMaximums(outputs);
         enabled = enable;
-        if (!enabled) threads = 0;
-        state = State.WAITING;
+        if (!enabled) {
+            threads = 0;
+            // A same-tick restart cannot reuse an allocation we just released.
+            if (state == State.RUNNING) state = State.OFF;
+        }
         revision++;
         source.getOrCreateTag().put("WorkshopSettings", settings());
         return true;

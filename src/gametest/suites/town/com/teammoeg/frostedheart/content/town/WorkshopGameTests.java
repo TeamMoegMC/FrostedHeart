@@ -721,6 +721,40 @@ public final class WorkshopGameTests {
         h.assertTrue(!input.matches(new ItemStack(Items.GOLD_ORE)), "Exact input matched wrong item");
         h.succeed();
     }
+    /** Menu synchronization can observe a successful edit before the next block tick. */
+    @GameTest(template = "phase0a_empty")
+    public static void configurationPreservesScheduledStatus(GameTestHelper h) {
+        var stock = stock(100);
+        add(stock, Items.OAK_LOG, 4);
+        var engine = new WorkshopEngine(1, () -> {});
+        engine.patterns().setStackInSlot(0, pattern(h, PatternTypes.CRAFTING, grid(Items.OAK_LOG)));
+        var recipe = engine.recipe(0);
+        tick(h, engine, stock, 0, 20);
+        h.assertTrue(recipe.state() == WorkshopRecipe.State.OFF, "Disabled pattern exposed worker status");
+        enable(engine);
+        h.assertTrue(recipe.state() == WorkshopRecipe.State.NO_WORKERS, "Enabling lost the zero-worker result");
+        h.assertTrue(configure(engine, 0, false, 0, 1) && recipe.state() == WorkshopRecipe.State.NO_WORKERS,
+                "Input edit changed the badge before scheduling");
+        h.assertTrue(configure(engine, 0, true, 0, 8) && recipe.state() == WorkshopRecipe.State.NO_WORKERS,
+                "Output edit changed the badge before scheduling");
+        tick(h, engine, stock, 0, 20);
+        h.assertTrue(recipe.state() == WorkshopRecipe.State.NO_WORKERS && recipe.progress() == 0,
+                "Unstaffed pattern changed state or progressed");
+        tick(h, engine, stock, 1, 20);
+        h.assertTrue(configure(engine, 0, true, 0, 9) && recipe.state() == WorkshopRecipe.State.RUNNING
+                && recipe.threads() == 1 && recipe.progress() == 1, "Edit interrupted an allocated batch");
+        var settings = recipe.save();
+        h.assertTrue(engine.confirm(0, recipe.revision(), settings.getIntArray("Minimums"),
+                settings.getIntArray("Maximums"), false), "Could not disable pattern");
+        enable(engine);
+        h.assertTrue(recipe.state() == WorkshopRecipe.State.OFF && recipe.threads() == 0,
+                "Same-tick restart showed a released line");
+        tick(h, engine, stock, 1, 20);
+        h.assertTrue(recipe.state() == WorkshopRecipe.State.RUNNING && recipe.progress() == 2,
+                "Restart did not resume the batch");
+        h.succeed();
+    }
+
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
     public static void bothThresholdsAndUnlimited(GameTestHelper h) {
         var stock = stock(100); add(stock, Items.IRON_ORE, 4);
@@ -787,7 +821,9 @@ public final class WorkshopGameTests {
         tick(h, engine, stock, 7, 100);
         h.assertTrue(engine.recipe(0).threads() == 4 && engine.recipe(1).threads() == 0 && engine.recipe(2).threads() == 3, "Blocked pattern kept threads");
         tick(h, engine, stock, 1, 100);
-        h.assertTrue(engine.recipe(0).threads() == 1 && engine.recipe(2).threads() == 0, "Small thread budget exceeded"); h.succeed();
+        h.assertTrue(engine.recipe(0).threads() == 1 && engine.recipe(2).threads() == 0, "Small thread budget exceeded");
+        h.assertTrue(engine.recipe(2).state() == WorkshopRecipe.State.WAITING, "Unallocated ready pattern lost its waiting badge");
+        h.succeed();
     }
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
     public static void sharedIngredientsNeverDoubleSpent(GameTestHelper h) {
@@ -1046,8 +1082,12 @@ public final class WorkshopGameTests {
         tick(h, engine, stock, 20, 20);
         h.assertTrue(count(stock, Items.IRON_ORE) == 10, "disabled recipe ran");
         h.assertTrue(engine.confirm(0, recipe.revision(), min, new int[]{2}, true), "switch on");
+        h.assertTrue(recipe.state() == WorkshopRecipe.State.OFF, "Enabling exposed a disabled slot as blocked");
         engine.load(engine.save());
-        h.assertTrue(engine.recipe(0).runnable(), "active installation did not resume");
+        h.assertTrue(engine.recipe(0).runnable() && engine.recipe(0).state() == WorkshopRecipe.State.OFF,
+                "Loaded installation reported a line status before scheduling");
+        tick(h, engine, stock, 0, 20);
+        h.assertTrue(engine.recipe(0).state() == WorkshopRecipe.State.NO_WORKERS, "Loaded installation ignored staffing");
         engine.patterns().setStackInSlot(1, engine.patterns().extractItem(0, 1, false));
         engine.patterns().setStackInSlot(0, fresh);
         h.assertTrue(engine.recipe(0).minimum(0) == -1 && engine.recipe(1).minimum(0) == 5

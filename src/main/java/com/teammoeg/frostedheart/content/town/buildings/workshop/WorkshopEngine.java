@@ -213,7 +213,7 @@ public final class WorkshopEngine {
     public void stop() {
         for (WorkshopRecipe recipe : recipes) if (recipe != null) {
             recipe.threads = 0;
-            recipe.state = WorkshopRecipe.State.BLOCKED;
+            recipe.state = recipe.runnable() ? WorkshopRecipe.State.BLOCKED : WorkshopRecipe.State.OFF;
         }
     }
     private static boolean sameOutputs(List<ItemStack> expected, List<ItemStack> actual) {
