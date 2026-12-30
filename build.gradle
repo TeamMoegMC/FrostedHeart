@@ -596,6 +596,34 @@ tasks.register('runTownSimulation', JavaExec) {
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 
+// Cut a top surface in model UV units. Larger grids repeat the middle row and column.
+def nineSliceTops = { File output, String texture, List region, int columns, int rows ->
+    def (u, v, width, height) = region
+    def du = width / 3
+    def dv = height / 3
+    def slice = { int index, int size -> index == 0 ? 0 : (index == size - 1 ? 2 : 1) }
+    output.mkdirs()
+    rows.times { z ->
+        columns.times { x ->
+            def left = u + du * slice(x, columns)
+            def top = v + dv * slice(z, rows)
+            def face = [uv: [left, top, left + du, top + dv], texture: '#surface']
+            def model = [parent: 'minecraft:block/block', textures: [surface: texture, particle: texture],
+                         elements: [[from: [0, 16, 0], to: [16, 16, 16], faces: [up: face]]]]
+            new File(output, "top_${z * columns + x}.json").text = JsonOutput.toJson(model)
+        }
+    }
+}
+
+tasks.register('assemblyTableTops') {
+    def output = layout.buildDirectory.dir('assemblyTableTops')
+    outputs.dir(output)
+    doLast {
+        // The upper-left 48x48 of cast_table.png is the joined deck. The rest holds the frame.
+        nineSliceTops(output.get().asFile, 'frostedheart:block/assembly/cast_table', [0, 0, 12, 12], 3, 3)
+    }
+}
+
 tasks.register('joinLang') {
 	ext {
         buildDir=new File(project.buildDir,"jointLang");
@@ -640,6 +668,7 @@ processResources.dependsOn(joinLang)
 processResources.dependsOn(zipUnifont)
 tasks.processResources {
     duplicatesStrategy = DuplicatesStrategy.WARN
+    from(tasks.named('assemblyTableTops')) { into 'assets/frostedheart/models/block/assembly' }
     from( tasks.joinLang.buildDir){ into 'assets/frostedheart/lang/'}
     from( tasks.zipUnifont.buildDir){ into 'assets/frostedheart/font/'}
 }
