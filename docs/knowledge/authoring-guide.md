@@ -1,7 +1,7 @@
 # 编写研究内容
 
 - Status: `Verified`：本页核对当前数据格式与服务端实现；各正式项目的客户端及游玩验证范围见其操作文档。
-- Last verified: `2026-12-30`（整合包知识文字的位置，已有文字的改法。2026-12-28 核对演算等级要用的纸笔，图纸的取点次序。城镇代做的数据包配置核对于 2026-12-26，转镜子核对于 2026-12-16。）
+- Last verified: `2026-12-30`（用编辑模式检查写好的内容，整合包知识文字的位置，已有文字的改法。2026-12-28 核对演算等级要用的纸笔，图纸的取点次序。城镇代做的数据包配置核对于 2026-12-26，转镜子核对于 2026-12-16。）
 - Scope: 数据包内容作者的入口与可复制范例，不替代完整字段参考。
 - Code anchors: [ProjectDefinition](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/ProjectDefinition.java)、[StageDefinition](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/StageDefinition.java)、[IdeaAcquisitionService.emit](../../src/main/java/com/teammoeg/frostedresearch/knowledge/IdeaAcquisitionService.java)。
 
@@ -172,6 +172,8 @@ IdeaAcquisitionService.emit(player,
 ## 最小验证步骤
 
 先检查 JSON、定义引用、语言键和实际配方 ID，再在装有对应模组及脚本的环境重载。检查“没有知识 → 发现 → 缺项 → 开始 → 任务 → 完成 → 实际权限”整条流程。Design 写的是配方 ID，不是产物 ID；机器是否调用技术权限接口要单独确认，不能仅凭成果声明认定机器已受管。
+
+重载后输入 `/knowledge edit` 打开札记的[编辑模式](workbench.md#编辑模式)，不用先玩到那一步就能逐项看写好的内容：「脉络」里看想法从哪里来、引出哪些研究和成果，有没有断开的；想法的详情页看联络材料、触发和概率；研究页看每一步的任务、场地、分支、借出的配方和结论；成果的详情页看解锁的配方、多方块、视野和数值，编号写错的配方和多方块只显示编号。联络 `inputs` 里没写 `title` 的观察按条件自动取名，读起来别扭就补上 `title`。编辑模式还会[放行自己的研究锁](workbench.md#编辑模式下的研究锁)，可以直接合成和搭建成果解锁的东西；检查锁是否生效时要先关掉它。
 
 阶段与观察测试入口见 [GameTest README](../../src/gametest/README.md)。运行测试时应看到当轮 `GAME TESTS COMPLETE` 和 `All N required tests passed`；游戏启动失败时 Gradle 仍可能退出成功。真实客户端、独立进程重启与生存获取是不同证据，分别记录。
 

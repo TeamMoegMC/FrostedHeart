@@ -472,6 +472,20 @@ public abstract class UILayer extends UIElement {
 	}
 
 	@Override
+	public Object getIngredientUnderMouse() {
+		for (int i = elements.size() - 1; i >= 0; i--) {
+			UIElement element = elements.get(i);
+			if (element.isEnabled() && element.isVisible() && element.isMouseOver()) {
+				Object ingredient = element.getIngredientUnderMouse();
+				if (ingredient != null) {
+					return ingredient;
+				}
+			}
+		}
+		return null;
+	}
+
+	@Override
 	public void updateMouseOver() {
 		if (!isVisible()) {
 			isMouseOver = false;

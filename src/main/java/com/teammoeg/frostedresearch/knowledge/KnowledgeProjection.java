@@ -55,6 +55,7 @@ public final class KnowledgeProjection {
             either -> either.map(projection -> projection, KnowledgeProjection::new),
             Either::left);
 
+    /** Manages no view, so all are allowed, as they are for a player in the {@link KnowledgeEditMode edit mode}. */
     public static final KnowledgeProjection EMPTY = new KnowledgeProjection(List.of(), Set.of());
 
     private final Map<ResourceLocation, FindingEntry> findings;

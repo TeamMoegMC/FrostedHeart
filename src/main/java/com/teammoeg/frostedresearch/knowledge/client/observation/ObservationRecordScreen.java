@@ -73,7 +73,7 @@ public final class ObservationRecordScreen extends CUIScreenWrapper {
         private final Runnable close;
         private JournalButton keep;
         private Component status = Component.empty();
-        private boolean expanded, waiting;
+        private boolean waiting;
         private FormattedCharSequence heading = FormattedCharSequence.EMPTY;
 
         NoteLayer(Observation observation, Runnable close) {
@@ -98,20 +98,9 @@ public final class ObservationRecordScreen extends CUIScreenWrapper {
             int w = getWidth(), h = getHeight();
             heading = JournalDraw.clip(getFont(), title, Math.max(40, w - 120));
 
-            int toggleW = Math.min(108, w - 36);
-            JournalButton detail = new JournalButton(this, t(expanded ? "details.hide" : "details.show"), true, () -> {
-                expanded = !expanded;
-                refresh();
-            });
-            detail.style(JournalButton.Style.PAPER);
-            detail.setPosAndSize(w - 18 - toggleW, 56, toggleW, 15);
-            add(detail);
-
-            text.setPosAndSize(18, 75, w - 36, Math.max(24, h - 118));
+            text.setPosAndSize(18, 57, w - 36, Math.max(24, h - 100));
             text.ruled(true);
-            List<Component> lines = new ArrayList<>(ObservationPresentation.summary(observation));
-            if (expanded) lines.addAll(ObservationPresentation.details(observation));
-            text.text(lines);
+            text.text(ObservationPresentation.describe(observation));
             add(text);
 
             int half = (w - 42) / 2;

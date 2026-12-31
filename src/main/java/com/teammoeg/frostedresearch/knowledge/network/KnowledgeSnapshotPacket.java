@@ -57,17 +57,17 @@ public final class KnowledgeSnapshotPacket implements CMessage {
     }
 
     public static List<KnowledgeSnapshotPacket> create(TeamDataHolder team) {
-        return create(team, false, KnowledgeInfoLocks.Mode.AUTO);
+        return create(team, false, KnowledgeInfoLocks.Mode.AUTO, false);
     }
 
     public static List<KnowledgeSnapshotPacket> create(TeamDataHolder team, boolean creative) {
-        return create(team, creative, KnowledgeInfoLocks.Mode.AUTO);
+        return create(team, creative, KnowledgeInfoLocks.Mode.AUTO, false);
     }
 
     public static List<KnowledgeSnapshotPacket> create(TeamDataHolder team, boolean creative,
-                                                       KnowledgeInfoLocks.Mode infoLockMode) {
+                                                       KnowledgeInfoLocks.Mode infoLockMode, boolean editing) {
         CompoundTag tag = (CompoundTag) KnowledgeSyncSnapshot.CODEC.encodeStart(NbtOps.INSTANCE,
-                KnowledgeSyncSnapshot.create(team, creative, infoLockMode)).getOrThrow(false, message -> FRMain.LOGGER.error("Knowledge snapshot: {}", message));
+                KnowledgeSyncSnapshot.create(team, creative, infoLockMode, editing)).getOrThrow(false, message -> FRMain.LOGGER.error("Knowledge snapshot: {}", message));
         try {
             return KnowledgeSnapshotTransfer.split(tag).stream().map(KnowledgeSnapshotPacket::new).toList();
         } catch (IOException exception) {

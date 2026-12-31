@@ -45,13 +45,15 @@ import java.util.List;
 import java.util.function.DoubleSupplier;
 
 /**
- * 研究页：像在翻一本研究札记，从上往下是可能的成果、概述、前置与各个步骤，可以滚动。完成的步骤保留当时的内容，当前步骤列出任务、
- * 进度与操作按钮，后面的步骤只写序号。需要突出的东西画成贴在纸上的便签，不画成凸起的卡片。
+ * 札记里可以滚动的一页，由一块块内容从上往下排成。研究页（{@link com.teammoeg.frostedresearch.knowledge.client.ResearchPanel}）
+ * 用它排可能的成果、概述、前置与各个步骤：完成的步骤保留当时的内容，当前步骤列出任务、进度与操作按钮，后面的步骤只写序号。知识的详情页（{@link KnowledgeDetailPage}）用它排正文和成果解锁的内容。需要突出的
+ * 东西画成贴在纸上的便签，不画成凸起的卡片。
  * <p>
- * The research page, read like a research notebook: possible results, the overview, prerequisites and the steps, top
- * to bottom, scrolling. Done steps keep what they held; the current step lists its tasks with their progress and
- * buttons; later steps show only their number. What needs to stand out is drawn as a note stuck to the page rather than
- * as a raised card.
+ * A scrolling page of the notebook, made of blocks from top to bottom. The research page lays out possible results, the
+ * overview, prerequisites and the steps on it: done steps keep what they held; the current step lists its tasks with
+ * their progress and buttons; later steps show only their number. The page of one piece of knowledge
+ * ({@link KnowledgeDetailPage}) lays out its text and what it unlocks. What needs to stand out is drawn as a note stuck
+ * to the page rather than as a raised card.
  */
 public final class ResearchDossierPage extends UIElement {
     private static final int LINE = 11;
@@ -63,8 +65,19 @@ public final class ResearchDossierPage extends UIElement {
     public record Task(Component title, Component progress, @Nullable CTextureIcon emblem, boolean done) {
     }
 
-    /** One prerequisite: its icon, whether it is met, hidden or only a reference, and its tooltip. */
-    public record Prereq(KnowledgeIcon glyph, boolean met, boolean hidden, boolean reference, List<Component> tooltip) {
+    /**
+     * 一排知识图标里的一枚，如可能的成果和前置；给了 {@code onClick} 就能点开它自己的那一页。
+     * <p>
+     * One of a row of knowledge icons, such as possible results or prerequisites, leading to its own page when
+     * {@code onClick} is given.
+     *
+     * @param glyph     the knowledge, or null for what the team has yet to come across
+     * @param held      whether the team has it, which ticks the icon
+     * @param faded     whether the icon is drawn faint
+     * @param reference whether nothing depends on it, which draws a line under the icon
+     */
+    public record Mount(@Nullable KnowledgeIcon glyph, boolean held, boolean faded, boolean reference,
+                        List<Component> tooltip, @Nullable Runnable onClick) {
     }
 
     /** One button drawn on the page. */
@@ -72,7 +85,20 @@ public final class ResearchDossierPage extends UIElement {
                          List<Component> tooltip, Runnable onClick) {
     }
 
-    interface Block {
+    /**
+     * 写在页上的一样有名字的东西：图标和名字。知识给了 {@code onClick} 就能点开它的那一页，物品可以查 JEI。
+     * <p>
+     * One named thing on the page: its icon and name. A piece of knowledge leads to its page when {@code onClick} is
+     * given; an item can be looked up in JEI.
+     */
+    public record Chip(KnowledgeIcon glyph, Component name, List<Component> tooltip, @Nullable Runnable onClick) {
+        public Chip(KnowledgeIcon glyph, Component name) {
+            this(glyph, name, List.of(), null);
+        }
+    }
+
+    /** One piece of the page. It draws at any width and scrolls with the rest. */
+    public interface Block {
         int height(Font font, int width);
 
         /** {@code mx}/{@code my} are local to the block, or -1 when the mouse is elsewhere. */
@@ -87,6 +113,15 @@ public final class ResearchDossierPage extends UIElement {
 
         default boolean clickable(int mx, int my, int w) {
             return false;
+        }
+
+        /**
+         * The item or fluid drawn there, which JEI can look up; a click does so too unless {@link #click} takes it. The
+         * icon of a piece of knowledge is none: it leads to that knowledge.
+         */
+        @Nullable
+        default Object ingredient(Font font, int mx, int my, int w) {
+            return null;
         }
     }
 
@@ -133,12 +168,22 @@ public final class ResearchDossierPage extends UIElement {
         blocks.add(new Line(text, icon, color));
     }
 
-    public void outcomes(List<KnowledgeJournalData.Outcome> outcomes) {
-        if (!outcomes.isEmpty()) blocks.add(new Outcomes(List.copyOf(outcomes)));
+    /**
+     * 小标签后面跟几样有名字的东西，一行放不下就换行，{@code joint} 写在相邻两样之间。
+     * <p>
+     * A label followed by named things that wrap over as many lines as they need, with {@code joint} between them.
+     */
+    public void chips(Component label, List<Chip> chips, String joint) {
+        chips(label, chips, joint, 0);
     }
 
-    public void prereqs(List<Prereq> prereqs) {
-        if (!prereqs.isEmpty()) blocks.add(new Prereqs(List.copyOf(prereqs)));
+    public void chips(Component label, List<Chip> chips, String joint, int indent) {
+        if (!chips.isEmpty()) blocks.add(new Chips(label, List.copyOf(chips), joint, indent));
+    }
+
+    /** Knowledge by its icons alone, as many to a row as fit. */
+    public void mounts(List<Mount> mounts) {
+        if (!mounts.isEmpty()) blocks.add(new Mounts(List.copyOf(mounts)));
     }
 
     /**
@@ -154,9 +199,13 @@ public final class ResearchDossierPage extends UIElement {
         blocks.add(new TaskLine(task));
     }
 
-    /** One evidence slot: the record that would fill it, or {@code text} explaining why it is empty. */
-    public void slot(int index, KnowledgeJournalData.SlotView view, Component text, int color, List<Component> tooltip) {
-        blocks.add(new SlotRow(index, view, text, color, List.copyOf(tooltip)));
+    /**
+     * One evidence slot: the record that would fill it, leading to its page when {@code onClick} is given, or
+     * {@code text} explaining why it is empty.
+     */
+    public void slot(int index, KnowledgeJournalData.SlotView view, Component text, int color, List<Component> tooltip,
+                     @Nullable Runnable onClick) {
+        blocks.add(new SlotRow(index, view, text, color, List.copyOf(tooltip), onClick));
     }
 
     /** A bar of {@code segments} cells, filled to {@code fraction}, with a label on its right. */
@@ -169,7 +218,10 @@ public final class ResearchDossierPage extends UIElement {
         blocks.add(new Progress(1, fraction, label, color));
     }
 
-    /** A label followed by item icons with their counts, starting where paragraphs of the same indent start. */
+    /**
+     * A label followed by item icons with their counts, starting where paragraphs of the same indent start and wrapping
+     * over as many rows as they need.
+     */
     public void items(Component label, List<ItemStack> items, int indent) {
         supplies(label, items.stream().map(stack -> new KnowledgeJournalData.Supply(stack.getCount() > 1
                 ? stack.getHoverName().copy().append(" ×" + stack.getCount()) : stack.getHoverName(), List.of(stack))).toList(), indent);
@@ -202,8 +254,8 @@ public final class ResearchDossierPage extends UIElement {
         blocks.add(new Gap(height));
     }
 
-    /** Bespoke records such as measured truth tables share the journal's clipping, scrolling and input. */
-    void block(Block block) {
+    /** Bespoke content such as measured truth tables or recipes shares the journal's clipping, scrolling and input. */
+    public void block(Block block) {
         blocks.add(block);
     }
 
@@ -277,6 +329,12 @@ public final class ResearchDossierPage extends UIElement {
     public void getTooltip(TooltipBuilder tooltip) {
         int index = hoveredBlock();
         if (index >= 0) blocks.get(index).tooltip(tooltip, getFont(), (int) getMouseX(), localY(index), laidWidth);
+    }
+
+    @Override
+    public Object getIngredientUnderMouse() {
+        int index = hoveredBlock();
+        return index < 0 ? null : blocks.get(index).ingredient(getFont(), (int) getMouseX(), localY(index), laidWidth);
     }
 
     @Override
@@ -388,93 +446,165 @@ public final class ResearchDossierPage extends UIElement {
         }
     }
 
-    private record Outcomes(List<KnowledgeJournalData.Outcome> outcomes) implements Block {
-        static final int CELL = 23;
+    private static final class Chips implements Block {
+        static final int ROW = 21, PAD = 3;
+        final Component label;
+        final List<Chip> chips;
+        final String joint;
+        final int indent;
+        int[] xs, ys, widths;
+        int laid = -1, height;
+
+        Chips(Component label, List<Chip> chips, String joint, int indent) {
+            this.label = label;
+            this.chips = chips;
+            this.joint = joint;
+            this.indent = indent;
+        }
+
+        void layout(Font font, int w) {
+            if (laid == w) return;
+            laid = w;
+            xs = new int[chips.size()];
+            ys = new int[chips.size()];
+            widths = new int[chips.size()];
+            int start = indent + (label.getString().isBlank() ? 0 : font.width(label) + 6);
+            int gap = joint.isEmpty() ? 4 : font.width(joint) + 6;
+            int x = start, y = 0;
+            for (int i = 0; i < chips.size(); i++) {
+                widths[i] = Math.min(w - start, KnowledgeIcons.width(chips.get(i).glyph()) + PAD * 3 + font.width(chips.get(i).name()));
+                if (x > start && x + widths[i] > w) {
+                    x = start;
+                    y += ROW;
+                }
+                xs[i] = x;
+                ys[i] = y;
+                x += widths[i] + gap;
+            }
+            height = y + ROW;
+        }
+
+        int index(int mx, int my) {
+            for (int i = 0; i < chips.size(); i++)
+                if (mx >= xs[i] && mx < xs[i] + widths[i] && my >= ys[i] && my < ys[i] + ROW - 2) return i;
+            return -1;
+        }
 
         @Override
         public int height(Font font, int width) {
-            int perRow = Math.max(1, (width + 3) / CELL);
-            return ((outcomes.size() + perRow - 1) / perRow) * CELL + 3;
-        }
-
-        int index(int mx, int my, int w) {
-            int perRow = Math.max(1, (w + 3) / CELL);
-            int column = mx / CELL, row = my / CELL;
-            int index = row * perRow + column;
-            return mx % CELL < 20 && my % CELL < 20 && column < perRow && index < outcomes.size() ? index : -1;
+            layout(font, width);
+            return height;
         }
 
         @Override
         public void render(GuiGraphics g, Font font, int x, int y, int w, int mx, int my) {
-            int perRow = Math.max(1, (w + 3) / CELL);
-            int hovered = mx < 0 ? -1 : index(mx, my, w);
-            for (int i = 0; i < outcomes.size(); i++) {
-                int cx = x + (i % perRow) * CELL, cy = y + (i / perRow) * CELL;
-                KnowledgeIcons.mounted(g, cx, cy, 20, KnowledgeIcons.of(outcomes.get(i)), i == hovered);
-                if (outcomes.get(i).known()) {
-                    g.pose().pushPose();
-                    g.pose().translate(0, 0, 400);
-                    JournalIcons.MINI_CHECK_ON.draw(g, cx - 2, cy - 2, 8, 8);
-                    g.pose().popPose();
+            layout(font, w);
+            if (!label.getString().isBlank()) g.drawString(font, label, x + indent, y + 5, KnowledgeUiTheme.MUTED, false);
+            int hovered = mx < 0 ? -1 : index(mx, my);
+            for (int i = 0; i < chips.size(); i++) {
+                var chip = chips.get(i);
+                int cx = x + xs[i], cy = y + ys[i];
+                if (chip.onClick() != null) {
+                    JournalIcons.PAGE_CARD.draw(g, cx, cy, widths[i], ROW - 2);
+                    if (i == hovered) g.fill(cx + 1, cy + 1, cx + widths[i] - 1, cy + ROW - 3, KnowledgeUiTheme.HOVER_WASH);
                 }
+                int icon = KnowledgeIcons.width(chip.glyph());
+                // A badge also stands out below; the card is just as tall as both.
+                KnowledgeIcons.draw(g, cx + PAD, icon > 16 ? cy : cy + 1, chip.glyph());
+                g.drawString(font, JournalDraw.clip(font, chip.name(), widths[i] - icon - PAD * 3), cx + icon + PAD * 2, cy + 5, KnowledgeUiTheme.INK, false);
+                if (i + 1 < chips.size() && !joint.isEmpty())
+                    g.drawString(font, joint, cx + widths[i] + 3, cy + 5, KnowledgeUiTheme.MUTED, false);
             }
         }
 
         @Override
         public void tooltip(TooltipBuilder tooltip, Font font, int mx, int my, int w) {
-            int index = index(mx, my, w);
-            if (index >= 0) KnowledgeIcons.tooltip(tooltip, font, outcomes.get(index));
+            int index = index(mx, my);
+            if (index < 0) return;
+            var chip = chips.get(index);
+            if (font.width(chip.name()) > widths[index] - KnowledgeIcons.width(chip.glyph()) - PAD * 3) tooltip.accept(chip.name());
+            chip.tooltip().forEach(tooltip);
+        }
+
+        @Override
+        public boolean click(int mx, int my, int w) {
+            int index = index(mx, my);
+            if (index < 0 || chips.get(index).onClick() == null) return false;
+            chips.get(index).onClick().run();
+            return true;
+        }
+
+        @Override
+        public boolean clickable(int mx, int my, int w) {
+            int index = index(mx, my);
+            return index >= 0 && chips.get(index).onClick() != null;
+        }
+
+        /** The name stands for the item as much as the icon does. */
+        @Override
+        public Object ingredient(Font font, int mx, int my, int w) {
+            int index = index(mx, my);
+            var glyph = index < 0 ? KnowledgeIcon.NONE : chips.get(index).glyph();
+            return glyph.is("item") && !glyph.first().isEmpty() ? glyph.first() : null;
         }
     }
 
-    private record Prereqs(List<Prereq> prereqs) implements Block {
+    private record Mounts(List<Mount> mounts) implements Block {
         static final int CELL = 23;
+
+        static int perRow(int width) {
+            return Math.max(1, (width + 3) / CELL);
+        }
 
         @Override
         public int height(Font font, int width) {
-            int perRow = Math.max(1, (width + 3) / CELL);
-            return ((prereqs.size() + perRow - 1) / perRow) * CELL + 3;
+            return (mounts.size() + perRow(width) - 1) / perRow(width) * CELL + 3;
         }
 
-        int index(int mx, int my, int w) {
-            int perRow = Math.max(1, (w + 3) / CELL);
-            int column = mx / CELL, row = my / CELL;
-            int index = row * perRow + column;
-            return mx % CELL < 20 && my % CELL < 20 && column < perRow && index < prereqs.size() ? index : -1;
+        @Nullable
+        Mount at(int mx, int my, int w) {
+            int column = mx / CELL, index = my / CELL * perRow(w) + column;
+            return mx % CELL < 20 && my % CELL < 20 && column < perRow(w) && index < mounts.size() ? mounts.get(index) : null;
         }
 
         @Override
         public void render(GuiGraphics g, Font font, int x, int y, int w, int mx, int my) {
-            int perRow = Math.max(1, (w + 3) / CELL);
-            int hovered = mx < 0 ? -1 : index(mx, my, w);
-            for (int i = 0; i < prereqs.size(); i++) {
-                var prereq = prereqs.get(i);
-                int cx = x + (i % perRow) * CELL, cy = y + (i / perRow) * CELL;
-                if (prereq.hidden()) {
+            Mount hovered = mx < 0 ? null : at(mx, my, w);
+            for (int i = 0; i < mounts.size(); i++) {
+                Mount mount = mounts.get(i);
+                int cx = x + i % perRow(w) * CELL, cy = y + i / perRow(w) * CELL;
+                if (mount.glyph() == null) {
                     JournalIcons.SLOT.draw(g, cx, cy, 20, 20);
                     g.drawString(font, "?", cx + 10 - font.width("?") / 2, cy + 6, KnowledgeUiTheme.MUTED, false);
                 } else {
-                    KnowledgeIcons.mounted(g, cx, cy, 20, prereq.glyph(), i == hovered);
-                    if (!prereq.met()) {
-                        // Knowledge not yet held is drawn faded, like a pencil note.
-                        g.pose().pushPose();
-                        g.pose().translate(0, 0, 350);
-                        g.fill(cx + 1, cy + 1, cx + 19, cy + 19, 0x88EFE5CC);
-                        g.pose().popPose();
-                    }
+                    KnowledgeIcons.mounted(g, cx, cy, 20, mount.glyph(), mount == hovered);
+                    if (mount.faded()) KnowledgeIcons.fade(g, cx, cy, 20);
                 }
                 g.pose().pushPose();
                 g.pose().translate(0, 0, 400);
-                if (prereq.met()) JournalIcons.MINI_CHECK_ON.draw(g, cx - 2, cy - 2, 8, 8);
-                else if (prereq.reference()) g.fill(cx + 1, cy + 18, cx + 19, cy + 19, KnowledgeUiTheme.DISABLED);
+                if (mount.held()) JournalIcons.MINI_CHECK_ON.draw(g, cx - 2, cy - 2, 8, 8);
+                else if (mount.reference()) g.fill(cx + 1, cy + 18, cx + 19, cy + 19, KnowledgeUiTheme.DISABLED);
                 g.pose().popPose();
             }
         }
 
         @Override
         public void tooltip(TooltipBuilder tooltip, Font font, int mx, int my, int w) {
-            int index = index(mx, my, w);
-            if (index >= 0) prereqs.get(index).tooltip().forEach(tooltip);
+            Mount mount = at(mx, my, w);
+            if (mount != null) mount.tooltip().forEach(tooltip);
+        }
+
+        @Override
+        public boolean click(int mx, int my, int w) {
+            if (!clickable(mx, my, w)) return false;
+            at(mx, my, w).onClick().run();
+            return true;
+        }
+
+        @Override
+        public boolean clickable(int mx, int my, int w) {
+            Mount mount = at(mx, my, w);
+            return mount != null && mount.onClick() != null;
         }
     }
 
@@ -541,15 +671,18 @@ public final class ResearchDossierPage extends UIElement {
         final Component text;
         final int color;
         final List<Component> tooltip;
+        @Nullable
+        final Runnable onClick;
         List<FormattedCharSequence> lines = List.of();
         int wrapped = -1;
 
-        SlotRow(int index, KnowledgeJournalData.SlotView view, Component text, int color, List<Component> tooltip) {
+        SlotRow(int index, KnowledgeJournalData.SlotView view, Component text, int color, List<Component> tooltip, @Nullable Runnable onClick) {
             this.index = index;
             this.view = view;
             this.text = text;
             this.color = color;
             this.tooltip = tooltip;
+            this.onClick = onClick;
         }
 
         void wrap(Font font, int w) {
@@ -570,13 +703,12 @@ public final class ResearchDossierPage extends UIElement {
             int fx = x + INDENT, tx = fx + 25, tw = w - INDENT - 25;
             if (view.filled()) {
                 var record = view.record();
-                JournalIcons.SLOT.draw(g, fx, y + 1, 20, 20);
-                g.renderFakeItem(record.icon(), fx + 2, y + 3);
+                KnowledgeIcons.mounted(g, fx, y + 1, 20, KnowledgeIcon.observation(record.icon()), clickable(mx, my, w));
                 g.drawString(font, JournalDraw.clip(font, record.title(), tw), tx, y + 3, KnowledgeUiTheme.INK, false);
                 g.drawString(font, JournalDraw.clip(font, record.place(), tw), tx, y + 13, KnowledgeUiTheme.MUTED, false);
                 return;
             }
-            dashed(g, fx, y + 1, 20, KnowledgeUiTheme.BRASS_DARK);
+            JournalIcons.SLOT.draw(g, fx, y + 1, 20, 20);
             String number = String.valueOf(index + 1);
             g.drawString(font, number, fx + 10 - font.width(number) / 2, y + 7, KnowledgeUiTheme.MUTED, false);
             wrap(font, w);
@@ -588,15 +720,16 @@ public final class ResearchDossierPage extends UIElement {
             this.tooltip.forEach(tooltip);
         }
 
-        static void dashed(GuiGraphics g, int x, int y, int size, int color) {
-            g.fill(x + 1, y + 1, x + size - 1, y + size - 1, 0x22281F16);
-            for (int i = 0; i < size; i += 4) {
-                int len = Math.min(2, size - i);
-                g.fill(x + i, y, x + i + len, y + 1, color);
-                g.fill(x + i, y + size - 1, x + i + len, y + size, color);
-                g.fill(x, y + i, x + 1, y + i + len, color);
-                g.fill(x + size - 1, y + i, x + size, y + i + len, color);
-            }
+        @Override
+        public boolean click(int mx, int my, int w) {
+            if (!clickable(mx, my, w)) return false;
+            onClick.run();
+            return true;
+        }
+
+        @Override
+        public boolean clickable(int mx, int my, int w) {
+            return onClick != null && mx >= INDENT;
         }
     }
 
@@ -631,33 +764,57 @@ public final class ResearchDossierPage extends UIElement {
     }
 
     private record Items(Component label, List<KnowledgeJournalData.Supply> items, int indent) implements Block {
+        static final int CELL = 18;
+
         @Override
         public int height(Font font, int width) {
-            return 19;
+            int perRow = perRow(font, width);
+            return (items.size() + perRow - 1) / perRow * CELL + 1;
         }
 
-        int labelWidth(Font font) {
-            return label.getString().isBlank() ? 0 : font.width(label) + 6;
+        /** Where the icons begin, after the label. */
+        int start(Font font) {
+            return indent + (label.getString().isBlank() ? 0 : font.width(label) + 6);
+        }
+
+        int perRow(Font font, int w) {
+            return Math.max(1, (w - start(font) + 2) / CELL);
+        }
+
+        /** What any member of a tag may fill shows them one after another. */
+        ItemStack icon(int index) {
+            List<ItemStack> icons = items.get(index).icons();
+            return icons.get((int) (System.currentTimeMillis() / 1000 % icons.size()));
+        }
+
+        int index(Font font, int mx, int my, int w) {
+            int along = mx - start(font), perRow = perRow(font, w);
+            int index = my / CELL * perRow + along / CELL;
+            return along >= 0 && along / CELL < perRow && index < items.size() ? index : -1;
         }
 
         @Override
         public void render(GuiGraphics g, Font font, int x, int y, int w, int mx, int my) {
-            int lw = labelWidth(font);
-            if (lw > 0) g.drawString(font, label, x + indent, y + 5, KnowledgeUiTheme.MUTED, false);
-            for (int i = 0; i < items.size() && indent + lw + i * 18 + 16 <= w; i++) {
-                int ix = x + indent + lw + i * 18;
-                List<ItemStack> icons = items.get(i).icons();
-                ItemStack icon = icons.get((int) (System.currentTimeMillis() / 1000 % icons.size()));
-                g.renderFakeItem(icon, ix, y + 1);
-                g.renderItemDecorations(font, icon, ix, y + 1);
+            if (!label.getString().isBlank()) g.drawString(font, label, x + indent, y + 5, KnowledgeUiTheme.MUTED, false);
+            int left = x + start(font), perRow = perRow(font, w);
+            for (int i = 0; i < items.size(); i++) {
+                int ix = left + i % perRow * CELL, iy = y + 1 + i / perRow * CELL;
+                ItemStack icon = icon(i);
+                g.renderFakeItem(icon, ix, iy);
+                g.renderItemDecorations(font, icon, ix, iy);
             }
         }
 
         @Override
         public void tooltip(TooltipBuilder tooltip, Font font, int mx, int my, int w) {
-            int start = indent + labelWidth(font);
-            int index = (mx - start) / 18;
-            if (mx >= start && index < items.size()) tooltip.accept(items.get(index).name());
+            int index = index(font, mx, my, w);
+            if (index >= 0) tooltip.accept(items.get(index).name());
+        }
+
+        @Override
+        public Object ingredient(Font font, int mx, int my, int w) {
+            int index = index(font, mx, my, w);
+            return index < 0 ? null : icon(index);
         }
     }
 
@@ -788,6 +945,12 @@ public final class ResearchDossierPage extends UIElement {
         public boolean clickable(int mx, int my, int w) {
             int index = child(my);
             return index >= 0 && children.get(index).clickable(mx - INSET - PAD, my - childTops[index], innerWidth(w));
+        }
+
+        @Override
+        public Object ingredient(Font font, int mx, int my, int w) {
+            int index = child(my);
+            return index < 0 ? null : children.get(index).ingredient(font, mx - INSET - PAD, my - childTops[index], innerWidth(w));
         }
     }
 

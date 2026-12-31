@@ -19,7 +19,6 @@
 
 package com.teammoeg.frostedresearch.knowledge.client.ui;
 
-import com.teammoeg.chorda.client.cui.base.TooltipBuilder;
 import com.teammoeg.chorda.client.icon.CIcons.CTextureIcon;
 import com.teammoeg.frostedresearch.knowledge.client.KnowledgeIcon;
 import com.teammoeg.frostedresearch.knowledge.client.KnowledgeJournalData;
@@ -51,6 +50,20 @@ public final class KnowledgeIcons {
         JournalIcons.SLOT.draw(g, x, y, size, size);
         if (hovered) g.fill(x + 1, y + 1, x + size - 1, y + size - 1, KnowledgeUiTheme.HOVER_WASH);
         draw(g, x + (size - 16) / 2, y + (size - 16) / 2, icon);
+    }
+
+    /** Fades an icon already mounted there: knowledge not yet held is drawn like a pencil note. */
+    public static void fade(GuiGraphics g, int x, int y, int size) {
+        g.pose().pushPose();
+        // Items and their badges draw well above the page.
+        g.pose().translate(0, 0, 350);
+        g.fill(x + 1, y + 1, x + size - 1, y + size - 1, 0x88EFE5CC);
+        g.pose().popPose();
+    }
+
+    /** How wide the icon really is: a result's type badge stands out of the 16x16 cell by three pixels. */
+    public static int width(KnowledgeIcon icon) {
+        return icon.kind().equals("result") && !icon.first().isEmpty() ? 19 : 16;
     }
 
     /** Draws the icon into a 16x16 cell at {@code x}, {@code y}. */
@@ -202,10 +215,10 @@ public final class KnowledgeIcons {
     }
 
     /** Title, type and the description wrapped to tooltip width. */
-    public static void tooltip(TooltipBuilder tooltip, Font font, KnowledgeJournalData.Outcome outcome) {
-        tooltip.accept(outcome.title());
-        tooltip.accept(typeName(outcome).copy().withStyle(style -> style.withColor(0xA89A80)));
-        wrap(font, outcome.body(), 180).forEach(tooltip);
+    public static List<Component> tooltip(Font font, KnowledgeJournalData.Outcome outcome) {
+        List<Component> lines = new ArrayList<>(List.of(outcome.title(), typeName(outcome).copy().withStyle(style -> style.withColor(0xA89A80))));
+        lines.addAll(wrap(font, outcome.body(), 180));
+        return lines;
     }
 
     /** Splits text into tooltip lines; tooltips do not wrap on their own. */

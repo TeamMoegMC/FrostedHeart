@@ -20,6 +20,7 @@
 /* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedresearch.knowledge.client;
 
+import com.teammoeg.frostedresearch.knowledge.ResearchResult;
 import com.teammoeg.frostedresearch.knowledge.client.observation.ObservationPresentation;
 import com.teammoeg.frostedresearch.knowledge.model.*;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -35,11 +36,67 @@ import java.util.*;
  * Decodes one visible snapshot once. No world lookup or codec work belongs in rendering.
  */
 public final class KnowledgeJournalData {
-    /** @param glyph the icon the archive, graph and research page draw for this entry */
+    /**
+     * @param glyph  the icon the archive, graph and research page draw for this entry
+     * @param effect what a result unlocks, or null for other kinds and results whose definition is gone
+     */
     public record Entry(KnowledgeKey key, KnowledgeElement element, String status, boolean active, String subtype,
                         String source,
                         String group, Component title, Component body, List<Component> summary, List<Component> details,
-                        ItemStack icon, String search, KnowledgeIcon glyph) {
+                        ItemStack icon, String search, KnowledgeIcon glyph,
+                        @javax.annotation.Nullable ResearchResult effect) {
+        /** Whether the team has it, filed or received; the edit mode also lists what it does not have. */
+        public boolean owned() {
+            return !status.equals("NOT_FOUND");
+        }
+    }
+
+    /**
+     * 想法从哪里来。平时只有由行为触发的想法有，写着对得上的知识；编辑模式下是定义里的全部来路。
+     * <p>
+     * Where an idea comes from: for the team's own ideas the knowledge that led to them, and in the edit mode every way
+     * the definitions allow.
+     *
+     * @param links    the links that give the idea; only in definitions, as real links have their {@link Relation}
+     * @param reviews  the projects whose failed experiments give the idea; only in definitions
+     * @param projects the projects the idea opens; only in definitions
+     * @param required knowledge that must be held before a trigger counts
+     * @param chance   how likely a trigger gives the idea
+     */
+    public record Origin(List<Link> links, List<String> reviews, List<String> projects, List<Term> required, List<Trigger> triggers,
+                         double chance, List<Bonus> bonuses) {
+        /** @param optional materials that may be put in as well without spoiling the link */
+        public record Link(String rule, List<Term> terms, List<Term> optional) {
+        }
+
+        /** @param batch how many actions share one chance, usually one */
+        public record Trigger(ResourceLocation event, List<Term> terms, int batch) {
+            private String key() {
+                return net.minecraft.Util.makeDescriptionId("trigger", event);
+            }
+
+            /** Whether the event has a name players can read. */
+            public boolean named() {
+                return net.minecraft.locale.Language.getInstance().has(key());
+            }
+
+            /** What the trigger waits for, such as learning or using something; an event without a name shows its id. */
+            public Component verb() {
+                return Component.translatableWithFallback(key(), event.toString());
+            }
+        }
+
+        /** A better chance when any one of the terms is known. */
+        public record Bonus(double amount, List<Term> terms) {
+        }
+
+        /**
+         * A piece of knowledge by its {@code key}, or something else a condition asks for.
+         *
+         * @param detail the condition as the datapack writes it, for authors
+         */
+        public record Term(@javax.annotation.Nullable KnowledgeKey key, Component name, KnowledgeIcon glyph, List<Component> detail) {
+        }
     }
 
     public record Relation(String identity, Component title, List<KnowledgeKey> inputs, List<KnowledgeKey> outputs,
@@ -82,16 +139,18 @@ public final class KnowledgeJournalData {
      * One requirement as the server judged it. {@code slots} counts the team's records that fit each unsatisfied
      * evidence slot; {@code ready} says a full set can be submitted now. {@code done} counts the player's games or
      * experiments together with labor shares standing in for them; {@code playerRemaining} is what is still to be done
-     * at a desk or table. {@code labor} is null when town researchers take no part.
+     * at a desk or table. {@code labor} is null when town researchers take no part. {@code observed} is what the
+     * definition has the team observe, one per record asked for; only a step's {@link Plan} says it.
      */
     public record Requirement(String id, String type, Component title, int level, int count, int done, boolean satisfied,
                               boolean ready, List<Integer> slots, List<KnowledgeKey> bound, int duration, boolean optional, Component method, String game,
-                              int playerDone, int playerRemaining, Labor labor, Experiment setup, List<SlotView> slotViews) {
+                              int playerDone, int playerRemaining, Labor labor, Experiment setup, List<SlotView> slotViews,
+                              List<Origin.Term> observed) {
         public boolean sample() { return type.equals("sample"); }
         public Requirement(String id, String type, Component title, int level, int count, int done, boolean satisfied,
                            boolean ready, List<Integer> slots, List<KnowledgeKey> bound, int duration, boolean optional, Component method, String game,
                            int playerDone, int playerRemaining, Labor labor, Experiment setup) {
-            this(id, type, title, level, count, done, satisfied, ready, slots, bound, duration, optional, method, game, playerDone, playerRemaining, labor, setup, List.of());
+            this(id, type, title, level, count, done, satisfied, ready, slots, bound, duration, optional, method, game, playerDone, playerRemaining, labor, setup, List.of(), List.of());
         }
         public Requirement(String id, String type, Component title, int level, int count, int done, boolean satisfied,
                            boolean ready, List<Integer> slots, List<KnowledgeKey> bound, int duration) {
@@ -226,19 +285,6 @@ public final class KnowledgeJournalData {
     public record Stage(String id, Component title, Component objective, Component method, boolean ready,
                         boolean last, boolean available, List<Component> conclusions, List<String> recipes,
                         List<String> multiblocks, List<Component> waitingFor, List<StageInfo> stages) {
-        static Stage read(CompoundTag tag) {
-            return new Stage(tag.getString("id"),KnowledgePresentation.text(tag.getString("title")),KnowledgePresentation.text(tag.getString("objective")),
-                KnowledgePresentation.text(tag.getString("method")),tag.getBoolean("ready"),tag.getBoolean("last"),tag.getBoolean("available"),
-                tag.getList("conclusions",Tag.TAG_STRING).stream().map(t -> KnowledgePresentation.text(t.getAsString())).toList(),
-                tag.getList("temporary_recipes",Tag.TAG_STRING).stream().map(Tag::getAsString).toList(),
-                tag.getList("temporary_multiblocks", Tag.TAG_STRING).stream().map(Tag::getAsString).toList(),
-                tag.getList("waiting_for", Tag.TAG_COMPOUND).stream().map(CompoundTag.class::cast)
-                    .map(option -> KnowledgePresentation.t(option.getBoolean("project")
-                        ? "research.wait.complete_project" : "research.wait.obtain_result",
-                        KnowledgePresentation.text(option.getString("title")))).toList(),
-                StageInfo.list(tag.getList("stages", Tag.TAG_COMPOUND)));
-        }
-
         public boolean waitingForResearch() {
             return !waitingFor.isEmpty();
         }
@@ -318,7 +364,7 @@ public final class KnowledgeJournalData {
      * @param icon  what the result makes or shows, or empty
      * @param known whether the team already knows it
      */
-    public record Outcome(Component title, String type, Component body, ItemStack icon, boolean known) {
+    public record Outcome(KnowledgeKey key, Component title, String type, Component body, ItemStack icon, boolean known) {
     }
 
     /**
@@ -326,12 +372,10 @@ public final class KnowledgeJournalData {
      *
      * @param status  done, current, upcoming or skipped
      * @param records for a done stage, the evidence records it used
+     * @param plan    what else its definition says; only in the edit mode and the creative catalogue, otherwise null
      */
     public record StageInfo(String id, Component title, String status, Component conclusion, List<RecordView> records,
-                            Component objective, Component method, List<Requirement> requirements) {
-        public StageInfo(String id, Component title, String status, Component conclusion, List<RecordView> records) {
-            this(id, title, status, conclusion, records, Component.empty(), Component.empty(), List.of());
-        }
+                            Component objective, Component method, List<Requirement> requirements, @javax.annotation.Nullable Plan plan) {
 
         public boolean done() {
             return status.equals("done");
@@ -340,24 +384,33 @@ public final class KnowledgeJournalData {
         public boolean current() {
             return status.equals("current");
         }
+    }
 
-        static List<StageInfo> list(ListTag list) {
-            List<StageInfo> stages = new ArrayList<>();
-            for (Tag raw : list) {
-                CompoundTag tag = (CompoundTag) raw;
-                List<RecordView> records = new ArrayList<>();
-                for (Tag record : tag.getList("records", Tag.TAG_COMPOUND)) {
-                    RecordView view = RecordView.read((CompoundTag) record);
-                    if (view != null) records.add(view);
-                }
-                stages.add(new StageInfo(tag.getString("id"), KnowledgePresentation.text(tag.getString("title")),
-                        tag.getString("status").isBlank() ? "upcoming" : tag.getString("status"),
-                        KnowledgePresentation.text(tag.getString("conclusion")), List.copyOf(records),
-                        KnowledgePresentation.text(tag.getString("objective")), KnowledgePresentation.text(tag.getString("method")),
-                        KnowledgeJournalData.requirements(tag.getList("requirements", Tag.TAG_COMPOUND))));
-            }
-            return List.copyOf(stages);
-        }
+    /**
+     * 一个步骤的定义里平时不给玩家看的部分：做完后解锁什么，实验复盘怎么分路，还有哪几种做法。
+     * <p>
+     * What a step's definition holds that players are not told: what it opens once done, where its experiment's review
+     * leads, and the other courses it may take.
+     *
+     * @param recipes     the recipes the step opens, by id
+     * @param multiblocks the structures the step lets the team form, by id
+     * @param findings    the results the step gives before the study ends
+     * @param reviewAny   the results of which any one lets the team go straight on to {@code reviewStep}
+     * @param reviewIdea  the idea a team without them gets instead
+     * @param variants    what changes when something is known or was done before
+     */
+    public record Plan(List<String> recipes, List<String> multiblocks, List<Origin.Term> findings, List<Origin.Term> reviewAny,
+                       List<Origin.Term> reviewIdea, String reviewStep, List<Variant> variants) {
+    }
+
+    /**
+     * One other course a step may take. What stays as in the step itself is null.
+     *
+     * @param when    all that the course depends on
+     * @param skipped whether the step is left out
+     */
+    public record Variant(List<Origin.Term> when, boolean skipped, @javax.annotation.Nullable Component method,
+                          @javax.annotation.Nullable List<Requirement> requirements, @javax.annotation.Nullable List<String> recipes) {
     }
 
     /** Open runs carry their current task progress alongside the stage history. */
@@ -383,6 +436,14 @@ public final class KnowledgeJournalData {
 
     public final List<Entry> inbox;
     public final List<Entry> archive;
+    /** Whether this snapshot carries every definition, see {@link com.teammoeg.frostedresearch.knowledge.KnowledgeEditMode}. */
+    public final boolean editing;
+    /** What the archive page lists: the archive and, in the edit mode, every other idea and result the datapacks define. */
+    public final List<Entry> catalogue;
+    /** What led to the ideas the team had from its own doings. */
+    public final Map<KnowledgeKey, Origin> origins;
+    /** How every idea is defined to arise; only in the edit mode. */
+    public final Map<KnowledgeKey, Origin> definitions;
     public final List<Relation> relations;
     /** 研究所想到每个想法的城镇日；旧存档里想到的没有记录。 / The town day an institute found each idea on; ideas from older saves have none. */
     public final Map<KnowledgeKey, Long> instituteDays;
@@ -408,6 +469,11 @@ public final class KnowledgeJournalData {
     public final Map<String, Long> ponderDays;
     public final List<Project> projects;
     public final List<Project> creativeProjects;
+    /**
+     * What let the team come across each project, by project. In the edit mode, whatever could besides the ideas that open
+     * it, by definition.
+     */
+    public final Map<String, List<Origin.Term>> openers;
     public final List<Run> runs;
     public final Capacity capacity;
     /** Null before any institute has worked. */
@@ -418,6 +484,8 @@ public final class KnowledgeJournalData {
     public final List<Table> tables;
     public final List<DeskPost> deskPosts;
     private final Map<KnowledgeKey, Entry> entries;
+    /** The projects the team has come across, as opposed to those only the edit mode or the creative catalogue lists. */
+    private final Set<String> disclosed;
 
     public record Inspiration(String id, Component title, Component body, boolean available) {}
     public final List<Inspiration> inspirations;
@@ -441,10 +509,15 @@ public final class KnowledgeJournalData {
         inspirations = List.copyOf(materials);
         inbox = read(snapshot.getList("inbox", Tag.TAG_COMPOUND));
         archive = read(snapshot.getList("archive", Tag.TAG_COMPOUND));
+        editing = snapshot.getBoolean("editing");
+        catalogue = editing ? java.util.stream.Stream.concat(archive.stream(),
+                read(snapshot.getList("undiscovered", Tag.TAG_COMPOUND)).stream()).toList() : archive;
         Map<KnowledgeKey, Entry> index = new LinkedHashMap<>();
         inbox.forEach(e -> index.put(e.key, e));
-        archive.forEach(e -> index.put(e.key, e));
+        catalogue.forEach(e -> index.put(e.key, e));
         entries = Map.copyOf(index);
+        origins = origins(snapshot.getList("idea_origins", Tag.TAG_COMPOUND));
+        definitions = origins(snapshot.getList("idea_definitions", Tag.TAG_COMPOUND));
         Map<KnowledgeKey, Long> days = new LinkedHashMap<>();
         for (Tag raw : snapshot.getList("acquisitions", Tag.TAG_COMPOUND)) {
             CompoundTag acquisition = (CompoundTag) raw;
@@ -479,12 +552,17 @@ public final class KnowledgeJournalData {
             relationships.add(new Relation(r.getString("id"), title, origins, List.copyOf(results),
                     !abandoned && r.getBoolean("active"), true, r.getString("project"), abandoned));
             String status = r.getString("status").isBlank() ? r.getBoolean("completed") ? "completed" : "open" : r.getString("status");
-            runs.add(new Run(r.getString("id"), r.getString("project"), title, status, origins, requirements(r.getList("requirements", Tag.TAG_COMPOUND)),Stage.read(r.getCompound("stage")),r.getLong("time"),Math.max(1,r.getInt("run_number")),Math.max(1,r.getInt("run_copies"))));
+            runs.add(new Run(r.getString("id"), r.getString("project"), title, status, origins, requirements(r.getList("requirements", Tag.TAG_COMPOUND)),stage(r.getCompound("stage")),r.getLong("time"),Math.max(1,r.getInt("run_number")),Math.max(1,r.getInt("run_copies"))));
         }
         relations = List.copyOf(relationships);
         this.runs = runs.stream().sorted(com.teammoeg.frostedresearch.knowledge.ResearchRuns.order(Run::time,Run::id)).toList();
         this.projects = projects(snapshot.getList("projects", Tag.TAG_COMPOUND));
         this.creativeProjects = projects(snapshot.getList("creative_projects", Tag.TAG_COMPOUND));
+        Map<String, List<Origin.Term>> openers = new HashMap<>();
+        for (Tag raw : snapshot.getList(editing ? "creative_projects" : "projects", Tag.TAG_COMPOUND))
+            openers.put(((CompoundTag) raw).getString("id"), terms(raw, "openers"));
+        this.openers = Map.copyOf(openers);
+        disclosed = projects.stream().map(Project::id).collect(java.util.stream.Collectors.toUnmodifiableSet());
         Map<String, Component> hints = new LinkedHashMap<>();
         record RawGroup(List<Component> levels, boolean active, int maxLevel, int matchedSlots, int totalSlots) {}
         Map<String, RawGroup> grouped = new LinkedHashMap<>();
@@ -549,7 +627,7 @@ public final class KnowledgeJournalData {
         return hintGroups.stream().anyMatch(g -> g.active() && g.level() < g.maxLevel());
     }
 
-    private static List<Project> projects(ListTag tags) {
+    private List<Project> projects(ListTag tags) {
         List<Project> projects = new ArrayList<>();
         for (Tag raw : tags) {
             CompoundTag project = (CompoundTag) raw;
@@ -564,7 +642,7 @@ public final class KnowledgeJournalData {
                 CompoundTag output = (CompoundTag) entry;
                 Component title = KnowledgePresentation.text(output.getString("title"));
                 outputs.add(title);
-                outcomes.add(new Outcome(title, output.getString("type"), KnowledgePresentation.text(output.getString("body")),
+                outcomes.add(new Outcome(key(output.get("key")), title, output.getString("type"), KnowledgePresentation.text(output.getString("body")),
                         output.contains("icon", Tag.TAG_COMPOUND) ? ItemStack.of(output.getCompound("icon")) : ItemStack.EMPTY,
                         output.getBoolean("known")));
             }
@@ -572,13 +650,16 @@ public final class KnowledgeJournalData {
                     List.copyOf(outputs), project.getBoolean("active"), project.getBoolean("completed"),
                     KnowledgePresentation.text(project.getString("body")), requirements(project.getList("requirements", Tag.TAG_COMPOUND)),
                     project.getString("start_status"), project.getString("open_run"), accessConditions(project), accessGroups(project),project.getBoolean("staged"),
-                    List.copyOf(outcomes), StageInfo.list(project.getList("stage_plan", Tag.TAG_COMPOUND)),
+                    List.copyOf(outcomes), stages(project.getList("stage_plan", Tag.TAG_COMPOUND)),
                     project.contains("icon", Tag.TAG_COMPOUND) ? KnowledgeIcon.read(project.getCompound("icon")).first() : ItemStack.EMPTY));
         }
         return List.copyOf(projects);
     }
 
-    /** @param glyph the knowledge it names, the record that met it, or for an observation the object it asks for */
+    /**
+     * @param key   the idea or result it names, or the observation that met it; null for an observation not yet made
+     * @param glyph the icon of that, or of what the observation has to be about
+     */
     public record AccessCondition(String id, boolean required, boolean hidden, Component title, Component hint,
             boolean met, KnowledgeKey key, List<KnowledgeKey> inboxKeys, KnowledgeIcon glyph) {}
     public record AccessGroup(String id, boolean hidden, Component hint, List<String> conditions) {}
@@ -650,7 +731,50 @@ public final class KnowledgeJournalData {
         return com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.Arg.tag("item", entry.getString("tag"));
     }
 
-    private static List<Requirement> requirements(ListTag list) {
+    private Stage stage(CompoundTag tag) {
+        return new Stage(tag.getString("id"),KnowledgePresentation.text(tag.getString("title")),KnowledgePresentation.text(tag.getString("objective")),
+            KnowledgePresentation.text(tag.getString("method")),tag.getBoolean("ready"),tag.getBoolean("last"),tag.getBoolean("available"),
+            tag.getList("conclusions",Tag.TAG_STRING).stream().map(t -> KnowledgePresentation.text(t.getAsString())).toList(),
+            strings(tag, "temporary_recipes"), strings(tag, "temporary_multiblocks"),
+            tag.getList("waiting_for", Tag.TAG_COMPOUND).stream().map(CompoundTag.class::cast)
+                .map(option -> KnowledgePresentation.t(option.getBoolean("project")
+                    ? "research.wait.complete_project" : "research.wait.obtain_result",
+                    KnowledgePresentation.text(option.getString("title")))).toList(),
+            stages(tag.getList("stages", Tag.TAG_COMPOUND)));
+    }
+
+    private List<StageInfo> stages(ListTag list) {
+        List<StageInfo> stages = new ArrayList<>();
+        for (Tag raw : list) {
+            CompoundTag tag = (CompoundTag) raw;
+            List<RecordView> records = new ArrayList<>();
+            for (Tag record : tag.getList("records", Tag.TAG_COMPOUND)) {
+                RecordView view = RecordView.read((CompoundTag) record);
+                if (view != null) records.add(view);
+            }
+            stages.add(new StageInfo(tag.getString("id"), KnowledgePresentation.text(tag.getString("title")),
+                    tag.getString("status").isBlank() ? "upcoming" : tag.getString("status"),
+                    KnowledgePresentation.text(tag.getString("conclusion")), List.copyOf(records),
+                    KnowledgePresentation.text(tag.getString("objective")), KnowledgePresentation.text(tag.getString("method")),
+                    requirements(tag.getList("requirements", Tag.TAG_COMPOUND)), tag.getBoolean("planned") ? plan(tag) : null));
+        }
+        return List.copyOf(stages);
+    }
+
+    private Plan plan(CompoundTag tag) {
+        List<Variant> variants = new ArrayList<>();
+        for (Tag raw : tag.getList("variants", Tag.TAG_COMPOUND)) {
+            CompoundTag variant = (CompoundTag) raw;
+            variants.add(new Variant(terms(variant, "when"), variant.getBoolean("skipped"),
+                    variant.contains("method") ? KnowledgePresentation.text(variant.getString("method")) : null,
+                    variant.contains("requirements") ? requirements(variant.getList("requirements", Tag.TAG_COMPOUND)) : null,
+                    variant.contains("recipes") ? strings(variant, "recipes") : null));
+        }
+        return new Plan(strings(tag, "recipes"), strings(tag, "multiblocks"), terms(tag, "findings"), terms(tag, "review_any"),
+                terms(tag, "review_idea"), tag.getString("review_step"), List.copyOf(variants));
+    }
+
+    private List<Requirement> requirements(ListTag list) {
         List<Requirement> result = new ArrayList<>();
         for (Tag raw : list) {
             CompoundTag tag = (CompoundTag) raw;
@@ -666,11 +790,11 @@ public final class KnowledgeJournalData {
             int playerRemaining = tag.contains("player_remaining") ? tag.getInt("player_remaining") : Math.max(0, tag.getInt("count") - done);
             result.add(new Requirement(tag.getString("id"), tag.getString("type"), KnowledgePresentation.text(tag.getString("title")),
                     tag.getInt("level"), tag.getInt("count"), done, tag.getBoolean("satisfied"), tag.getBoolean("ready"),
-                    List.copyOf(slots), List.copyOf(bound), tag.getInt("duration"), tag.getBoolean("optional"), requirementMethod(tag),
+                    List.copyOf(slots), List.copyOf(bound), tag.getInt("duration"), tag.getBoolean("optional"), KnowledgePresentation.text(tag.getString("method")),
                     tag.getString("game"), playerDone, playerRemaining,
                     tag.contains("labor", Tag.TAG_COMPOUND) ? labor(tag.getCompound("labor")) : null,
                     tag.contains("needs", Tag.TAG_COMPOUND) ? experiment(tag) : null,
-                    SlotView.list(tag.getList("slot_preview", Tag.TAG_COMPOUND))));
+                    SlotView.list(tag.getList("slot_preview", Tag.TAG_COMPOUND)), terms(tag, "observed")));
         }
         return List.copyOf(result);
     }
@@ -721,16 +845,6 @@ public final class KnowledgeJournalData {
         return tables.stream().filter(table -> table.run().equals(run) && table.requirement().equals(requirement)).toList();
     }
 
-    private static Component requirementMethod(CompoundTag tag) {
-        if (!tag.contains("preview_method")) return KnowledgePresentation.text(tag.getString("method"));
-        var text = Component.empty();
-        for (Tag line : tag.getList("preview_method", Tag.TAG_STRING)) {
-            if (!text.getString().isEmpty()) text.append("\n");
-            text.append(KnowledgePresentation.text(line.getAsString()));
-        }
-        return text;
-    }
-
     public Run run(String id) {
         return runs.stream().filter(run -> run.id().equals(id)).findFirst().orElse(null);
     }
@@ -752,8 +866,66 @@ public final class KnowledgeJournalData {
             : KnowledgePresentation.t("research.run_progress",run.number(),run.stage().title(),done,run.requirements().size());
     }
 
+    /** Anything this snapshot tells of; in the edit mode that includes knowledge the team does not have. */
     public Entry entry(KnowledgeKey key) {
         return key == null ? null : entries.get(key);
+    }
+
+    /** Whether the team has it, filed or received. */
+    public boolean has(KnowledgeKey key) {
+        var entry = entry(key);
+        return entry != null && entry.owned();
+    }
+
+    /** Whether the team has come across this project; only the edit mode and the creative catalogue list others. */
+    public boolean disclosed(String project) {
+        return disclosed.contains(project);
+    }
+
+    private Map<KnowledgeKey, Origin> origins(ListTag list) {
+        Map<KnowledgeKey, Origin> origins = new LinkedHashMap<>();
+        for (Tag raw : list) {
+            CompoundTag tag = (CompoundTag) raw;
+            KnowledgeKey idea = key(tag.get("idea"));
+            if (idea == null) continue;
+            List<Origin.Link> links = new ArrayList<>();
+            for (Tag link : tag.getList("links", Tag.TAG_COMPOUND))
+                links.add(new Origin.Link(((CompoundTag) link).getString("rule"), terms(link, "terms"), terms(link, "optional")));
+            List<Origin.Trigger> triggers = new ArrayList<>();
+            for (Tag trigger : tag.getList("triggers", Tag.TAG_COMPOUND))
+                triggers.add(new Origin.Trigger(new ResourceLocation(((CompoundTag) trigger).getString("event")), terms(trigger, "terms"),
+                        Math.max(1, ((CompoundTag) trigger).getInt("actions_per_batch"))));
+            List<Origin.Bonus> bonuses = new ArrayList<>();
+            for (Tag bonus : tag.getList("bonuses", Tag.TAG_COMPOUND))
+                bonuses.add(new Origin.Bonus(((CompoundTag) bonus).getDouble("amount"), terms(bonus, "terms")));
+            origins.put(idea, new Origin(List.copyOf(links), strings(tag, "reviews"), strings(tag, "projects"), terms(tag, "required"), List.copyOf(triggers), tag.getDouble("chance"), List.copyOf(bonuses)));
+        }
+        return Collections.unmodifiableMap(origins);
+    }
+
+    private static List<String> strings(CompoundTag tag, String name) {
+        return tag.getList(name, Tag.TAG_STRING).stream().map(Tag::getAsString).toList();
+    }
+
+    private List<Origin.Term> terms(Tag owner, String name) {
+        List<Origin.Term> terms = new ArrayList<>();
+        for (Tag raw : ((CompoundTag) owner).getList(name, Tag.TAG_COMPOUND)) {
+            CompoundTag tag = (CompoundTag) raw;
+            KnowledgeKey key = key(tag.get("key"));
+            if (key != null && (entry(key) != null || !tag.contains("name"))) terms.add(term(key));
+            else terms.add(new Origin.Term(key, Component.Serializer.fromJson(tag.getString("name")),
+                    tag.contains("icon", Tag.TAG_COMPOUND) ? KnowledgeIcon.read(tag.getCompound("icon")) : KnowledgeIcon.NONE,
+                    tag.getList("detail", Tag.TAG_STRING).stream()
+                            .map(line -> (Component) Component.literal(line.getAsString()).withStyle(net.minecraft.ChatFormatting.GRAY)).toList()));
+        }
+        return List.copyOf(terms);
+    }
+
+    /** A piece of knowledge as part of an origin; one without a definition shows its id. */
+    private Origin.Term term(KnowledgeKey key) {
+        var entry = entry(key);
+        return entry == null ? new Origin.Term(key, Component.literal(key.id()), new KnowledgeIcon(key.kind().name().toLowerCase(Locale.ROOT), List.of(), ""), List.of())
+                : new Origin.Term(key, entry.title, entry.glyph, List.of());
     }
 
     public Component title(KnowledgeKey key) {
@@ -779,7 +951,8 @@ public final class KnowledgeJournalData {
             KnowledgeIcon glyph = element.observation().isPresent() ? KnowledgeIcon.observation(icon)
                     : tag.contains("icon", Tag.TAG_COMPOUND) ? KnowledgeIcon.read(tag.getCompound("icon"))
                     : new KnowledgeIcon(element.key().kind().name().toLowerCase(Locale.ROOT), List.of(), tag.getString("subtype"));
-            result.add(new Entry(element.key(), element, tag.getString("status"), tag.getBoolean("active"), tag.getString("subtype"), tag.getString("source"), tag.getString("group"), title, body, summary, details, icon, searchable, glyph));
+            result.add(new Entry(element.key(), element, tag.getString("status"), tag.getBoolean("active"), tag.getString("subtype"), tag.getString("source"), tag.getString("group"), title, body, summary, details, icon, searchable, glyph,
+                    tag.contains("effect", Tag.TAG_COMPOUND) ? ResearchResult.CODEC.parse(NbtOps.INSTANCE, tag.getCompound("effect")).result().orElse(null) : null));
         }
         return List.copyOf(result);
     }

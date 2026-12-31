@@ -1,7 +1,7 @@
 # 观察、实物检索与研究笔记
 
 - Status: `Current`
-- Last verified: `2026-12-28`（寒潮与暖流的身份、供暖建筑的札记）；`2026-12-14`（汤锅、多方块、城镇建筑与观察记录）
+- Last verified: `2026-12-30`（观察结束后的记录页）；`2026-12-28`（寒潮与暖流的身份、供暖建筑的札记）；`2026-12-14`（汤锅、多方块、城镇建筑与观察记录）
 - Scope: 世界、手持与容器观察、放大镜、间接记录预览、研究笔记身份和物品检索；不包含后续研究项目的证据提交规则。
 - Code anchors: [
   `ObservationSampling`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/observation/ObservationSampling.java)、[
@@ -179,7 +179,7 @@ UUID。方法本身不填充历史记录的缺失信息，也不自动收入来�
 ## 玩家展示（2026-09-08 CUI 更新）
 
 观察聚焦与记录预览使用 Chorda `PrimaryLayer` / `CUIScreenWrapper`，纸页和按钮框沿用研究 UI 素材。按键提示读取实际
-KeyMapping，并以物理按住状态驱动手势。主页面只显示物件译名、合并日期/地点和少量环境描述，精确位置与温度放入可展开详情，不显示原始
+KeyMapping，并以物理按住状态驱动手势。纸页先写物件译名、合并的日期与地点和少量环境描述，接着写精确位置与温度，不显示原始
 UUID、游戏刻或 NBT。笔记物品名也使用可读的知识或物件名称。界面细节与缓存策略以 [workbench.md](workbench.md) 为准。
 
 ## 项目知识条件与任务观察的边界（M1）

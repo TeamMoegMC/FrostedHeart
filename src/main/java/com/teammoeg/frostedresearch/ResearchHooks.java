@@ -40,9 +40,11 @@ import com.teammoeg.frostedresearch.api.ResearchDataAPI;
 import com.teammoeg.frostedresearch.data.TeamResearchData;
 import com.teammoeg.frostedresearch.data.UnlockListType;
 import com.teammoeg.frostedresearch.events.PopulateUnlockListEvent;
+import com.teammoeg.frostedresearch.knowledge.KnowledgeEditMode;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeService;
 import com.teammoeg.frostedresearch.knowledge.ResearchResultCatalog;
 import com.teammoeg.frostedresearch.knowledge.ResearchResultCatalogLoader;
+import com.teammoeg.frostedresearch.knowledge.TechnologyAccessProjection;
 import com.teammoeg.frostedresearch.knowledge.TechnologyAccessResolver;
 import com.teammoeg.frostedresearch.research.Research;
 import com.teammoeg.frostedresearch.research.clues.Clue;
@@ -70,6 +72,8 @@ import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.registries.ForgeRegistries;
 
+import javax.annotation.Nullable;
+
 public class ResearchHooks {
 	public final static Map<UnlockListType<?>,UnlockList<?>> locklists=new IdentityHashMap<>(10);
 
@@ -90,16 +94,20 @@ public class ResearchHooks {
 		}
 		return (UnlockList<T>) locklists.get(name);
 	}
+	/**
+	 * What this player may craft, build and use: the team's access, everything in the {@link KnowledgeEditMode edit mode},
+	 * and for fake players or no player at all only what no research locks.
+	 */
+	private static TechnologyAccessProjection access(@Nullable Player player) {
+		if (player != null && player.getCommandSenderWorld().isClientSide) return ClientKnowledgeDataAPI.technologyProjection();
+		if (player == null || player instanceof FakePlayer) return TechnologyAccessResolver.projection(null);
+		return KnowledgeEditMode.active(player) ? TechnologyAccessProjection.EMPTY
+				: TechnologyAccessResolver.project(ResearchDataAPI.getData(player).team());
+	}
+
 	public static boolean canUseBlock(Player player, Block b) {
 		ResourceLocation id = ForgeRegistries.BLOCKS.getKey(b);
-		if (id == null) return true;
-		if (player.getCommandSenderWorld().isClientSide) {
-			return ClientKnowledgeDataAPI.technologyProjection().block(id).allowed();
-		}
-		if (player instanceof FakePlayer) {
-			return TechnologyAccessResolver.projection(null).block(id).allowed();
-		}
-		return TechnologyAccessResolver.project(ResearchDataAPI.getData(player).team()).block(id).allowed();
+		return id == null || access(player).block(id).allowed();
 	}
 
 	public static boolean canUseRecipe(Recipe<?> r) {
@@ -107,18 +115,12 @@ public class ResearchHooks {
 	}
 
 	public static boolean canUseRecipe(Player s, Recipe<?> r) {
-		if (r == null) return true;
-		if (s != null && s.getCommandSenderWorld().isClientSide) {
-			return ClientKnowledgeDataAPI.technologyProjection().recipe(r.getId()).allowed();
-		}
-		if (s == null || s instanceof FakePlayer) {
-			return TechnologyAccessResolver.projection(null).recipe(r.getId()).allowed();
-		}
-		return TechnologyAccessResolver.project(ResearchDataAPI.getData(s).team()).recipe(r.getId()).allowed();
+		return r == null || access(s).recipe(r.getId()).allowed();
 	}
 
+	/** For a team's machines, which also make locked recipes while a member of the team has the edit mode on. */
 	public static boolean canUseRecipe(UUID team, Recipe<?> r) {
-		return r == null || TechnologyAccessResolver.projection(team).recipe(r.getId()).allowed();
+		return r == null || TechnologyAccessResolver.projection(team).recipe(r.getId()).allowed() || KnowledgeEditMode.activeIn(team);
 	}
 
 	/** Runs one machine recipe lookup with a nested, exception-safe owner context. */
@@ -197,13 +199,7 @@ public class ResearchHooks {
 	}
 
 	public static boolean canFormMultiblock(Player player, IMultiblock multiblock) {
-		if (multiblock == null) return true;
-		if (player.getCommandSenderWorld().isClientSide) {
-			return ClientKnowledgeDataAPI.technologyProjection()
-					.multiblock(multiblock.getUniqueName()).allowed();
-		}
-		return TechnologyAccessResolver.project(ResearchDataAPI.getData(player).team())
-				.multiblock(multiblock.getUniqueName()).allowed();
+		return multiblock == null || access(player).multiblock(multiblock.getUniqueName()).allowed();
 	}
 
 	@OnlyIn(Dist.CLIENT)

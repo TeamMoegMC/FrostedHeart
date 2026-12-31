@@ -63,6 +63,7 @@ public final class KnowledgeRuntime {
         // Architectury/FTB Teams establishes a new player's team earlier in this event.
         if (event.getEntity() instanceof ServerPlayer player) {
             KnowledgeInfoLocks.clearIfUnauthorized(player);
+            KnowledgeEditMode.clearIfUnauthorized(player);
             var team = com.teammoeg.frostedresearch.api.KnowledgeDataAPI.getData(player).team();
             KnowledgeService.forPlayer(player).initialize();
             if (LegacyResearchBridge.handOverGifts(team, player))

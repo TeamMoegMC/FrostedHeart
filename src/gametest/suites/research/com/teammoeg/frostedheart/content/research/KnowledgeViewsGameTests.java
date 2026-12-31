@@ -613,7 +613,7 @@ public final class KnowledgeViewsGameTests {
 
                 // KnowledgeSyncSnapshot CODEC preserves info_lock_mode & info_locks_enabled
                 KnowledgeSyncSnapshot snapshot = KnowledgeSyncSnapshot.create(
-                        KnowledgeDataAPI.getData(player).team(), false, KnowledgeInfoLocks.Mode.ENFORCE);
+                        KnowledgeDataAPI.getData(player).team(), false, KnowledgeInfoLocks.Mode.ENFORCE, false);
                 Tag snapTag = KnowledgeSyncSnapshot.CODEC.encodeStart(NbtOps.INSTANCE, snapshot)
                         .getOrThrow(false, msg -> { throw new AssertionError(msg); });
                 KnowledgeSyncSnapshot decodedSnap = KnowledgeSyncSnapshot.CODEC.parse(NbtOps.INSTANCE, snapTag)

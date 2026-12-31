@@ -25,6 +25,7 @@ import com.teammoeg.frostedresearch.knowledge.client.LockedRecipeIndex;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
 import mezz.jei.api.constants.VanillaTypes;
+import mezz.jei.api.gui.IRecipeLayoutDrawable;
 import mezz.jei.api.recipe.IRecipeManager;
 import mezz.jei.api.recipe.RecipeIngredientRole;
 import mezz.jei.api.recipe.RecipeType;
@@ -196,6 +197,25 @@ public class JEICompat implements IModPlugin {
                 FRMain.LOGGER.error("Error updating JEI visibility for recipe {}", recipeId, exception);
             }
         }
+    }
+
+    /**
+     * A recipe in JEI's own layout, whether or not the team may use it: the first category that shows it. Empty when JEI
+     * is not running or has no page for it.
+     */
+    static Optional<IRecipeLayoutDrawable<?>> layout(ResourceLocation recipeId) {
+        if (jei == null) return Optional.empty();
+        for (RegisteredRecipe registered : registeredRecipes.getOrDefault(recipeId, List.of())) {
+            var layout = layout(registered);
+            if (layout.isPresent()) return layout;
+        }
+        return Optional.empty();
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static Optional<IRecipeLayoutDrawable<?>> layout(RegisteredRecipe registered) {
+        return man.createRecipeLayoutDrawable(man.getRecipeCategory((RecipeType) registered.type()), registered.recipe(),
+                jei.getJeiHelpers().getFocusFactory().getEmptyFocusGroup());
     }
 
     private record RegisteredRecipe(RecipeType<?> type, Object recipe) {

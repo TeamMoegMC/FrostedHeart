@@ -109,7 +109,11 @@ public class DrawDeskScreen extends MenuPrimaryLayer<DrawDeskContainer> implemen
 		if (!initialSurfaceOpened) {
 			initialSurfaceOpened = true;
 			showKnowledge();
-		} else applyWorkspaceSurface();
+		} else {
+			applyWorkspaceSurface();
+			// Snapshots that came in while another screen, such as JEI, was in front.
+			if (knowledge != null) knowledge.refreshSnapshot();
+		}
 		return super.onInit();
 	}
 
@@ -163,6 +167,11 @@ public class DrawDeskScreen extends MenuPrimaryLayer<DrawDeskContainer> implemen
         }
         if (deskGame != null) {
             closeDeskGame();
+            return;
+        }
+        if (knowledge != null && p.isVisible()) {
+            // The card board, too, is left for the page it was started from.
+            returnToJournal();
             return;
         }
         if (knowledge == null) {

@@ -16,128 +16,112 @@
  * along with Frosted Heart. If not, see <https://www.gnu.org/licenses/>.
  *
  */
-
 /* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedresearch.knowledge.client.ui;
 
 import com.teammoeg.chorda.client.RenderingHint;
-import com.teammoeg.chorda.client.cui.base.UIElement;
 import com.teammoeg.chorda.client.cui.base.UILayer;
-import com.teammoeg.chorda.client.icon.CIcons.CTextureIcon;
-import com.teammoeg.frostedresearch.knowledge.client.KnowledgeGraphModel;
 import com.teammoeg.frostedresearch.knowledge.client.KnowledgeJournalData;
+import com.teammoeg.frostedresearch.knowledge.client.KnowledgeLayer;
 import com.teammoeg.frostedresearch.knowledge.client.KnowledgePresentation;
+import com.teammoeg.frostedresearch.knowledge.client.ResearchPanel;
+import com.teammoeg.frostedresearch.knowledge.model.KnowledgeKey;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.FormattedCharSequence;
 
-import java.util.ArrayList;
-import java.util.List;
+import javax.annotation.Nullable;
 import java.util.function.Consumer;
 
 import static com.teammoeg.frostedresearch.knowledge.client.KnowledgePresentation.t;
 import static com.teammoeg.frostedresearch.knowledge.client.ui.KnowledgeUiTheme.*;
 
 /**
- * 脉络图上的节点精装档案卡浮纸：打开阅读不会重置画布缩放或跳转页面。
+ * 浮在脉络图上的一张卡片，装着一条知识的 {@link KnowledgeDetailPage}，或一项研究的 {@link ResearchPanel}；看完关掉，画布还停在原处。
  * <p>
- * Pinned archival dossier sheet floating above the blueprint graph; inspecting a node never resets the camera.
+ * A sheet over the relations graph that holds the {@link KnowledgeDetailPage} of a piece of knowledge or the
+ * {@link ResearchPanel} of a study; when it closes, the canvas is where it was.
  */
 public final class KnowledgeNodeSheet extends UILayer {
-    private final Runnable close;
-    private final Consumer<String> research;
-    private final JournalText text;
-    private final JournalRelation relation;
-    private KnowledgeJournalData data;
-    private KnowledgeGraphModel.Node node;
-    private boolean details;
-    private FormattedCharSequence heading = FormattedCharSequence.EMPTY;
+    /** How far in from the sheet's sides its content stands. */
+    public static final int MARGIN = 18;
 
-    public KnowledgeNodeSheet(UIElement parent, Runnable close, Consumer<String> open, Consumer<String> research) {
-        super(parent);
+    private final Runnable close;
+    private final ResearchDossierPage page;
+    private final KnowledgeDetailPage detail;
+    private final ResearchPanel study;
+    private KnowledgeJournalData data;
+    /** The knowledge shown, or null while the sheet shows a study. */
+    @Nullable
+    private KnowledgeJournalData.Entry entry;
+
+    public KnowledgeNodeSheet(KnowledgeLayer journal, Runnable close, Consumer<KnowledgeKey> open, Consumer<String> research) {
+        super(journal);
         this.close = close;
-        this.research = research;
-        text = new JournalText(this);
-        relation = new JournalRelation(this, key -> open.accept(KnowledgeGraphModel.knowledgeId(key)));
+        page = new ResearchDossierPage(this);
+        detail = new KnowledgeDetailPage(page, open, research);
+        // The close button stands at the right end of the study's head.
+        study = new ResearchPanel(this, journal, open, 22);
         setScissorEnabled(false);
         setZIndex(400);
         setVisible(false);
         setEnabled(false);
     }
 
-    public String nodeId() {
-        return node == null ? "" : node.id();
+    /** The knowledge shown, or null. */
+    @Nullable
+    public KnowledgeKey key() {
+        return entry == null ? null : entry.key();
     }
 
-    public void show(KnowledgeJournalData data, KnowledgeGraphModel.Node node) {
-        if (this.node == null || !this.node.id().equals(node.id())) details = false;
+    /** The study shown, by its id, or null. */
+    @Nullable
+    public String project() {
+        return study.project();
+    }
+
+    /** Shows a piece of knowledge with the next refresh. */
+    public void show(KnowledgeJournalData data, KnowledgeJournalData.Entry entry) {
         this.data = data;
-        this.node = node;
+        this.entry = entry;
+        study.show(null);
         setVisible(true);
         setEnabled(true);
-        refresh();
+    }
+
+    /** Shows a study with the next refresh, without a question an earlier look at it left open. */
+    public void show(String project) {
+        entry = null;
+        study.show(null);
+        study.show(project);
+        setVisible(true);
+        setEnabled(true);
+    }
+
+    /** Leaves a question the sheet is asking; false when there is none. */
+    public boolean back() {
+        return study.back();
+    }
+
+    /** How the entry stands, when that is worth a stamp. */
+    private Component standing() {
+        return !entry.owned() ? Component.translatable("gui.frostedresearch.archive.locked") : entry.active() ? Component.empty() : t("filter.dormant");
     }
 
     @Override
     public void addUIElements() {
-        if (node == null) return;
         int width = getWidth(), height = getHeight();
-        heading = JournalDraw.clip(getFont(), node.title(), width - 92);
+        if (entry != null) {
+            detail.show(data, entry, !entry.owned() || entry.active() ? Component.empty() : KnowledgePresentation.status(entry.status()));
+            page.setPosAndSize(MARGIN, 58, width - MARGIN * 2, height - 74);
+            add(page);
+        } else if (project() != null) {
+            study.setPosAndSize(MARGIN, 14, width - MARGIN * 2, height - 30);
+            add(study);
+        }
         JournalButton dismiss = new JournalButton(this, t("graph.close"), true, close);
         dismiss.style(JournalButton.Style.PAPER);
         dismiss.setPosAndSize(width - 36, 13, 21, 17);
         add(dismiss);
-
-        if (node.kind() == KnowledgeGraphModel.Kind.LINK && node.link() != null) {
-            relation.setPosAndSize(18, 60, width - 36, height - 76);
-            relation.relation(data, node.link());
-            add(relation);
-            return;
-        }
-
-        List<Component> paragraphs = new ArrayList<>();
-        var entry = node.entry();
-        if (entry != null) {
-            if (!entry.body().getString().isBlank()) paragraphs.add(entry.body());
-            paragraphs.addAll(entry.summary());
-            if (details) {
-                paragraphs.addAll(entry.details());
-                paragraphs.add(KnowledgePresentation.source(entry.source()));
-            }
-            if (!entry.active()) paragraphs.add(KnowledgePresentation.status(entry.status()));
-            JournalButton expand = new JournalButton(this, t(details ? "details.hide" : "details.show"), true, () -> {
-                details = !details;
-                refresh();
-            });
-            expand.style(JournalButton.Style.PAPER);
-            expand.setPosAndSize(18, height - 34, width - 36, 19);
-            add(expand);
-        } else if (node.kind() == KnowledgeGraphModel.Kind.PROJECT) {
-            String project = node.project() != null ? node.project().id() : node.link() != null ? node.link().project() : "";
-            if (!project.isBlank()) {
-                JournalButton open = new JournalButton(this, t("graph.open_research"), false, () -> research.accept(project));
-                open.icon(JournalIcons.EMBLEM_RESEARCH, 11);
-                open.setPosAndSize(18, height - 34, width - 36, 19);
-                add(open);
-            }
-            paragraphs.add(t(node.completed() ? "graph.research_done" : "graph.research_waiting"));
-            if (node.project() != null) {
-                paragraphs.add(t("graph.related_sources"));
-                for (var idea : node.project().sources()) paragraphs.add(data.title(idea));
-                paragraphs.add(t("graph.expected_results"));
-                paragraphs.addAll(node.project().outputTitles());
-            } else if (node.link() != null) {
-                paragraphs.add(t("graph.expected_results"));
-                for (var result : node.link().outputs()) paragraphs.add(data.title(result));
-            }
-        } else {
-            paragraphs.add(t("graph.old_record"));
-        }
-        boolean action = entry != null || node.kind() == KnowledgeGraphModel.Kind.PROJECT;
-        text.setPosAndSize(18, 60, width - 36, Math.max(24, height - (action ? 100 : 76)));
-        text.ruled(true);
-        text.text(paragraphs);
-        add(text);
     }
 
     @Override
@@ -148,37 +132,12 @@ public final class KnowledgeNodeSheet extends UILayer {
     public void drawBackground(GuiGraphics g, int x, int y, int width, int height, RenderingHint hint) {
         g.fill(x - getX(), y - getY(), x - getX() + parent.getWidth(), y - getY() + parent.getHeight(), 0xA80C151B);
         drawPaper(g, x, y, width, height);
-        if (node == null) return;
-        CTextureIcon emblem = switch (node.kind()) {
-            case OBSERVATION -> node.icon().isEmpty() ? JournalIcons.EMBLEM_OBSERVATION : null;
-            case IDEA -> JournalIcons.EMBLEM_IDEA;
-            case RESULT -> JournalIcons.resultEmblem(node.entry() == null ? "" : node.entry().subtype());
-            case PROJECT -> JournalIcons.EMBLEM_RESEARCH;
-            case LINK -> JournalIcons.EMBLEM_LINK;
-        };
-        if (node.kind() == KnowledgeGraphModel.Kind.LINK) JournalDraw.specimenMount(g, x + 18, y + 18, 24, node.icon(), emblem);
-        else KnowledgeIcons.mounted(g, x + 18, y + 18, 24, node.glyph(), false);
-        Component kind = node.kind() == KnowledgeGraphModel.Kind.PROJECT ? t("graph.project")
-                : node.kind() == KnowledgeGraphModel.Kind.LINK ? t("graph.connection")
-                : KnowledgePresentation.kind(node.kind().name());
-        int kindColor = switch (node.kind()) {
-            case OBSERVATION -> BRASS;
-            case IDEA -> ACCENT;
-            case RESULT -> GOLD;
-            case PROJECT -> CRIMSON;
-            case LINK -> SLATE;
-        };
-        g.drawString(getFont(), kind, x + 48, y + 18, kindColor, false);
-        g.drawString(getFont(), heading, x + 48, y + 30, INK, false);
-
-        // Status stamp for projects or archived entries
-        if (node.kind() == KnowledgeGraphModel.Kind.PROJECT) {
-            Component st = t(node.completed() ? "graph.project_completed" : "graph.project_available");
-            JournalDraw.stamp(g, getFont(), st, x + width - 42, y + 15, node.completed() ? GOLD : ACCENT, -2.5f);
-        } else if (node.entry() != null && !node.entry().active()) {
-            JournalDraw.stamp(g, getFont(), t("filter.dormant"), x + width - 42, y + 15, AMBER, -2.5f);
-        }
-
-        JournalDraw.brassRule(g, x + 18, y + 51, width - 36);
+        if (entry == null) return;
+        KnowledgeIcons.mounted(g, x + MARGIN, y + 18, 24, entry.glyph(), false);
+        var kind = entry.key().kind();
+        g.drawString(getFont(), KnowledgePresentation.kind(kind.name()), x + 48, y + 18, kindAccent(kind), false);
+        g.drawString(getFont(), JournalDraw.clip(getFont(), entry.title(), width - 92), x + 48, y + 30, INK, false);
+        if (!standing().getString().isEmpty()) JournalDraw.stamp(g, getFont(), standing(), x + width - 42, y + 15, entry.owned() ? AMBER : MUTED, -2.5f);
+        JournalDraw.brassRule(g, x + MARGIN, y + 51, width - MARGIN * 2);
     }
 }

@@ -22,7 +22,6 @@ package com.teammoeg.chorda.compat.jei;
 import com.teammoeg.chorda.CompatModule;
 
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.item.ItemStack;
 
 public class JEICompat {
 
@@ -34,14 +33,28 @@ public class JEICompat {
     		JEIPlugin.showJEICategory(rl);
     }
 
-    public static void showJEIFor(ItemStack stack) {
+    /**
+     * 打开 JEI 里做出它的配方。
+     * <p>
+     * Opens the recipes that make it.
+     *
+     * @param ingredient 物品或流体 / an {@code ItemStack} or a {@code FluidStack}
+     */
+    public static void showJEIFor(Object ingredient) {
     	if(CompatModule.isJeiLoaded())
-    		JEIPlugin.showJEIFor(stack);
+    		JEIPlugin.showJEIFor(ingredient);
     }
 
-    public static void showJEIUsageFor(ItemStack stack) {
+    /**
+     * 打开 JEI 里用到它的配方；它是机器时，还有在它里面做的配方。
+     * <p>
+     * Opens the recipes that use it and, for a machine, those made in it.
+     *
+     * @param ingredient 物品或流体 / an {@code ItemStack} or a {@code FluidStack}
+     */
+    public static void showJEIUsageFor(Object ingredient) {
     	if(CompatModule.isJeiLoaded())
-    		JEIPlugin.showJEIUsageFor(stack);
+    		JEIPlugin.showJEIUsageFor(ingredient);
     }
 
 }

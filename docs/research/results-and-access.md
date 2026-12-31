@@ -1,7 +1,7 @@
 # Research Results And Technology Access
 
 - Status: `Current`
-- Last verified: `2026-12-28` for the tip on a refused multiblock, `2026-12-08` for the rest (base forecast view `days_1`, scenario `completeResearchResult`, forecast broadcast horizon, and food-nutrition lock on Town Hall/work boards/tips added on top of the 2026-12-07 Finding views and `/knowledge info_locks`)
+- Last verified: `2026-12-30` for what the journal's detail page draws and for the edit mode, `2026-12-28` for the tip on a refused multiblock, `2026-12-08` for the rest (base forecast view `days_1`, scenario `completeResearchResult`, forecast broadcast horizon, and food-nutrition lock on Town Hall/work boards/tips added on top of the 2026-12-07 Finding views and `/knowledge info_locks`)
 - Scope: Result payloads, compatibility topic catalogue, active knowledge projections, Finding informational views & info-lock bypass, legacy entitlement provenance,
   physical prototype shell, and existing result commands
 - Code anchors: [`ResearchResult`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/ResearchResult.java), [`ResearchResultCatalogLoader`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/ResearchResultCatalogLoader.java), [`ResearchResultCatalog`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/ResearchResultCatalog.java), [`TeamKnowledgeData`](../../src/main/java/com/teammoeg/frostedresearch/data/TeamKnowledgeData.java), [`KnowledgeProjection`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeProjection.java), [`KnowledgeInfoLocks`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeInfoLocks.java), [`TechnologyAccessResolver`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/TechnologyAccessResolver.java), [`TeamResearchService`](../../src/main/java/com/teammoeg/frostedresearch/api/TeamResearchService.java), [`UpgradePrototypeItem`](../../src/main/java/com/teammoeg/frostedresearch/item/UpgradePrototypeItem.java), [`KnowledgeViews`](../../src/main/java/com/teammoeg/frostedheart/content/research/KnowledgeViews.java)
@@ -85,7 +85,9 @@ Finding views use the same default-open contract (`isViewAllowed(viewId) = !isVi
 | Crop cold tolerance | `frostedheart:crop_temperature` (wildcard), `frostedheart:crop_temperature/tag/<ns>/<path>`, `frostedheart:crop_temperature/block/<ns>/<path>` | Inventory `S` shows locked hint; Soil Thermometer still measures temperature and shows qualitative status, hiding exact °C bands & `Shift` details | Full exact °C survival/grow/fertilize/light ranges & `Shift` details for matching crops/trees | `PlantTempStats`, `CultivatedTreeTempStats`, `PlantOverlayInformation` |
 | Food nutrition & House menu advice | `frostedheart:food_nutrition` | Food `N` tooltip shows qualitative grades (`trace` / `moderate` / `rich` / `abundant`) without exact `%`; House UI hides four-channel deficit bars, specific nutrient notes, and menu recommendations; the mayor's seal (Town Hall) resident cards drop the four nutrient bars; unfit-worker notes on house, mine, hunting, transport and institute boards, Town Hall nutrition alerts/event log and town event tips say "malnourished" without naming the nutrient | Food `N` shows exact `%` & ratio bar; House Meal tab shows four-channel reserves, deficit diagnosis, and warehouse-based **Recommended Menu** (or nutrient stocking advice); every board names the short nutrient | `FoodNutritionStats`, `HouseViewPresenter`, `HouseScreen`, `TownHallPresenter`, `BoardPresenters#unfitNote`, `WorkPresenters#crewNotes`, `InstituteViewPresenter`, `TownSignalTipPresentation` |
 | Infrared scan radius | `frostedheart:infrared_view/tier_1`, `tier_2`, `tier_3` | Always toggleable via `I`; radius starts at `8` blocks (`FHConfig.SERVER.INFRARED_VIEW`) | `8 → 16 → 32 → 64` blocks with smooth tick-interpolated shader radius transition | `InfraredViewRenderer`, `FHConfig.Server.InfraredView` |
-| Refugee language | `frostedheart:refugee_language` | Refugees and villagers are not understood: −20 instead of +10 in what they think of the player, so they do not trade. A talk still leaves the idea for the study | They trade as their opinion allows. This is not an info lock: creative mode and `/knowledge info_locks` do not change it | `KnowledgeViews.speaksRefugeeLanguage`, `FHVillagerData.getRelationShip`, `WanderingRefugeeDiscussMessage` |
+| Refugee language | `frostedheart:refugee_language` | Refugees and villagers are not understood: −20 instead of +10 in what they think of the player, so they do not trade. A talk still leaves the idea for the study | They trade as their opinion allows. This is not an info lock: creative mode and `/knowledge info_locks` do not change it, only the edit mode does | `KnowledgeViews.speaksRefugeeLanguage`, `FHVillagerData.getRelationShip`, `WanderingRefugeeDiscussMessage` |
+
+The journal's [detail page](../knowledge/workbench.md#条目的详情页) draws what a result unlocks from the same payload: recipes, multiblocks, views, tool actions, blocks and modifiers. Recipes, multiblocks, tools and blocks already have names. View and modifier ids belong to the mod that defines them, so that mod registers an icon and words for each through [`KnowledgeEffectTexts`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/KnowledgeEffectTexts.java) while the client starts. `ClientKnowledgeViews.registerTexts` does it for the families above (`gui.frostedheart.knowledge_view.*`) and for `KnowledgeModifiers`, whose numbers keep the names of the old studies (`gui.frostedresearch.effect.stats.*`, paired in `KnowledgeModifiers.VARIANTS`). An id nobody registered is shown as it is, so a new view or modifier needs an entry there.
 
 ### Info-Lock Bypass (`KnowledgeInfoLocks`)
 
@@ -97,6 +99,21 @@ Finding views use the same default-open contract (`isViewAllowed(viewId) = !isVi
   - `enforce`: enforces team knowledge even in Creative/Spectator.
 - Permission-level-2 command `/knowledge info_locks [auto|bypass|enforce] [targets]` updates and immediately resyncs the player's snapshot; losing permission level 2 resets the override to `auto` on login.
 - Server switch `FRConfig.SERVER.enableKnowledgeInfoLocks` (default `true`) disables all info locks globally when set to `false`.
+
+### Edit mode
+
+While an operator has the journal's [edit mode](../knowledge/workbench.md#编辑模式) on (`/knowledge edit`), no research lock
+holds for that player: recipes, multiblocks, blocks, tool actions and every view above, whatever `info_locks` says. It
+uses the default-open rule: such a player is answered from the `EMPTY` projections, which manage nothing.
+
+- `ResearchHooks` (recipes, multiblocks, blocks) and `KnowledgeViews` pick the projection per player on the server.
+  `ProspectorPick` and the generator's upgrade button ask `KnowledgeEditMode.active` themselves.
+- The player's snapshot carries the same two empty projections and no `locked_recipes`, so client prediction, the views
+  and JEI need no rule of their own.
+- A machine belongs to a team, so mechanical crafters and assemblers make locked recipes while any online member of the
+  owning team has the mode on (`KnowledgeEditMode.activeIn`).
+- The team's knowledge, its cached projections and other members' snapshots do not change. The permission is read at each
+  check, so a player who loses it is locked again at once.
 
 `TechnologyAccessProjection` contains three independent managed sets and three target-to-source maps:
 

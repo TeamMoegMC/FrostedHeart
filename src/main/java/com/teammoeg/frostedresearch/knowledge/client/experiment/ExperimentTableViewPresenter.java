@@ -262,7 +262,7 @@ public final class ExperimentTableViewPresenter {
             benches = option.setup() == null ? List.of() : option.setup().needs().stream().filter(line -> line.tier() == Tier.BENCH).toList();
         if (!benches.isEmpty()) {
             Line head = benches.get(0);
-            boolean headed = HEADS.contains(head.key());
+            boolean headed = heading(head);
             List<Check> checks = new ArrayList<>();
             for (Line line : headed ? benches.subList(1, benches.size()) : benches)
                 checks.add(check(line, measured, step));
@@ -380,6 +380,11 @@ public final class ExperimentTableViewPresenter {
      */
     private static final java.util.Set<String> HEADS = java.util.Set.of("bench.need", "bench.need.extra", "bench.locked", "need.bench", "need.bench.extra");
 
+    /** Whether a line says how many benches are needed rather than what goes on them. */
+    public static boolean heading(Line line) {
+        return HEADS.contains(line.key());
+    }
+
     /**
      * 一行检查。写到物品、方块或生物的行带上图标；标签和工具类型按秒轮换名字和图标，悬停列出全部。
      * One checklist line. A line about an item, block or creature gets its icon; a tag or tool action cycles its name
@@ -416,7 +421,7 @@ public final class ExperimentTableViewPresenter {
     /**
      * Ticks as minutes and seconds.
      */
-    static String clock(int ticks) {
+    public static String clock(int ticks) {
         // Rounded up: a run that is not finished never reads 0:00.
         int seconds = (Math.max(0, ticks) + 19) / 20;
         return String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60);

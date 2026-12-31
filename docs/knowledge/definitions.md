@@ -1,7 +1,7 @@
 # 知识定义、观察快照与联络规则
 
 - Status: `Current`
-- Last verified: `2026-12-26`（城镇代做表。记录本适用的任务核对于 2026-12-24。）
+- Last verified: `2026-12-30`（触发动作的名字、联络材料的 `title`。城镇代做表核对于 2026-12-26，记录本适用的任务核对于 2026-12-24。）
 - Scope: 知识身份、不可变观察、独立想法/成果定义、项目关系与研究需求、物品检索规则、服务端联络匹配、观察用途判定及活性静态校验。
 - Code anchors: [
   `KnowledgeElement`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/model/KnowledgeElement.java)、[
@@ -39,6 +39,8 @@ subject 描述当次行为载荷，required / optional 查询有效档案；不�
 
 内置事件使用 `frostedresearch` 命名空间。`item_obtained`、`item_used` 携带物品观察。`block_interacted` 在服务端接受右键操作后携带方块观察，`block_attacked` 在服务端收到一次左键起手时携带方块观察。`observation_completed` 携带当次采样，`knowledge_learned` 携带入档的 KnowledgeElement。
 `example:field_work` 这类外部事件可不带载荷，或带同一有类型元素。无联络规则的想法仍可行为获得。
+
+札记写想法怎么触发时，动作的名字取翻译键 `trigger.<命名空间>.<路径>`，例如 `trigger.frostedresearch.item_obtained` 是「得到」，后面接触发对象的名字。后面没有对象的事件，名字要能单独读懂，例如 `trigger.frostedheart.cold_after_copper` 是「得到过铜之后受冻」。整合包用到的事件都有中英文名字，写在发出这个事件的模组的语言文件里，新增事件时一起写。没有这个键的事件，编辑模式显示编号，平时不显示。
 
 `acquisition.hinted` 默认 `true`。写成 `false` 后，梦境、讨论和细想都不会提起这个想法，也不要求写 `hints`。它用在只有一部分玩家才会遇到的事上：杀过人才会有的想法，不该拿去提示没杀过人的玩家。
 
@@ -466,6 +468,7 @@ count范围为1～2147483647，阈值范围为0～2147483647，必须是数值�
 每条 `LinkRule` 都通过 `inputs` 声明必需知识，可用 `optional_knowledge` 配置辅助知识。
 
 - `inputs` 是必填的槽位数组，支持 0–5 槽。每槽匹配一份已学会并摆上桌的不同札记，槽位须有唯一的 `name`，并满足配置的跨槽条件。摆放顺序任意，联络后札记保留。显式 `[]` 表示零输入联络。
+- 槽位的 `title` 可选，写文字或翻译键，是这份材料在札记[编辑模式](workbench.md#编辑模式)里的名字。没写时按[自动随想](#自动随想)的句式从条件生成。它不参与匹配，也不发给没开编辑模式的玩家。
 - `optional_knowledge` 是 `KnowledgeCondition` 数组。已入档的辅助知识降低连连看难度，也可以摆上桌。省略时继承目标想法的 `acquisition.optional`，显式 `[]` 表示该路径无辅助知识。
 
 旧数据包若使用了 `required_knowledge`，或曾通过它的省略继承 `acquisition.required`，请给原有的必需知识条件增加唯一的 `name` 后放进 `inputs`。项目启动由 `ProjectAccess.start_all` 定义。

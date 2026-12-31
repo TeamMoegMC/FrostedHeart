@@ -834,7 +834,8 @@ tasks.matching { it.name == 'runM3cClient' }.configureEach {
 // Reading the full pack catalogue decodes the barrel block states in fluid_transport, even for other studies.
 // Keep the optional companion off the classpath of unrelated dedicated tests.
 def packCatalogueTests = ['frostedresearch_guidance', 'frostedresearch_steam', 'frostedresearch_pump',
-                          'frostedresearch_circuits', 'frostedresearch_electron_content', 'frostedheart_assembly']
+                          'frostedresearch_circuits', 'frostedresearch_electron_content', 'frostedresearch_journal',
+                          'frostedheart_assembly']
 if (providers.gradleProperty('m4CharcoalPitTests').isPresent() || providers.gradleProperty('m5Tests').isPresent()
         || providers.gradleProperty('gameTestNamespaces').getOrElse('').tokenize(',').any { it in packCatalogueTests }) {
     dependencies { gameTestRuntimeOnly fg.deobf("curse.maven:charcoal-pit-reloaded-534602:7748097") }

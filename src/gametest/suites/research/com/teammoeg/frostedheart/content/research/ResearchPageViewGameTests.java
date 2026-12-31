@@ -76,7 +76,11 @@ public final class ResearchPageViewGameTests {
      * the client, which a dedicated server cannot load. The page's record views carry what they show themselves.
      */
     private static KnowledgeJournalData page(KnowledgeService service) {
-        var snapshot = KnowledgeView.create(service);
+        return page(service, false);
+    }
+
+    private static KnowledgeJournalData page(KnowledgeService service, boolean editing) {
+        var snapshot = KnowledgeView.create(service, false, editing);
         snapshot.remove("inbox");
         snapshot.remove("archive");
         return new KnowledgeJournalData(snapshot);
@@ -103,6 +107,14 @@ public final class ResearchPageViewGameTests {
             helper.assertTrue(project.stagePlan().stream().map(KnowledgeJournalData.StageInfo::id).toList().equals(List.of("contrast", "trial", "tabulate"))
                             && project.stagePlan().stream().allMatch(stage -> stage.status().equals("upcoming")),
                     "before a run the page lists every stage as upcoming: " + project.stagePlan());
+            helper.assertTrue(project.stagePlan().stream().allMatch(stage -> stage.plan() == null && stage.requirements().isEmpty()
+                    && stage.method().getString().isEmpty()), "and tells nothing else about them");
+            var defined = page(service, true).creativeProjects.stream().filter(p -> p.id().equals(FIELD_IDEA.toString())).findFirst().orElseThrow().stagePlan();
+            helper.assertTrue(defined.size() == 3 && defined.stream().allMatch(stage -> stage.plan() != null && !stage.requirements().isEmpty()
+                    && !stage.method().getString().isEmpty()), "the edit mode has every stage in full: " + defined);
+            var pair = defined.get(0).requirements().stream().filter(r -> r.id().equals("warm_and_cold")).findFirst().orElseThrow().observed();
+            helper.assertTrue(pair.size() == 2 && pair.stream().noneMatch(term -> term.name().getString().isBlank()),
+                    "with what each record has to be: " + pair);
 
             UUID field = service.startResearch(FIELD_IDEA).orElseThrow();
             service.receive(plant("minecraft:wheat", 12, "minecraft:plains"), SOURCE);

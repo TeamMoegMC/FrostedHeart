@@ -116,8 +116,10 @@ public final class KnowledgePresentation {
     }
     public static Component source(AcquisitionSource source) { return source(source.mechanism()); }
     public static Component source(String source) {
-        String kind=source.startsWith("link:") ? "link" : source.startsWith("research:") ? "research"
+        String kind=source.startsWith("link:") || source.startsWith("manual_link:") ? "link"
+                : source.startsWith("research:") || source.startsWith("experiment:") ? "research"
                 : source.startsWith("institute:") ? "institute" : switch(source) {
+            case "behavior" -> "behavior";
             case "research_note" -> "note";
             case "player_observation", "item_retrieval" -> "self";
             case "initial" -> "initial";
@@ -129,8 +131,8 @@ public final class KnowledgePresentation {
         return t("source."+kind);
     }
     public static Component observer(Optional<UUID> observer) {
-        var minecraft=Minecraft.getInstance();
         if(observer.isPresent()) {
+            var minecraft=Minecraft.getInstance();
             if(minecraft!=null && minecraft.player!=null && observer.get().equals(minecraft.player.getUUID())) return t("observer.self");
             if(minecraft!=null && minecraft.getConnection()!=null) {
                 var info=minecraft.getConnection().getPlayerInfo(observer.get());

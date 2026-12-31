@@ -28,6 +28,7 @@ import com.teammoeg.frostedresearch.FRMain;
 import com.teammoeg.frostedresearch.FRNetwork;
 import com.teammoeg.frostedresearch.data.TeamKnowledgeData;
 import com.teammoeg.frostedresearch.item.UpgradePrototypeItem;
+import com.teammoeg.frostedresearch.knowledge.KnowledgeEditMode;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeInfoLocks;
 import com.teammoeg.frostedresearch.knowledge.PrototypeProfileDefinition;
 import com.teammoeg.frostedresearch.knowledge.ResearchResult;
@@ -206,14 +207,15 @@ public final class TeamResearchService {
         if (recipients.isEmpty()) return;
         var snapshots = new java.util.HashMap<SnapshotKey, java.util.List<KnowledgeSnapshotPacket>>();
         for (ServerPlayer player : recipients) {
-            SnapshotKey key = new SnapshotKey(player.isCreative(), KnowledgeInfoLocks.mode(player));
+            SnapshotKey key = new SnapshotKey(player.isCreative(), KnowledgeInfoLocks.mode(player), KnowledgeEditMode.active(player));
             var fragments = snapshots.computeIfAbsent(key,
-                    k -> KnowledgeSnapshotPacket.create(team, k.creative(), k.infoLockMode()));
+                    k -> KnowledgeSnapshotPacket.create(team, k.creative(), k.infoLockMode(), k.editing()));
             for (var fragment : fragments) FRNetwork.INSTANCE.sendPlayer(player, fragment);
         }
     }
 
-    private record SnapshotKey(boolean creative, KnowledgeInfoLocks.Mode infoLockMode) {
+    /** What a member's snapshot depends on besides the team; members with the same key share one. */
+    private record SnapshotKey(boolean creative, KnowledgeInfoLocks.Mode infoLockMode, boolean editing) {
     }
 
     public enum Status {

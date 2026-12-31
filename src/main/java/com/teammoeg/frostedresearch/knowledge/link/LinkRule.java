@@ -146,10 +146,16 @@ public record LinkRule(List<Slot> inputs, List<CrossCondition> conditions, Resou
         return names;
     }
 
-    /** A direct knowledge predicate or an OR over a resolved shared material tag. */
+    /**
+     * A direct knowledge predicate or an OR over a resolved shared material tag.
+     *
+     * @param title 作者给这份材料写的名字，可以是文本键；没写为空，不参与匹配 / the author's name for the material, a translation key or
+     *              plain text; empty when none is written, and never part of the match
+     */
     public record Slot(String name, KnowledgeKey.Kind kind, Optional<ResourceLocation> definition,
                        Optional<Observation.Type> observationType, List<FieldCondition> conditions,
-                       Optional<ResourceLocation> materialTag, List<Slot> alternatives, int amount, boolean inspiration) {
+                       Optional<ResourceLocation> materialTag, List<Slot> alternatives, int amount, boolean inspiration,
+                       String title) {
         private static final Codec<Slot> RAW_CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.STRING.fieldOf("name").forGetter(Slot::name),
                 KnowledgeKey.strictOptionalField(Codec.STRING.comapFlatMap(k -> Set.of("observation", "idea", "result", "inspiration").contains(k) ? DataResult.success(k) : DataResult.error(() -> "Unknown material kind " + k), k -> k), "kind")
@@ -160,9 +166,10 @@ public record LinkRule(List<Slot> inputs, List<CrossCondition> conditions, Resou
                         .forGetter(s -> s.conditions().isEmpty() ? Optional.empty() : Optional.of(s.conditions())),
                 KnowledgeKey.strictOptionalField(ResourceLocation.CODEC, "tag").forGetter(Slot::materialTag),
                 KnowledgeKey.strictOptionalField(KnowledgeElementsTags.COUNT_CODEC, "count")
-                        .forGetter(s -> s.amount() == 1 ? Optional.empty() : Optional.of(s.amount()))
-        ).apply(i, (name, kind, definition, type, conditions, tag, count) ->
-                new Slot(name, kind.filter(k -> !k.equals("inspiration")).map(k -> KnowledgeKey.Kind.valueOf(k.toUpperCase(java.util.Locale.ROOT))).orElse(null), definition, type, conditions.orElse(List.of()), tag, List.of(), count.orElse(1), kind.filter("inspiration"::equals).isPresent())));
+                        .forGetter(s -> s.amount() == 1 ? Optional.empty() : Optional.of(s.amount())),
+                Codec.STRING.optionalFieldOf("title", "").forGetter(Slot::title)
+        ).apply(i, (name, kind, definition, type, conditions, tag, count, title) ->
+                new Slot(name, kind.filter(k -> !k.equals("inspiration")).map(k -> KnowledgeKey.Kind.valueOf(k.toUpperCase(java.util.Locale.ROOT))).orElse(null), definition, type, conditions.orElse(List.of()), tag, List.of(), count.orElse(1), kind.filter("inspiration"::equals).isPresent(), title)));
         public static final Codec<Slot> CODEC = RAW_CODEC.flatXmap(Slot::checked, Slot::checked);
 
         private static DataResult<Slot> checked(Slot slot) {
@@ -189,6 +196,13 @@ public record LinkRule(List<Slot> inputs, List<CrossCondition> conditions, Resou
                     Optional<ResourceLocation> tag, List<Slot> alternatives, int amount) {
             this(name, kind, definition, observationType, conditions, tag, alternatives, amount, false);
         }
+
+        /** Slots made in code carry no author's name. */
+        public Slot(String name, KnowledgeKey.Kind kind, Optional<ResourceLocation> definition,
+                    Optional<Observation.Type> observationType, List<FieldCondition> conditions,
+                    Optional<ResourceLocation> tag, List<Slot> alternatives, int amount, boolean inspiration) {
+            this(name, kind, definition, observationType, conditions, tag, alternatives, amount, inspiration, "");
+        }
         public boolean hasInspirations() { return inspiration || alternatives.stream().anyMatch(Slot::hasInspirations); }
         public boolean matchesInspiration(ResourceLocation id) {
             return materialTag.isPresent() ? alternatives.stream().anyMatch(s -> s.matchesInspiration(id)) : inspiration && definition.filter(id::equals).isPresent();
@@ -198,7 +212,7 @@ public record LinkRule(List<Slot> inputs, List<CrossCondition> conditions, Resou
                     : matchesInspiration(id) ? amount : 0;
         }
         public Slot withAmount(int amount) {
-            return new Slot(name, kind, definition, observationType, conditions, materialTag, alternatives, amount, inspiration);
+            return new Slot(name, kind, definition, observationType, conditions, materialTag, alternatives, amount, inspiration, title);
         }
 
         public int contribution(KnowledgeElement element, TagLookup tags) {
@@ -214,7 +228,7 @@ public record LinkRule(List<Slot> inputs, List<CrossCondition> conditions, Resou
         /** Resolve against the candidate snapshot, never against mutable global definitions. */
         public Slot resolve(Map<ResourceLocation, List<Slot>> tags) {
             return materialTag.isEmpty() ? this : new Slot(name, kind, definition, observationType, conditions,
-                    materialTag, tags.getOrDefault(materialTag.get(), List.of()), amount, inspiration);
+                    materialTag, tags.getOrDefault(materialTag.get(), List.of()), amount, inspiration, title);
         }
 
         /** Frontier checks may seek observations, but need one reachable alternative for a shared tag. */

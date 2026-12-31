@@ -24,9 +24,17 @@ public final class StageResearchGameTests {
             var normal=service.snapshot();
             var preview=KnowledgeView.create(service,true).getList("creative_projects",Tag.TAG_COMPOUND).getCompound(0);
             h.assertTrue(normal.getList("projects",Tag.TAG_COMPOUND).isEmpty(),"hidden project stays outside ordinary journal");
-            var tasks=preview.getList("requirements",Tag.TAG_COMPOUND);
-            h.assertTrue(tasks.size()==4 && tasks.getCompound(3).getString("id").equals("c_win"),"preview includes all three stages before starting");
-            h.assertTrue(tasks.getCompound(1).getBoolean("optional"),"optional tasks remain labelled optional");
+            var steps=preview.getList("stage_plan",Tag.TAG_COMPOUND);
+            h.assertTrue(steps.size()==3 && preview.getList("requirements",Tag.TAG_COMPOUND).isEmpty(),"every task stands under its own step");
+            var a=steps.getCompound(0);
+            var tasks=a.getList("requirements",Tag.TAG_COMPOUND);
+            h.assertTrue(tasks.size()==2 && tasks.getCompound(0).getString("id").equals("a_win") && tasks.getCompound(1).getBoolean("optional"),"optional tasks remain labelled optional");
+            h.assertTrue(a.getString("conclusion").equals("a done") && a.getList("recipes",Tag.TAG_STRING).getString(0).equals("minecraft:crafting_table"),"what the step concludes and opens");
+            h.assertTrue(steps.getCompound(2).getList("requirements",Tag.TAG_COMPOUND).getCompound(0).getString("id").equals("c_win"),"preview includes the last stage before starting");
+            var variant=steps.getCompound(1).getList("variants",Tag.TAG_COMPOUND).getCompound(0);
+            h.assertTrue(steps.getCompound(1).getList("variants",Tag.TAG_COMPOUND).size()==1 && variant.getList("when",Tag.TAG_COMPOUND).size()==2
+                && variant.getString("method").equals("shortcut") && variant.contains("requirements") && variant.getList("requirements",Tag.TAG_COMPOUND).isEmpty()
+                && !variant.contains("recipes"),"another course says what it needs and what it changes");
             h.assertTrue(service.state().research().isEmpty(),"preview creates no run");
             h.succeed();
         } finally { KnowledgeDefinitions.install(previous); }

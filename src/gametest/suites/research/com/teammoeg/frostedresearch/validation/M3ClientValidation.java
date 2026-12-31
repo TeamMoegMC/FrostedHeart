@@ -198,9 +198,10 @@ public final class M3ClientValidation {
     private static Object read(Object target,String name) throws Exception { var f=target.getClass().getDeclaredField(name);f.setAccessible(true);return f.get(target); }
     private static void invoke(Object target,String name) throws Exception {var m=target.getClass().getDeclaredMethod(name);m.setAccessible(true);m.invoke(target);}
     private static void openProject(String value) throws Exception {var m=KnowledgeLayer.class.getDeclaredMethod("openResearch",String.class);m.setAccessible(true);m.invoke(layer,value);}
+    private static ResearchPanel researchPage() throws Exception {return (ResearchPanel)read(layer,"researchPage");}
     private static void button(String key) throws Exception {
         String title=Component.translatable("gui.frostedresearch.journal."+key).getString();
-        JournalButton button=layer.getElements().stream().filter(JournalButton.class::isInstance).map(JournalButton.class::cast).filter(b -> b.getTitle().getString().equals(title)).findFirst().orElseThrow(() -> new IllegalStateException("button missing "+title));
+        JournalButton button=researchPage().getElements().stream().filter(JournalButton.class::isInstance).map(JournalButton.class::cast).filter(b -> b.getTitle().getString().equals(title)).findFirst().orElseThrow(() -> new IllegalStateException("button missing "+title));
         require(button.isEnabled(),"disabled button "+title); ((Runnable)read(button,"action")).run();
     }
     private static KnowledgeJournalData.Project project() {return new KnowledgeJournalData(KnowledgeClientState.snapshot()).projects.stream().filter(p -> p.id().equals(PROJECT.toString())).findFirst().orElseThrow();}
@@ -288,7 +289,7 @@ public final class M3ClientValidation {
                         if(ticks>=30 && ticks<=70 && ticks%5==0) shot("03-ready-scroll-"+((ticks-25)/5));
                         if(ticks>=25 && ticks<=65 && ticks%5==0) mc.screen.mouseScrolled(450,175,-1);
                         if(ticks<71)return;
-                        checks.put("dossier_scroll_pixels",read(read(layer,"dossierPage"),"scroll"));
+                        checks.put("dossier_scroll_pixels",read(read(researchPage(),"page"),"scroll"));
                     }
                     button("research.start");next();}
                 case 7 -> {if(ticks<20||project().openRun().isBlank())return;run=UUID.fromString(project().openRun());shot("04-started");mc.player.closeContainer();next();}

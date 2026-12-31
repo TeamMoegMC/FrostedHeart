@@ -16,188 +16,225 @@
  * along with Frosted Heart. If not, see <https://www.gnu.org/licenses/>.
  *
  */
-
 /* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedresearch.knowledge.client.ui;
 
 import com.teammoeg.chorda.client.CInputHelper.Cursor;
 import com.teammoeg.chorda.client.RenderingHint;
 import com.teammoeg.chorda.client.cui.base.*;
-import com.teammoeg.chorda.client.icon.CIcons.CTextureIcon;
-import com.teammoeg.frostedresearch.knowledge.client.*;
+import com.teammoeg.frostedresearch.knowledge.client.KnowledgeGraphModel;
+import com.teammoeg.frostedresearch.knowledge.client.KnowledgeGraphModel.Card;
+import com.teammoeg.frostedresearch.knowledge.client.KnowledgeGraphModel.Joint;
+import com.teammoeg.frostedresearch.knowledge.client.KnowledgeGraphModel.Kind;
+import com.teammoeg.frostedresearch.knowledge.client.KnowledgeGraphModel.Lineage;
+import com.teammoeg.frostedresearch.knowledge.client.KnowledgeGraphModel.Node;
+import com.teammoeg.frostedresearch.knowledge.client.KnowledgeGraphModel.Tie;
+import com.teammoeg.frostedresearch.knowledge.client.KnowledgeGraphModel.Wire;
+import com.teammoeg.frostedresearch.knowledge.client.KnowledgeIcon;
+import com.teammoeg.frostedresearch.knowledge.client.KnowledgePresentation;
+import com.teammoeg.frostedresearch.knowledge.model.KnowledgeKey;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.util.Mth;
 
+import javax.annotation.Nullable;
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 /**
- * 普鲁士蓝工程脉络图画布：任意缩放比例下均保持图标与文字清晰可读，悬停高亮因果上下游脉络。
+ * 脉络图的画布：在蓝图上画出 {@link KnowledgeGraphModel} 排好的卡片和线。鼠标移到或点中一处，它的全部上游和下游亮起来，其余变暗。
  * <p>
- * Prussian-blue blueprint knowledge graph using Chorda's pan/zoom camera. Renders crisp screen-space typography and
- * real icons/emblems at every zoom level (never collapsing into blank rectangles) and highlights incident lineage on hover.
+ * 文字始终按界面的字号画，不随画布缩放，这样才清楚；画布缩小、放不下时，先收起研究的名字，再收起成果的名字，最后只剩想法的图标。
+ * <p>
+ * The canvas of the relations graph: draws the cards and lines a {@link KnowledgeGraphModel} has laid out on a blueprint.
+ * Resting the mouse on something, or clicking it, lights up all it came from and all that came of it, and dims the rest.
+ * <p>
+ * Words are always drawn at the interface's own size, which keeps them crisp. As the canvas shrinks and they no longer fit,
+ * the names of studies go first, then those of results, until only the ideas' icons are left.
  */
 public final class KnowledgeGraphViewport extends PanZoomViewport {
-    private static final int COL_OBS = KnowledgeUiTheme.KIND_OBSERVATION;
-    private static final int COL_IDEA = KnowledgeUiTheme.KIND_IDEA;
-    private static final int COL_PROJ = KnowledgeUiTheme.KIND_PROJECT;
-    private static final int COL_RESULT = KnowledgeUiTheme.KIND_RESULT;
-    private static final int EDGE_ACTUAL = 0xFFCFA95E;
-    private static final int EDGE_PLANNED = 0xFF6B9EB0;
-    private static final int EDGE_BACK = 0xFFC9805C;
-    private static final int EDGE_HILITE = 0xFFFFE48A;
+    /** The canvas, which whatever is not lit fades into. */
+    private static final int BLUEPRINT = 0xFF1F3543;
+    private static final int LINK = 0xFFD9AE5C, TRIGGER = 0xFFA98AE8, RESEARCH = 0xFF5FB4DF, GIVEN = 0xFF9DB6C4;
+    private static final int STUDY = 0xFFA9DCF3, OUTLINED = 0xFF27485B, OUTLINED_WORDS = 0xFFBFD3DE, LIT = 0xFFFFE48A;
+    /** The smallest zooms at which the names of studies, and the words on cards and icons in small squares, can still be read. */
+    private static final double NAMES = 0.6, WORDS = 0.46;
+    /** How far what is still to come fades into the canvas: unfinished studies and the frames of what the team has not got. */
+    private static final float FAINT = 0.4f;
 
+    private final Consumer<KnowledgeKey> openKnowledge;
+    private final Consumer<String> openResearch;
     private KnowledgeGraphModel model;
-    private final Consumer<KnowledgeGraphModel.Node> open;
-
-    private record NodeText(FormattedCharSequence compact, List<FormattedCharSequence> cardLines, Component kind) {
-    }
-
-    private final Map<String, NodeText> textCache = new HashMap<>();
-    private final Set<String> matches = new HashSet<>();
-    private final Set<String> hoveredNeighbors = new HashSet<>();
-    private String query = "", pressed, lastHoveredId;
-    private boolean moved, fitted;
+    /** What the mouse rests on, and what was clicked last. */
+    @Nullable
+    private Card hovered, pressed;
+    private String selected = "", lit = "";
+    private Lineage lineage;
+    private String query = "";
+    /** The cards that answer the search, and the nodes they show. */
+    private List<Card> matches = List.of();
+    private Set<String> marked = Set.of();
+    private int match;
+    private boolean placed, moved;
     private double drag;
-    private double hitX = Double.NaN, hitY = Double.NaN;
-    private KnowledgeGraphModel.Node hovered;
+    /** Words cut to their cards, for the current zoom. */
+    private final Map<Card, FormattedCharSequence> words = new IdentityHashMap<>();
+    private double wordsZoom;
 
-    public KnowledgeGraphViewport(UIElement parent, Consumer<KnowledgeGraphModel.Node> open) {
-        super(parent, 0.14, 2.2);
-        this.open = open;
+    /**
+     * @param openKnowledge shows the page of an idea, result or observation
+     * @param openResearch  shows the page of a study, by its id
+     */
+    public KnowledgeGraphViewport(UIElement parent, Consumer<KnowledgeKey> openKnowledge, Consumer<String> openResearch) {
+        super(parent, 0.08, 1.6);
+        this.openKnowledge = openKnowledge;
+        this.openResearch = openResearch;
     }
 
-    public void model(KnowledgeGraphModel model) {
-        this.model = model;
-        textCache.clear();
-        hitX = Double.NaN;
-        hovered = null;
-        lastHoveredId = null;
-        hoveredNeighbors.clear();
-        find(query);
-        if (!fitted && !model.nodes.isEmpty() && getWidth() > 0) fitInitial();
+    /** Replaces what is drawn. What stood in the middle of the view stays there, wherever the new layout puts it. */
+    public void model(KnowledgeGraphModel next) {
+        if (placed && model != null) {
+            Camera camera = getCamera();
+            Card before = model.cards.stream().filter(card -> !card.small() && next.card(card.node().id()) != null)
+                    .min(Comparator.comparingDouble(card -> Math.hypot(card.centerX() - camera.x(), card.centerY() - camera.y()))).orElse(null);
+            if (before != null) {
+                Card after = next.card(before.node().id());
+                setCamera(new Camera(camera.x() + after.centerX() - before.centerX(), camera.y() + after.centerY() - before.centerY(), camera.zoom()));
+            }
+        }
+        model = next;
+        hovered = pressed = null;
+        lit = "";
+        lineage = null;
+        words.clear();
+        if (next.card(selected) == null) selected = "";
+        search();
     }
 
+    /**
+     * Marks everything named like this, lights up the first and goes there; asked again for the same, the view stays where
+     * it is. Without anything to look for, nothing is lit.
+     */
     public void find(String query) {
-        this.query = query.toLowerCase(Locale.ROOT);
-        matches.clear();
-        if (model != null && !query.isBlank()) {
-            for (var node : model.nodes) {
-                if (node.title().getString().toLowerCase(Locale.ROOT).contains(this.query)) matches.add(node.id());
-            }
-        }
+        if (query.equals(this.query)) return;
+        this.query = query;
+        search();
+        match = -1;
+        selected = "";
+        findNext();
     }
 
-    /**
-     * Fits the entire graph into the viewport (invoked by the Fit button).
-     */
+    public void findNext() {
+        if (matches.isEmpty()) return;
+        match = (match + 1) % matches.size();
+        selected = matches.get(match).node().id();
+        show(matches.get(match), Math.max(0.75, getCamera().zoom()));
+    }
+
+    private void search() {
+        String needle = query.strip().toLowerCase(Locale.ROOT);
+        matches = model == null || needle.isEmpty() ? List.of()
+                : model.cards.stream().filter(card -> card.node().title().getString().toLowerCase(Locale.ROOT).contains(needle)).toList();
+        marked = matches.stream().map(card -> card.node().id()).collect(Collectors.toSet());
+    }
+
+    /** Lights up a node, by its id in the {@link KnowledgeGraphModel}, and brings it into the middle. */
+    public void select(String node) {
+        Card card = model == null ? null : model.card(node);
+        if (card == null) return;
+        selected = node;
+        show(card, getCamera().zoom());
+    }
+
+    private void show(Card card, double zoom) {
+        placed = true;
+        centerOn(new WorldBounds(card.centerX(), card.centerY(), card.centerX(), card.centerY()), zoom);
+    }
+
+    /** Shows the whole graph, but never larger than life. */
     public void fit() {
-        if (model == null || model.nodes.isEmpty()) return;
-        fitted = fitToBounds(new WorldBounds(-36, -32, model.width + 44, model.height + 36), 20);
+        if (model == null || model.cards.isEmpty()) return;
+        centerOn(new WorldBounds(0, 0, model.width, model.height), Math.min(1, whole()));
+    }
+
+    /** The zoom at which the whole graph fits, clear of the legend at the bottom. */
+    private double whole() {
+        return Math.min((getWidth() - 24) / (double) Math.max(1, model.width), (getHeight() - 44) / (double) Math.max(1, model.height));
     }
 
     /**
-     * Initial framing when opening the Relations tab: fits everything if the whole graph fits at readable card scale,
-     * otherwise frames the top connected cluster at comfortable 68% card zoom so nodes are immediately crisp.
+     * The first look: all of it while that can still be read, else where the team is at work, in the middle of as much of
+     * what that came from and led to as one view can hold.
      */
-    private void fitInitial() {
-        if (model == null || model.nodes.isEmpty() || getWidth() <= 0 || getHeight() <= 0) return;
-        fitted = fitToBounds(new WorldBounds(-36, -32, model.width + 44, model.height + 36), 20);
-        if (fitted && getCamera().zoom() < 0.62) {
-            double zoom = 0.68;
-            double minX = Double.POSITIVE_INFINITY, maxX = Double.NEGATIVE_INFINITY, minY = Double.POSITIVE_INFINITY;
-            for (var node : model.nodes) {
-                if (node.kind() == KnowledgeGraphModel.Kind.LINK) continue;
-                minX = Math.min(minX, node.x());
-                maxX = Math.max(maxX, node.x() + node.width());
-                minY = Math.min(minY, node.y());
+    private void place() {
+        if (placed || getWidth() <= 0 || getHeight() <= 0) return;
+        Card focus = model.focus;
+        if (focus == null || whole() >= 0.75) fit();
+        else {
+            Lineage around = model.lineage(focus.node().id());
+            double roomX = getWidth() - 24 - focus.width(), roomY = getHeight() - 44 - focus.height();
+            double left = 0, right = 0, top = 0, bottom = 0;
+            for (Card card : model.cards) {
+                double x = card.centerX() - focus.centerX(), y = card.centerY() - focus.centerY();
+                if (Math.abs(x) > roomX || Math.abs(y) > roomY || !around.contains(card.node().id())) continue;
+                left = Math.min(left, x);
+                right = Math.max(right, x);
+                top = Math.min(top, y);
+                bottom = Math.max(bottom, y);
             }
-            if (Double.isFinite(minX)) {
-                double cx = (minX + maxX) * 0.5;
-                double visH = getHeight() / zoom;
-                double cy = minY - 18 + visH * 0.5;
-                centerOn(new WorldBounds(cx - 1, cy - 1, cx + 1, cy + 1), zoom);
-            }
+            centerOn(new WorldBounds(focus.centerX() + left, focus.centerY() + top, focus.centerX() + right, focus.centerY() + bottom), 1);
         }
+        placed = true;
     }
 
     public void zoom(double multiplier) {
         zoomAt(getWidth() / 2d, getHeight() / 2d, getCamera().zoom() * multiplier);
     }
 
-    private KnowledgeGraphModel.Node underMouse() {
-        if (model == null || !isMouseOver()) return null;
+    // --- the mouse -----------------------------------------------------------------------------------------------------
+
+    private void updateHovered() {
         double mx = getMouseX(), my = getMouseY();
-        if (mx < 0 || my < 0 || mx > getWidth() || my > getHeight()) return null;
-        if (mx == hitX && my == hitY) return hovered;
-        hitX = mx;
-        hitY = my;
-        hovered = null;
-        double z = getCamera().zoom();
-        // Match the actual screen-space visual bounds so compact low-zoom tags are easy to click.
-        for (int i = model.nodes.size() - 1; i >= 0; i--) {
-            var node = model.nodes.get(i);
-            int[] rect = screenRect(node, z);
-            if (mx >= rect[0] && mx <= rect[0] + rect[2] && my >= rect[1] && my <= rect[1] + rect[3]) {
-                hovered = node;
+        boolean inside = isEnabled() && isMouseOver() && mx >= 0 && my >= 0 && mx <= getWidth() && my <= getHeight();
+        // While the button is down, what was pressed stays lit until the view moves.
+        hovered = isPanning() && !moved ? pressed : null;
+        if (inside && !isPanning()) for (Card card : model.cards) {
+            if (hidden(card)) continue;
+            int[] r = rect(card);
+            // Small squares keep a size that can be hit.
+            int grow = card.small() ? Math.max(0, (8 - r[2]) / 2) : 0;
+            if (mx >= r[0] - grow && mx < r[0] + r[2] + grow && my >= r[1] - grow && my < r[1] + r[3] + grow) {
+                hovered = card;
                 break;
             }
         }
-        String newId = hovered == null ? null : hovered.id();
-        if (!Objects.equals(newId, lastHoveredId)) {
-            lastHoveredId = newId;
-            hoveredNeighbors.clear();
-            if (newId != null) {
-                hoveredNeighbors.add(newId);
-                for (var edge : model.edges) {
-                    if (edge.from().equals(newId)) hoveredNeighbors.add(edge.to());
-                    else if (edge.to().equals(newId)) hoveredNeighbors.add(edge.from());
-                }
-            }
-        }
-        return hovered;
+        String now = hovered != null ? hovered.node().id() : selected;
+        if (now.equals(lit)) return;
+        lit = now;
+        lineage = now.isEmpty() ? null : model.lineage(now);
     }
 
-    private int localX(double worldX) {
-        return worldToScreenX(worldX, 0, getWidth());
+    /** A place on this element, as x, y, width and height. */
+    private int[] rect(Card card) {
+        double zoom = getCamera().zoom();
+        int left = worldToScreenX(card.x(), 0, getWidth()), top = worldToScreenY(card.y(), 0, getHeight());
+        int right = worldToScreenX(card.x() + card.width(), 0, getWidth()), bottom = worldToScreenY(card.y() + card.height(), 0, getHeight());
+        // An idea takes over the room its studies' names no longer use.
+        if (card.node().kind() == Kind.IDEA && !card.small() && zoom < WORDS)
+            bottom = Math.max(bottom, top + Math.min(13, (int) Math.round(KnowledgeGraphModel.FIRST_RESULT * zoom)));
+        return new int[]{left, top, Math.max(2, right - left), Math.max(2, bottom - top)};
     }
 
-    private int localY(double worldY) {
-        return worldToScreenY(worldY, 0, getHeight());
-    }
-
-    /**
-     * Screen-local [x, y, w, h] of a node at zoom {@code z}, capped strictly below column/row pitch to prevent overlap.
-     */
-    private int[] screenRect(KnowledgeGraphModel.Node node, double z) {
-        int sx = localX(node.x());
-        int sy = localY(node.y());
-        if (node.kind() == KnowledgeGraphModel.Kind.LINK) {
-            int cx = localX(node.centerX());
-            int cy = localY(node.centerY());
-            int s = Math.max(8, (int) Math.round(12 * z));
-            return new int[]{cx - s / 2, cy - s / 2, s, s};
-        }
-        int sw = (int) Math.round(node.width() * z);
-        int sh = (int) Math.round(node.height() * z);
-        if (z < 0.56) {
-            int cx = localX(node.centerX());
-            int cy = localY(node.centerY());
-            int maxSafeW = Math.max(14, (int) Math.floor(172 * z));
-            int maxSafeH = Math.max(8, (int) Math.floor(70 * z));
-            int cw = Math.min(maxSafeW, Math.max(sw, 44));
-            int ch = Math.min(maxSafeH, Math.max(sh, 15));
-            return new int[]{cx - cw / 2, cy - ch / 2, cw, ch};
-        }
-        return new int[]{sx, sy, Math.max(84, sw), Math.max(32, sh)};
+    private boolean hidden(Card card) {
+        return card.node().kind() == Kind.PROJECT && !card.small() && getCamera().zoom() < NAMES;
     }
 
     @Override
     public boolean onMousePressed(MouseButton button) {
         if (!isMouseOver()) return false;
-        var node = underMouse();
-        pressed = button == MouseButton.LEFT && node != null ? node.id() : null;
+        pressed = button == MouseButton.LEFT ? hovered : null;
         moved = false;
         drag = 0;
         return super.onMousePressed(button);
@@ -207,43 +244,43 @@ public final class KnowledgeGraphViewport extends PanZoomViewport {
     public boolean onMouseDragged(MouseButton button, double x, double y) {
         drag += Math.abs(x) + Math.abs(y);
         moved |= drag > 3;
-        hitX = Double.NaN;
         return super.onMouseDragged(button, x, y);
     }
 
     @Override
-    public boolean onMouseScrolled(double delta) {
-        hitX = Double.NaN;
-        return super.onMouseScrolled(delta);
+    public void onMouseReleased(MouseButton button) {
+        boolean clicked = button == MouseButton.LEFT && isPanning() && !moved;
+        super.onMouseReleased(button);
+        if (!clicked) return;
+        selected = pressed == null ? "" : pressed.node().id();
+        if (pressed != null) open(pressed);
+        pressed = null;
     }
 
-    @Override
-    public void onMouseReleased(MouseButton button) {
-        super.onMouseReleased(button);
-        var node = underMouse();
-        if (button == MouseButton.LEFT && !moved && pressed != null && node != null && pressed.equals(node.id())) {
-            open.accept(node);
-        }
-        pressed = null;
+    private void open(Card card) {
+        Node node = card.node();
+        Card place = model.card(node.id());
+        // A small square of something that stands elsewhere leads there first.
+        if (card.small() && place != null && !place.small()) show(place, getCamera().zoom());
+        else if (node.opens() != null) openKnowledge.accept(node.opens());
+        else if (!node.project().isEmpty()) openResearch.accept(node.project());
     }
 
     @Override
     public void getTooltip(TooltipBuilder tooltip) {
-        var node = underMouse();
-        if (node != null && !isPanning()) {
-            tooltip.accept(node.title());
-            Component kind = node.kind() == KnowledgeGraphModel.Kind.PROJECT
-                    ? KnowledgePresentation.t(node.completed() ? "graph.project_completed" : "graph.project_available")
-                    : node.kind() == KnowledgeGraphModel.Kind.LINK ? KnowledgePresentation.t("graph.connection")
-                    : KnowledgePresentation.kind(node.kind().name());
-            tooltip.accept(kind.copy().withStyle(s -> s.withColor(kindColor(node.kind()))));
-        }
+        if (hovered == null || isPanning()) return;
+        Node node = hovered.node();
+        tooltip.accept(node.title());
+        if (!node.about().getString().isEmpty()) tooltip.accept(node.about().copy().withStyle(style -> style.withColor(color(node.kind()))));
+        for (Component note : node.notes()) KnowledgeIcons.wrap(getFont(), note, 180).forEach(tooltip);
     }
 
     @Override
     public Cursor getCursor() {
-        return !isPanning() && underMouse() != null ? Cursor.HAND : super.getCursor();
+        return !isPanning() && hovered != null && (hovered.node().opens() != null || !hovered.node().project().isEmpty()) ? Cursor.HAND : super.getCursor();
     }
+
+    // --- drawing -------------------------------------------------------------------------------------------------------
 
     @Override
     protected void drawViewportBackground(GuiGraphics g, int x, int y, int w, int h, RenderingHint hint) {
@@ -252,312 +289,232 @@ public final class KnowledgeGraphViewport extends PanZoomViewport {
 
     @Override
     protected void drawViewportContent(GuiGraphics g, int x, int y, int w, int h, Camera camera, RenderingHint hint) {
-        // World-aligned architectural drafting grid inside the Prussian-blue blueprint well
-        drawBlueprintGrid(g, x + 3, y + 3, w - 6, h - 6, camera);
-
-        if (model == null || model.nodes.isEmpty()) {
+        if (model == null || model.cards.isEmpty()) {
+            g.drawManaged(() -> drawGrid(g, x + 3, y + 3, w - 6, h - 6));
             Component empty = KnowledgePresentation.t("graph.empty");
-            int ew = getFont().width(empty);
-            g.drawString(getFont(), empty, x + (w - ew) / 2, y + h / 2 - 4, 0xFFC8DCE6, false);
+            g.drawString(getFont(), empty, x + (w - getFont().width(empty)) / 2, y + h / 2 - 4, 0xFFC8DCE6, false);
             return;
         }
-        if (!fitted) fitInitial();
-        var hover = underMouse();
-        boolean hasHover = hover != null;
-        double z = camera.zoom();
-
-        // Pass 1: Connection edges (unhighlighted first, then highlighted lineage on top)
-        for (int pass = 0; pass < 2; pass++) {
-            for (var edge : model.edges) {
-                boolean incident = hasHover && (edge.from().equals(hover.id()) || edge.to().equals(hover.id()));
-                if ((pass == 1) != incident) continue;
-                var a = model.byId.get(edge.from());
-                var b = model.byId.get(edge.to());
-                int[] ra = screenRect(a, z);
-                int[] rb = screenRect(b, z);
-                int sx = x + (a.kind() == KnowledgeGraphModel.Kind.LINK ? ra[0] + ra[2] / 2 : ra[0] + ra[2]);
-                int sy = y + ra[1] + ra[3] / 2;
-                int tx = x + (b.kind() == KnowledgeGraphModel.Kind.LINK ? rb[0] + rb[2] / 2 : rb[0]);
-                int ty = y + rb[1] + rb[3] / 2;
-                boolean backward = tx < sx;
-                int routeY = y + Math.min(ra[1], rb[1]) - Math.max(8, (int) Math.round(18 * z));
-                int minX = Math.min(sx, tx) - 12, maxX = Math.max(sx, tx) + 12;
-                int minY = Math.min(Math.min(sy, ty), routeY) - 4, maxY = Math.max(sy, ty) + 4;
-                if (maxX < x || minX > x + w || maxY < y || minY > y + h) continue;
-
-                int color = incident ? EDGE_HILITE
-                        : edge.planned() ? EDGE_PLANNED
-                        : backward ? EDGE_BACK : EDGE_ACTUAL;
-                if (hasHover && !incident) {
-                    color = (0x66 << 24) | (color & 0x00FFFFFF);
-                }
-                int thickness = incident ? 2 : 1;
-                if (backward) {
-                    int out = Math.max(6, (int) Math.round(10 * z));
-                    seg(g, sx, sy, sx + out, sy, color, edge.planned(), thickness);
-                    seg(g, sx + out, sy, sx + out, routeY, color, edge.planned(), thickness);
-                    seg(g, sx + out, routeY, tx - out, routeY, color, edge.planned(), thickness);
-                    seg(g, tx - out, routeY, tx - out, ty, color, edge.planned(), thickness);
-                    seg(g, tx - out, ty, tx, ty, color, edge.planned(), thickness);
-                } else {
-                    int mid = sx + Math.floorDiv(tx - sx, 2);
-                    seg(g, sx, sy, mid, sy, color, edge.planned(), thickness);
-                    seg(g, mid, sy, mid, ty, color, edge.planned(), thickness);
-                    seg(g, mid, ty, tx, ty, color, edge.planned(), thickness);
-                }
-                if (b.kind() != KnowledgeGraphModel.Kind.LINK) {
-                    g.fill(tx - 3, ty - 2, tx - 2, ty + 3, color);
-                    g.fill(tx - 2, ty - 1, tx - 1, ty + 2, color);
-                }
+        place();
+        updateHovered();
+        double zoom = getCamera().zoom();
+        if (zoom != wordsZoom) words.clear();
+        wordsZoom = zoom;
+        // Every line is a run of fills; together they go to the screen in one batch.
+        g.drawManaged(() -> {
+            drawGrid(g, x + 3, y + 3, w - 6, h - 6);
+            for (int pass = 0; pass < 2; pass++) {
+                boolean bright = pass == 1;
+                for (Wire wire : model.wires) if (lit(wire.from(), wire.to()) == bright) drawLine(g, wire.points(), wire.tie(), wire.faint(), bright, x, y, w, h);
+                for (Joint joint : model.joints)
+                    if (joint.from().stream().anyMatch(from -> lit(from, joint.to())) == bright) {
+                        drawLine(g, joint.points(), joint.tie(), joint.faint(), bright, x, y, w, h);
+                        drawJoint(g, joint, bright, x, y);
+                    }
             }
+        });
+        for (Card card : model.cards) {
+            if (hidden(card)) continue;
+            int[] r = rect(card);
+            if (r[0] + r[2] < 0 || r[0] > w || r[1] + r[3] < 0 || r[1] > h) continue;
+            drawCard(g, card, x + r[0], y + r[1], r[2], r[3], zoom);
         }
-
-        // Pass 2: Nodes (always crisp & legible in screen space)
-        boolean cardMode = z >= 0.56;
-        for (var node : model.nodes) {
-            int[] r = screenRect(node, z);
-            int nx = x + r[0], ny = y + r[1], nw = r[2], nh = r[3];
-            if (nx + nw < x || nx > x + w || ny + nh < y || ny > y + h) continue;
-
-            boolean isHover = hover != null && hover.id().equals(node.id());
-            boolean isNeighbor = hasHover && hoveredNeighbors.contains(node.id());
-            boolean isMatch = matches.contains(node.id());
-            boolean dimmed = hasHover && !isNeighbor;
-
-            if (node.kind() == KnowledgeGraphModel.Kind.LINK) {
-                drawLinkClasp(g, nx + nw / 2, ny + nh / 2, Math.max(4, nw / 2), isHover || isNeighbor, dimmed);
-                continue;
-            }
-
-            int accent = kindColor(node.kind());
-            if (cardMode) {
-                drawCardNode(g, node, nx, ny, nw, nh, accent, isHover, isNeighbor, isMatch, dimmed);
-            } else {
-                drawCompactNode(g, node, nx, ny, nw, nh, accent, isHover, isNeighbor, isMatch, dimmed);
-            }
-        }
-
-        // Pass 3: Subtle floating blueprint HUD (Legend bottom-left, zoom readout bottom-right)
-        drawBlueprintHud(g, x, y, w, h, z);
+        drawLegend(g, x, y, w, h, zoom);
     }
 
-    private void drawBlueprintGrid(GuiGraphics g, int x, int y, int w, int h, Camera camera) {
-        double z = camera.zoom();
-        double step = z < 0.35 ? 128 : z < 0.75 ? 64 : 32;
-        double startWX = Math.floor(screenToWorldX(0) / step) * step;
-        double endWX = screenToWorldX(w) + step;
-        for (double wx = startWX; wx <= endWX; wx += step) {
-            int sx = x + localX(wx);
-            if (sx >= x && sx < x + w) {
-                boolean major = Math.abs(Math.round(wx / step)) % 2 == 0;
-                g.fill(sx, y, sx + 1, y + h, major ? 0x386694AC : 0x1D507C94);
-            }
-        }
-        double startWY = Math.floor(screenToWorldY(0) / step) * step;
-        double endWY = screenToWorldY(h) + step;
-        for (double wy = startWY; wy <= endWY; wy += step) {
-            int sy = y + localY(wy);
-            if (sy >= y && sy < y + h) {
-                boolean major = Math.abs(Math.round(wy / step)) % 2 == 0;
-                g.fill(x, sy, x + w, sy + 1, major ? 0x386694AC : 0x1D507C94);
-            }
-        }
+    /** Without anything lit, all lines show in their own colours and none is brighter. */
+    private boolean lit(String from, String to) {
+        return lineage != null && lineage.contains(from, to);
     }
 
-    private void drawLinkClasp(GuiGraphics g, int cx, int cy, int r, boolean bright, boolean dimmed) {
-        int rim = dimmed ? 0x80202C34 : 0xFF281F16;
-        int fill = bright ? 0xFFFFE48A : dimmed ? 0x908A7448 : 0xFFD4AA54;
-        int core = bright ? 0xFF4EC2B0 : 0xFF2D6C64;
-        for (int dy = -r; dy <= r; dy++) {
-            int span = r - Math.abs(dy);
-            g.fill(cx - span, cy + dy, cx + span + 1, cy + dy + 1, Math.abs(dy) == r ? rim : fill);
-            if (span > 0) {
-                g.fill(cx - span, cy + dy, cx - span + 1, cy + dy + 1, rim);
-                g.fill(cx + span, cy + dy, cx + span + 1, cy + dy + 1, rim);
-            }
-        }
-        if (r >= 4) g.fill(cx - 1, cy - 1, cx + 2, cy + 2, core);
-    }
-
-    private void drawCardNode(GuiGraphics g, KnowledgeGraphModel.Node node, int x, int y, int w, int h,
-                              int accent, boolean hover, boolean neighbor, boolean match, boolean dimmed) {
-        // Card surface + drop shadow
-        if (node.active() || node.completed()) {
-            JournalIcons.PAGE_CARD.draw(g, x, y, w, h);
-        } else {
-            JournalIcons.PAGE_RECESS.draw(g, x, y, w, h);
-        }
-        // Color-coded left ribbon
-        g.fill(x + 1, y + 2, x + 4, y + h - 3, accent);
-
-        // Glowing golden highlight rim on hover / search match / connected neighbor
-        if (hover || match) {
-            int rim = match && !hover ? 0xFFFFD86A : 0xFFFFF1B8;
-            g.fill(x, y, x + w, y + 1, rim);
-            g.fill(x, y + h - 2, x + w, y + h - 1, rim);
-            g.fill(x, y, x + 1, y + h - 1, rim);
-            g.fill(x + w - 2, y, x + w - 1, y + h - 1, rim);
-        } else if (neighbor) {
-            g.fill(x, y, x + w - 1, y + 1, EDGE_HILITE);
-            g.fill(x, y + h - 2, x + w - 1, y + h - 1, EDGE_HILITE);
-        }
-
-        // Miniature pin at top center
-        CTextureIcon pin = switch (node.kind()) {
-            case OBSERVATION -> JournalIcons.PIN_TEAL;
-            case IDEA -> JournalIcons.PIN_BRASS;
-            case RESULT -> JournalIcons.PIN_CRIMSON;
-            default -> JournalIcons.PIN_SLATE;
+    private static int color(Tie tie) {
+        return switch (tie) {
+            case LINK -> LINK;
+            case TRIGGER -> TRIGGER;
+            case RESEARCH -> RESEARCH;
+            case GIVEN -> GIVEN;
         };
-        pin.draw(g, x + w / 2 - 4, y - 3, 8, 8);
+    }
 
-        // Icon or custom emblem inside brass mount
-        int slotSize = h >= 38 ? 20 : 18;
-        int sx = x + 7;
-        int sy = y + (h - slotSize) / 2;
-        KnowledgeIcons.mounted(g, sx, sy, slotSize, node.glyph(), false);
+    private static int color(Kind kind) {
+        return switch (kind) {
+            case OBSERVATION -> KnowledgeUiTheme.KIND_OBSERVATION;
+            case IDEA -> KnowledgeUiTheme.KIND_IDEA;
+            case RESULT -> KnowledgeUiTheme.KIND_RESULT;
+            case PROJECT -> RESEARCH;
+            case EVENT -> TRIGGER;
+            case GIVEN -> GIVEN;
+        };
+    }
 
-        // Crisp screen-space title + kind/status subtitle vertically balanced inside the card
-        int tx = sx + slotSize + 4;
-        int tw = Math.max(12, (x + w - 5) - tx);
-        NodeText text = textFor(node, tw);
-        if (h >= 38) {
-            int titleRows = Math.min(2, text.cardLines().size());
-            int blockH = titleRows * 10 + 11;
-            int ly = y + Math.max(4, (h - blockH) / 2);
-            for (int i = 0; i < titleRows; i++, ly += 10) {
-                g.drawString(getFont(), text.cardLines().get(i), tx, ly, KnowledgeUiTheme.INK, false);
-            }
-            if (ly + 8 <= y + h - 3) {
-                g.drawString(getFont(), JournalDraw.clip(getFont(), text.kind(), tw), tx, ly + 1, accent, false);
-            }
-        } else {
-            int ly = y + Math.max(4, (h - 20) / 2);
-            g.drawString(getFont(), JournalDraw.clip(getFont(), node.title(), tw), tx, ly, KnowledgeUiTheme.INK, false);
-            if (ly + 19 <= y + h - 2) {
-                g.drawString(getFont(), JournalDraw.clip(getFont(), text.kind(), tw), tx, ly + 11, accent, false);
-            }
-        }
+    private static int mix(int color, int other, float share) {
+        int mixed = 0xFF;
+        for (int shift = 16; shift >= 0; shift -= 8)
+            mixed = mixed << 8 | Math.round(Mth.lerp(share, color >> shift & 0xFF, other >> shift & 0xFF));
+        return mixed;
+    }
 
-        if (dimmed) {
-            g.fill(x, y, x + w - 1, y + h - 1, 0x55182730);
+    private int shade(int color, boolean bright) {
+        return bright ? mix(color, 0xFFFFFFFF, 0.35f) : lineage != null ? mix(color, BLUEPRINT, 0.72f) : color;
+    }
+
+    private void drawLine(GuiGraphics g, int[] points, Tie tie, boolean faint, boolean bright, int x, int y, int w, int h) {
+        int color = shade(faint && !bright ? mix(color(tie), BLUEPRINT, FAINT) : color(tie), bright);
+        int thick = bright || tie == Tie.RESEARCH && !faint && getCamera().zoom() >= NAMES ? 2 : 1;
+        int ax = worldToScreenX(points[0], x, w), ay = worldToScreenY(points[1], y, h);
+        for (int i = 2; i < points.length; i += 2) {
+            int bx = worldToScreenX(points[i], x, w), by = worldToScreenY(points[i + 1], y, h);
+            // Only what is in sight.
+            int left = Math.max(x, Math.min(ax, bx)), right = Math.min(x + w, Math.max(ax, bx) + thick);
+            int top = Math.max(y, Math.min(ay, by)), bottom = Math.min(y + h, Math.max(ay, by) + thick);
+            if (left < right && top < bottom) g.fill(left, top, right, bottom, color);
+            ax = bx;
+            ay = by;
         }
     }
 
     /**
-     * Compact non-overlapping nameplate / blueprint pill at low zoom so overview maps stay clean and scannable.
+     * Links meet in a clasp and triggers in a spark; zoomed out, where only a tick would be left of the spark, in a clasp
+     * too. The lines run right into it, so they stay whole at any zoom.
      */
-    private void drawCompactNode(GuiGraphics g, KnowledgeGraphModel.Node node, int x, int y, int w, int h,
-                                 int accent, boolean hover, boolean neighbor, boolean match, boolean dimmed) {
-        int bg = node.active() || node.completed() ? 0xFFF4ECDA : 0xFFD9CDB2;
-        int border = hover || match ? 0xFFFFE48A : neighbor ? EDGE_ACTUAL : 0xFF6B5C44;
-        g.fill(x + 1, y + 1, x + w + 1, y + h + 1, 0x5010181E);
-        g.fill(x, y, x + w, y + h, bg);
-        g.fill(x, y, x + w, y + 1, border);
-        g.fill(x, y + h - 1, x + w, y + h, border);
-        g.fill(x, y, x + Math.min(3, w), y + h, accent);
-        g.fill(x + w - 1, y, x + w, y + h, border);
-
-        CTextureIcon emblem = nodeEmblem(node);
-        var first = node.glyph().first();
-        int tx = x + 5;
-        if (!first.isEmpty() && h >= 12 && w >= 16) {
-            int es = h >= 14 ? 10 : 8;
-            KnowledgeIcons.item(g, first, x + 4, y + (h - es) / 2f, es, 0);
-            tx = x + 4 + es + 2;
-        } else if (emblem != null && h >= 12 && w >= 16) {
-            int es = h >= 14 ? 10 : 8;
-            emblem.draw(g, x + 4, y + (h - es) / 2, es, es);
-            tx = x + 4 + es + 2;
-        } else if (w >= 10 && h >= 8) {
-            JournalDraw.statusPip(g, x + 5, y + (h - 5) / 2, accent);
-            tx = x + 12;
-        }
-        int tw = (x + w - 3) - tx;
-        if (tw >= 10 && h >= 11) {
-            var clipped = JournalDraw.clip(getFont(), node.title(), tw);
-            g.drawString(getFont(), clipped, tx, y + (h - 8) / 2, KnowledgeUiTheme.INK, false);
-        }
-        if (dimmed) {
-            g.fill(x, y, x + w, y + h, 0x60182730);
+    private void drawJoint(GuiGraphics g, Joint joint, boolean bright, int x, int y) {
+        if (joint.tie() == Tie.GIVEN || joint.tie() == Tie.RESEARCH) return;
+        int cx = worldToScreenX(joint.points()[0], x, getWidth()), cy = worldToScreenY(joint.points()[1], y, getHeight());
+        int color = shade(color(joint.tie()), bright), reach = (int) Math.round(4 * Math.min(1, getCamera().zoom()));
+        for (int row = -reach; row <= reach; row++) {
+            int left = reach - Math.abs(row);
+            int span = joint.tie() == Tie.LINK || reach < 3 ? left : left * left / reach;
+            g.fill(cx - span, cy + row, cx + span + 1, cy + row + 1, color);
         }
     }
 
-    private void drawBlueprintHud(GuiGraphics g, int x, int y, int w, int h, double z) {
-        // Bottom-left color legend pill
-        int ly = y + h - 16;
-        int lx = x + 7;
-        Component[] labels = {
-                KnowledgePresentation.kind("observation"),
-                KnowledgePresentation.kind("idea"),
-                KnowledgePresentation.t("graph.project"),
-                KnowledgePresentation.kind("result")
-        };
-        int[] cols = {COL_OBS, COL_IDEA, COL_PROJ, COL_RESULT};
-        int legendW = 8;
-        for (Component label : labels) legendW += 10 + getFont().width(label) + 7;
-        if (legendW < w - 58) {
-            g.fill(lx, ly - 1, lx + legendW, ly + 11, 0xB814232C);
-            g.fill(lx, ly - 1, lx + legendW, ly, 0x805C889E);
-            int cx = lx + 5;
-            for (int i = 0; i < labels.length; i++) {
-                g.fill(cx, ly + 2, cx + 6, ly + 8, cols[i]);
-                cx += 9;
-                g.drawString(getFont(), labels[i], cx, ly + 1, 0xFFDDE8EE, false);
-                cx += getFont().width(labels[i]) + 7;
-            }
-        }
-        // Bottom-right zoom badge
-        String pct = Math.round(z * 100) + "%";
-        int pw = getFont().width(pct) + 10;
-        int px = x + w - pw - 7;
-        g.fill(px, ly - 1, px + pw, ly + 11, 0xB814232C);
-        g.fill(px, ly - 1, px + pw, ly, 0x805C889E);
-        g.drawString(getFont(), pct, px + 5, ly + 1, 0xFFD8E6EE, false);
-    }
-
-    private NodeText textFor(KnowledgeGraphModel.Node node, int width) {
-        String key = node.id() + ":" + (width / 8);
-        return textCache.computeIfAbsent(key, k -> new NodeText(
-                JournalDraw.clip(getFont(), node.title(), width),
-                getFont().split(node.title(), Math.max(12, width)),
-                node.kind() == KnowledgeGraphModel.Kind.PROJECT
-                        ? KnowledgePresentation.t(node.completed() ? "graph.project_completed" : "graph.project_available")
-                        : KnowledgePresentation.kind(node.kind().name())));
-    }
-
-    private static CTextureIcon nodeEmblem(KnowledgeGraphModel.Node node) {
-        return switch (node.kind()) {
-            case OBSERVATION -> node.icon().isEmpty() ? JournalIcons.EMBLEM_OBSERVATION : null;
-            case IDEA -> JournalIcons.EMBLEM_IDEA;
-            case RESULT -> JournalIcons.resultEmblem(node.entry() == null ? "" : node.entry().subtype());
-            case PROJECT -> JournalIcons.EMBLEM_RESEARCH;
-            case LINK -> JournalIcons.EMBLEM_LINK;
-        };
-    }
-
-    private static int kindColor(KnowledgeGraphModel.Kind kind) {
-        return switch (kind) {
-            case OBSERVATION -> COL_OBS;
-            case IDEA -> COL_IDEA;
-            case RESULT -> COL_RESULT;
-            case PROJECT -> COL_PROJ;
-            case LINK -> EDGE_ACTUAL;
-        };
-    }
-
-    private static void seg(GuiGraphics g, int x1, int y1, int x2, int y2, int color, boolean dashed, int thickness) {
-        int left = Math.min(x1, x2), top = Math.min(y1, y2), right = Math.max(x1, x2), bottom = Math.max(y1, y2);
-        if (!dashed) {
-            g.fill(left, top, right + thickness, bottom + thickness, color);
+    private void drawCard(GuiGraphics g, Card card, int x, int y, int w, int h, double zoom) {
+        Node node = card.node();
+        boolean bright = lineage != null && lineage.contains(node.id()), under = card == hovered;
+        if (node.kind() == Kind.PROJECT && !card.small()) {
+            int color = under ? 0xFFFFFFFF : shade(node.owned() ? STUDY : mix(STUDY, BLUEPRINT, 0.4f), bright);
+            g.drawString(getFont(), words(card, w), x, y + (h - 8) / 2, color, false);
             return;
         }
-        if (top == bottom) {
-            for (int px = left; px <= right; px += 7)
-                g.fill(px, top, Math.min(right + 1, px + 4), top + thickness, color);
-        } else {
-            for (int py = top; py <= bottom; py += 7)
-                g.fill(left, py, left + thickness, Math.min(bottom + 1, py + 4), color);
+        int color = color(node.kind());
+        boolean plain = zoom < NAMES;
+        if (node.owned() && !plain) JournalIcons.PAGE_CARD.draw(g, x, y, w, h);
+        else if (node.owned()) g.fill(x, y, x + w, y + h, KnowledgeUiTheme.PAPER);
+        else {
+            g.fill(x, y, x + w, y + h, OUTLINED);
+            frame(g, x, y, w, h, mix(color, BLUEPRINT, FAINT));
         }
+        if (card.small()) frame(g, x, y, w, h, color);
+        else g.fill(x, y, x + Math.max(1, (int) Math.min(4, 4 * zoom)), y + h, color);
+        int[] icon = icon(card, w, h);
+        if (icon != null) drawIcon(g, node, x + icon[0], y + icon[1], icon[2]);
+        if (!card.small() && worded(card, w)) {
+            int left = icon == null ? edge() : icon[0] + Math.round(icon[2] * KnowledgeIcons.width(node.glyphs().get(0)) / 16f) + 4;
+            g.drawString(getFont(), words(card, w - 4 - left), x + left, y + (h - 8) / 2, node.owned() ? KnowledgeUiTheme.INK : OUTLINED_WORDS, false);
+        }
+        if (under || marked.contains(node.id())) frame(g, x - 1, y - 1, w + 2, h + 2, under ? 0xFFFFF6D0 : LIT);
+        if (lineage != null && !bright) {
+            // Items and their badges draw well above the canvas.
+            g.pose().pushPose();
+            g.pose().translate(0, 0, 350);
+            g.fill(x, y, x + w, y + h, 0xB8000000 | BLUEPRINT & 0xFFFFFF);
+            g.pose().popPose();
+        }
+    }
+
+    /** Whether a card {@code w} wide has room for its words. */
+    private boolean worded(Card card, int w) {
+        return getCamera().zoom() >= WORDS || card.node().kind() == Kind.IDEA && w >= 44;
+    }
+
+    /** How far from a card's left edge its contents begin. */
+    private int edge() {
+        return (int) Math.min(7, 7 * getCamera().zoom());
+    }
+
+    /** Where the icon of a card {@code w} by {@code h} stands: from its left, from its top, and how large; null when it has none. */
+    @Nullable
+    private int[] icon(Card card, int w, int h) {
+        Kind kind = card.node().kind();
+        if (card.small()) return getCamera().zoom() >= WORDS ? new int[]{2, 2, w - 4} : null;
+        boolean worded = worded(card, w);
+        int size = Math.min(worded ? h - (h > 20 ? 6 : 3) : h, 20);
+        if (kind == Kind.PROJECT || size < 6 || !worded && kind != Kind.IDEA) return null;
+        // Without words beside it, an idea's icon stands in the middle and as large as it can. A result's badge stands out below its icon.
+        return new int[]{worded ? edge() : (w - size) / 2, (h - size) / 2 - (kind == Kind.RESULT ? 1 : 0), size};
+    }
+
+    private FormattedCharSequence words(Card card, int room) {
+        return words.computeIfAbsent(card, ignored -> JournalDraw.clip(getFont(), card.text(), room));
+    }
+
+    /** The icon a node shows now: an event that can be several things shows one after another. */
+    private static KnowledgeIcon glyph(Node node) {
+        return node.glyphs().get((int) (System.currentTimeMillis() / 1200 % node.glyphs().size()));
+    }
+
+    private static void drawIcon(GuiGraphics g, Node node, int x, int y, int size) {
+        if (node.glyphs().isEmpty()) {
+            (node.kind() == Kind.GIVEN ? JournalIcons.EMBLEM_TOOLS : JournalIcons.EMBLEM_HINT).draw(g, x, y, size, size);
+            return;
+        }
+        g.pose().pushPose();
+        g.pose().translate(x, y, 0);
+        g.pose().scale(size / 16f, size / 16f, 1);
+        KnowledgeIcons.draw(g, 0, 0, glyph(node));
+        g.pose().popPose();
+    }
+
+    private static void frame(GuiGraphics g, int x, int y, int w, int h, int color) {
+        g.fill(x, y, x + w, y + 1, color);
+        g.fill(x, y + h - 1, x + w, y + h, color);
+        g.fill(x, y, x + 1, y + h, color);
+        g.fill(x + w - 1, y, x + w, y + h, color);
+    }
+
+    private void drawGrid(GuiGraphics g, int x, int y, int w, int h) {
+        double zoom = getCamera().zoom();
+        double step = zoom < 0.35 ? 128 : zoom < 0.75 ? 64 : 32;
+        for (double at = Math.floor(screenToWorldX(0) / step) * step; at <= screenToWorldX(w); at += step) {
+            int column = worldToScreenX(at, x, getWidth());
+            if (column >= x && column < x + w) g.fill(column, y, column + 1, y + h, Math.floorMod(Math.round(at / step), 2) == 0 ? 0x386694AC : 0x1D507C94);
+        }
+        for (double at = Math.floor(screenToWorldY(0) / step) * step; at <= screenToWorldY(h); at += step) {
+            int row = worldToScreenY(at, y, getHeight());
+            if (row >= y && row < y + h) g.fill(x, row, x + w, row + 1, Math.floorMod(Math.round(at / step), 2) == 0 ? 0x386694AC : 0x1D507C94);
+        }
+    }
+
+    /** What the colours mean at the bottom left, and the zoom at the bottom right. */
+    private void drawLegend(GuiGraphics g, int x, int y, int w, int h, double zoom) {
+        int top = y + h - 17, left = x + 7;
+        Kind[] kinds = {Kind.OBSERVATION, Kind.IDEA, Kind.RESULT};
+        Tie[] ties = {Tie.LINK, Tie.TRIGGER, Tie.RESEARCH};
+        Component[] names = {KnowledgePresentation.kind("observation"), KnowledgePresentation.kind("idea"), KnowledgePresentation.kind("result"),
+                KnowledgePresentation.t("link.try"), KnowledgePresentation.t("origin.trigger"), KnowledgePresentation.t("page.research")};
+        int width = 5;
+        for (int i = 0; i < names.length; i++) width += (i < 3 ? 9 : 17) + getFont().width(names[i]) + 7;
+        g.pose().pushPose();
+        // Above the items on the cards.
+        g.pose().translate(0, 0, 360);
+        if (width < w - 58) {
+            g.fill(left, top - 1, left + width, top + 11, 0xD014232C);
+            g.fill(left, top - 1, left + width, top, 0x805C889E);
+            int at = left + 5;
+            for (int i = 0; i < names.length; i++) {
+                if (i < 3) g.fill(at, top + 2, at + 6, top + 8, color(kinds[i]));
+                else g.fill(at, top + 5, at + 14, top + (ties[i - 3] == Tie.RESEARCH ? 7 : 6), color(ties[i - 3]));
+                at += i < 3 ? 9 : 17;
+                g.drawString(getFont(), names[i], at, top + 1, 0xFFDDE8EE, false);
+                at += getFont().width(names[i]) + 7;
+            }
+        }
+        String percent = Math.round(zoom * 100) + "%";
+        int badge = getFont().width(percent) + 10;
+        int right = x + w - 7;
+        g.fill(right - badge, top - 1, right, top + 11, 0xD014232C);
+        g.fill(right - badge, top - 1, right, top, 0x805C889E);
+        g.drawString(getFont(), percent, right - badge + 5, top + 1, 0xFFD8E6EE, false);
+        g.pose().popPose();
     }
 }

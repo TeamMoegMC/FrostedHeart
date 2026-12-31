@@ -30,6 +30,7 @@ import net.minecraftforge.fml.loading.FMLEnvironment;
 import static com.teammoeg.frostedheart.FHMain.*;
 
 import com.teammoeg.frostedheart.bootstrap.client.FHDynamicModels;
+import com.teammoeg.frostedheart.content.research.ClientKnowledgeViews;
 import com.teammoeg.frostedheart.restarter.TssapProtocolHandler;
 
 @Mod.EventBusSubscriber(modid = MODID, bus = Mod.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
@@ -53,6 +54,7 @@ public class FHClient {
     }
 
     public  static void setup(FMLClientSetupEvent ev) {
+		ev.enqueueWork(ClientKnowledgeViews::registerTexts);
 		if(FMLEnvironment.dist==Dist.CLIENT)
 			TssapProtocolHandler.clientPrepareUpdateReminder();
     }

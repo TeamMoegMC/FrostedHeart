@@ -93,7 +93,8 @@ public final class AutomaticLinkHints {
         return Component.translatable("gui.frostedresearch.journal.kind." + kind.name().toLowerCase(Locale.ROOT));
     }
 
-    private static Component describe(KnowledgeService service, LinkRule.Slot slot, boolean specific) {
+    /** What fits a slot, e.g. an observation of water; only its kind when not {@code specific}. */
+    static Component describe(KnowledgeService service, LinkRule.Slot slot, boolean specific) {
         if (slot.materialTag().isPresent()) {
             // Only suggest observations, never reveal unowned alternatives hidden in a material tag.
             return slot.alternatives().stream().filter(LinkRule.Slot::hasObservations).findFirst()

@@ -24,6 +24,7 @@ import com.teammoeg.chorda.client.CInputHelper.Cursor;
 import com.teammoeg.chorda.client.RenderingHint;
 import com.teammoeg.chorda.client.cui.base.*;
 import com.teammoeg.chorda.client.icon.CIcons.CTextureIcon;
+import com.teammoeg.frostedresearch.knowledge.client.KnowledgeIcon;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
@@ -46,7 +47,10 @@ import java.util.function.Predicate;
  * Virtualized archival card list. Widget count and render work stay O(visible rows) regardless of archive size.
  */
 public final class JournalList extends UIElement {
-    /** @param glyph when set, the knowledge icon drawn in place of {@code icon} and {@code emblem} */
+    /**
+     * @param glyph  when set, the knowledge icon drawn in place of {@code icon} and {@code emblem}
+     * @param locked whether the team does not have it, which draws the row faded
+     */
     public record Row(
             Object value,
             Component title,
@@ -57,10 +61,11 @@ public final class JournalList extends UIElement {
             int depth,
             int accent,
             float progress,
-            @Nullable com.teammoeg.frostedresearch.knowledge.client.KnowledgeIcon glyph) {
+            @Nullable KnowledgeIcon glyph,
+            boolean locked) {
         public Row(Object value, Component title, Component subtitle, ItemStack icon, @Nullable CTextureIcon emblem,
                    boolean group, int depth, int accent, float progress) {
-            this(value, title, subtitle, icon, emblem, group, depth, accent, progress, null);
+            this(value, title, subtitle, icon, emblem, group, depth, accent, progress, null, false);
         }
 
         public Row(Object value, Component title, Component subtitle, ItemStack icon, boolean group) {
@@ -245,6 +250,7 @@ public final class JournalList extends UIElement {
                 JournalIcons.MINI_STACK.draw(g, contentX + 11, slotY + 10, 10, 10);
             } else if (row.glyph() != null) {
                 KnowledgeIcons.mounted(g, contentX, slotY, 20, row.glyph(), false);
+                if (row.locked()) KnowledgeIcons.fade(g, contentX, slotY, 20);
             } else {
                 JournalDraw.specimenMount(g, contentX, slotY, 20, row.icon(), row.emblem());
             }
@@ -258,7 +264,7 @@ public final class JournalList extends UIElement {
             boolean hasProgress = row.progress() >= 0f;
             int titleY = hasProgress ? ry + 4 : ry + 5;
             int subY = hasProgress ? ry + 15 : ry + 17;
-            g.drawString(getFont(), label.title(), textX, titleY, KnowledgeUiTheme.INK, false);
+            g.drawString(getFont(), label.title(), textX, titleY, row.locked() ? KnowledgeUiTheme.MUTED : KnowledgeUiTheme.INK, false);
             g.drawString(getFont(), label.subtitle(), textX, subY,
                     row.group() ? KnowledgeUiTheme.BRASS_DARK : KnowledgeUiTheme.MUTED, false);
 

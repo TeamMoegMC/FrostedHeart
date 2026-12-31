@@ -37,6 +37,7 @@ import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.content.research.KnowledgeModifiers;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import com.teammoeg.frostedresearch.ResearchHooks;
+import com.teammoeg.frostedresearch.knowledge.KnowledgeEditMode;
 
 import blusunrize.immersiveengineering.api.IEProperties;
 import blusunrize.immersiveengineering.api.crafting.IngredientWithSize;
@@ -327,7 +328,7 @@ public abstract class GeneratorContainer<R extends GeneratorState, T extends Gen
 	public void upgradeStructure(IMultiblockContext<R> ctx, ServerPlayer entityplayer) {
 		if (!nextLevelHasValidStructure(ctx.getLevel().getRawLevel(), ctx))
 			return;
-		if (!ResearchHooks.hasMultiblock(ctx.getState().getOwner(), getNextLevelMultiblock()))
+		if (!ResearchHooks.hasMultiblock(ctx.getState().getOwner(), getNextLevelMultiblock()) && !KnowledgeEditMode.active(entityplayer))
 			return;
 		List<IngredientWithSize> upgradecost = getUpgradeCost(ctx.getLevel().getRawLevel());
 		if (!IERecipeUtils.costItems(entityplayer, upgradecost))

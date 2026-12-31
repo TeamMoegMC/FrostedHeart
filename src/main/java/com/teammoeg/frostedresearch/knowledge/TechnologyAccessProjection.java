@@ -44,6 +44,7 @@ public final class TechnologyAccessProjection {
             TargetSources.CODEC.listOf().fieldOf("multiblock_sources").forGetter(p -> entries(p.multiblockSources)),
             TargetSources.CODEC.listOf().fieldOf("block_sources").forGetter(p -> entries(p.blockSources))
     ).apply(instance, TechnologyAccessProjection::new));
+    /** Manages nothing, so everything is allowed, as it is for a player in the {@link KnowledgeEditMode edit mode}. */
     public static final TechnologyAccessProjection EMPTY = new TechnologyAccessProjection(
             Set.of(), Set.of(), Set.of(), List.of(), List.of(), List.of());
 

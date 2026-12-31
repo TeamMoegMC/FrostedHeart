@@ -20,6 +20,7 @@
 package com.teammoeg.frostedresearch.knowledge.client.ui;
 
 import com.teammoeg.frostedresearch.gui.DrawDeskTheme;
+import com.teammoeg.frostedresearch.knowledge.model.KnowledgeKey;
 import net.minecraft.client.gui.GuiGraphics;
 
 /**
@@ -64,6 +65,14 @@ public final class KnowledgeUiTheme extends DrawDeskTheme {
     public static final int COVER_INSET = 7;
 
     private KnowledgeUiTheme() {
+    }
+
+    public static int kindAccent(KnowledgeKey.Kind kind) {
+        return switch (kind) {
+            case OBSERVATION -> KIND_OBSERVATION;
+            case IDEA -> KIND_IDEA;
+            case RESULT -> KIND_RESULT;
+        };
     }
 
     /**

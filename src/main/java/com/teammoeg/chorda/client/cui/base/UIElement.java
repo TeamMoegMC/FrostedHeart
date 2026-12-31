@@ -31,6 +31,9 @@ import lombok.Setter;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
+
+import javax.annotation.Nullable;
+
 /**
  * Chorda UI框架的抽象UI元素基类，所有UI组件的根类。
  * 提供位置、尺寸、鼠标交互、键盘事件、工具提示、主题和渲染等基础功能。
@@ -415,6 +418,21 @@ public class UIElement {
         if (!Components.isEmpty(title)) {
             tooltip.accept(title);
         }
+    }
+
+    /**
+     * 鼠标正指着的物品或流体，默认没有。自己画物品的元素重写它，图层会替子元素转达。
+     * 界面把它报给 JEI，玩家按 JEI 的键（默认 R 和 U）就能查配方和用途；点在上面而没有元素处理时，左键查配方，右键查用途。
+     * <p>
+     * The item or fluid under the mouse; none by default. Elements that draw items themselves override this, and layers
+     * ask their children. The screen reports it to JEI, whose keys (R and U by default) then look up its recipes and
+     * uses. A click on it that no element handles does the same: the left button for recipes, the right one for uses.
+     *
+     * @return an {@code ItemStack} or a {@code FluidStack}, or null
+     */
+    @Nullable
+    public Object getIngredientUnderMouse() {
+        return null;
     }
 
     // ==================== 鼠标交互相关 ====================

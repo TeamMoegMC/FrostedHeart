@@ -21,8 +21,11 @@
 package com.teammoeg.frostedresearch.compat;
 
 import com.teammoeg.chorda.CompatModule;
+import com.teammoeg.frostedresearch.knowledge.client.ui.ResearchDossierPage;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+
+import java.util.List;
 
 /** Keeps ordinary research classes loadable when JEI is absent. */
 public final class ResearchJeiBridge {
@@ -39,5 +42,14 @@ public final class ResearchJeiBridge {
 
     public static void showCategory(ResourceLocation category) {
         if (CompatModule.isJeiLoaded()) JEICompat.showJEICategory(category);
+    }
+
+    /**
+     * Recipes as journal blocks in JEI's own layout, one block per machine; none without JEI.
+     *
+     * @param recipes the recipes to draw; the ones JEI has a layout for are taken out of the list
+     */
+    public static List<ResearchDossierPage.Block> recipeBlocks(List<ResourceLocation> recipes) {
+        return CompatModule.isJeiLoaded() ? JeiRecipeBlock.of(recipes) : List.of();
     }
 }

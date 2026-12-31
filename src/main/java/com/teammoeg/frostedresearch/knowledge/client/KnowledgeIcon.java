@@ -28,11 +28,14 @@ import java.util.List;
 
 /**
  * 知识元素在界面上的图标：观察是所记的东西，想法是一到两个物品，成果是物品加类型角标，研究项目是一个物品。没有物品时画种类徽记。
+ * 配方材料、场地方块这类不是知识、就是一样东西的，种类写 {@code item}：知识翻到自己的详情页，只有物品查 JEI。
  * <p>
  * What a knowledge element shows as its icon: an observation what it records, an idea one or two items, a result its
- * item with a type badge, a project one item. Without items the kind's emblem is drawn instead.
+ * item with a type badge, a project one item. Without items the kind's emblem is drawn instead. What is no piece of
+ * knowledge but simply a thing, such as a block an experiment needs around it, has the kind {@code item}: knowledge leads
+ * to its own page, and only items are looked up in JEI.
  *
- * @param kind  observation, idea, result or project
+ * @param kind  observation, idea, result, project or item
  * @param items up to two items; an idea's second goes over the bottom right
  * @param badge for a result, its type (finding, design, construction, procedure or prototype)
  */
@@ -51,6 +54,11 @@ public record KnowledgeIcon(String kind, List<ItemStack> items, String badge) {
             if (!stack.isEmpty()) items.add(stack);
         }
         return new KnowledgeIcon(tag.getString("kind"), items, tag.getString("badge"));
+    }
+
+    /** A thing as itself, not as something known about it. */
+    public static KnowledgeIcon item(ItemStack item) {
+        return new KnowledgeIcon("item", item.isEmpty() ? List.of() : List.of(item), "");
     }
 
     public static KnowledgeIcon observation(ItemStack item) {

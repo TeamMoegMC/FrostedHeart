@@ -37,8 +37,9 @@ import net.minecraft.client.Minecraft;
  */
 public final class KnowledgeJournalViewer extends PrimaryLayer implements HidesSidebarButtons {
     private final KnowledgeLayer journal;
+    /** Where to open; null once it has been opened there. */
     @Nullable
-    private final KnowledgeKey entry;
+    private KnowledgeKey entry;
     private int lastWidth = -1, lastHeight = -1;
 
     private KnowledgeJournalViewer(@Nullable KnowledgeKey entry) {
@@ -56,7 +57,9 @@ public final class KnowledgeJournalViewer extends PrimaryLayer implements HidesS
     public boolean onInit() {
         resizeToWindow();
         journal.refreshSnapshot();
+        // Coming back from another screen, such as JEI, stays where the reader was.
         if (entry != null) journal.showEntry(entry);
+        entry = null;
         return super.onInit();
     }
 

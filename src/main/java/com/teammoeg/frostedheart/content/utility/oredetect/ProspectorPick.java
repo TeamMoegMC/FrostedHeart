@@ -29,6 +29,7 @@ import com.teammoeg.frostedheart.bootstrap.reference.FHTags;
 import com.teammoeg.frostedheart.content.utility.FHLeveledTool;
 import com.teammoeg.frostedheart.util.Lang;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeAvailability;
+import com.teammoeg.frostedresearch.knowledge.KnowledgeEditMode;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeService;
 import com.teammoeg.frostedresearch.knowledge.model.KnowledgeElement;
 import com.teammoeg.frostedresearch.knowledge.network.LockedAccessTipPacket;
@@ -64,7 +65,7 @@ public class ProspectorPick extends FHLeveledTool {
         if (world.isClientSide) return InteractionResult.SUCCESS;
         if (player instanceof ServerPlayer serverPlayer && !(player instanceof FakePlayer)) {
             var knowledge = KnowledgeService.forPlayer(serverPlayer);
-            if (!knowledge.canUseToolAction(ToolCompat.proPick.name())) {
+            if (!knowledge.canUseToolAction(ToolCompat.proPick.name()) && !KnowledgeEditMode.active(serverPlayer)) {
                 var idea = KnowledgeElement.idea(PROSPECTING_IDEA);
                 var existing = knowledge.query(idea.key());
                 if (!existing.inArchive() && !existing.inInbox() && KnowledgeAvailability.available(idea)) {

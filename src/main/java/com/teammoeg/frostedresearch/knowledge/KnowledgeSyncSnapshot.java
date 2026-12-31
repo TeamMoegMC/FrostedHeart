@@ -49,18 +49,23 @@ public record KnowledgeSyncSnapshot(long catalogRevision, KnowledgeProjection kn
     }
 
     public static KnowledgeSyncSnapshot create(TeamDataHolder team) {
-        return create(team, false, KnowledgeInfoLocks.Mode.AUTO);
+        return create(team, false, KnowledgeInfoLocks.Mode.AUTO, false);
     }
 
     public static KnowledgeSyncSnapshot create(TeamDataHolder team, boolean creative) {
-        return create(team, creative, KnowledgeInfoLocks.Mode.AUTO);
+        return create(team, creative, KnowledgeInfoLocks.Mode.AUTO, false);
     }
 
+    /**
+     * @param creative whether to add the creative catalogue of studies
+     * @param editing  whether to add every definition and lift every research lock, for a recipient in {@link KnowledgeEditMode}
+     */
     public static KnowledgeSyncSnapshot create(TeamDataHolder team, boolean creative,
-                                               KnowledgeInfoLocks.Mode infoLockMode) {
+                                               KnowledgeInfoLocks.Mode infoLockMode, boolean editing) {
         return new KnowledgeSyncSnapshot(ResearchResultCatalog.current().revision(),
-                TechnologyAccessResolver.projectKnowledge(team),
-                TechnologyAccessResolver.project(team), KnowledgeView.create(KnowledgeService.forTeam(team, 0), creative),
+                editing ? KnowledgeProjection.EMPTY : TechnologyAccessResolver.projectKnowledge(team),
+                editing ? TechnologyAccessProjection.EMPTY : TechnologyAccessResolver.project(team),
+                KnowledgeView.create(KnowledgeService.forTeam(team, 0), creative, editing),
                 infoLockMode == null ? KnowledgeInfoLocks.Mode.AUTO : infoLockMode,
                 KnowledgeInfoLocks.enabledInConfig());
     }

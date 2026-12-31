@@ -25,6 +25,7 @@ import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
 import com.teammoeg.chorda.dataholders.team.TeamsAPI;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
+import com.teammoeg.frostedresearch.knowledge.KnowledgeEditMode;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeInfoLocks;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeProjection;
 import com.teammoeg.frostedresearch.knowledge.TechnologyAccessResolver;
@@ -258,6 +259,7 @@ public final class KnowledgeViews {
     }
 
     private static KnowledgeProjection serverProjection(ServerPlayer player) {
+        if (KnowledgeEditMode.active(player)) return KnowledgeProjection.EMPTY;
         AbstractTeam team = TeamsAPI.getAPI().getTeamByPlayer(player);
         if (team == null) return TechnologyAccessResolver.projectKnowledge((java.util.UUID) null);
         TeamDataHolder holder = CTeamDataManager.INSTANCE.get(team);

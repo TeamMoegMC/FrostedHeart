@@ -34,7 +34,7 @@ import java.util.*;
 import static com.teammoeg.frostedresearch.knowledge.client.KnowledgePresentation.t;
 
 /**
- * 观察札记的可读正文；精确测量放入次级详情。 / A readable field note with optional precise details.
+ * 观察札记的可读正文，后面接精确的测量。 / A readable field note, followed by its precise measurements.
  */
 public final class ObservationPresentation {
     private ObservationPresentation() {

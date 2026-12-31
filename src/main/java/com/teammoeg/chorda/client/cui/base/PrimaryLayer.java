@@ -31,6 +31,7 @@ import com.teammoeg.chorda.client.cui.editor.EditorManager;
 import com.teammoeg.chorda.client.cui.screenadapter.CUIScreen;
 import com.teammoeg.chorda.client.cui.theme.Theme;
 import com.teammoeg.chorda.client.cui.theme.VanillaTheme;
+import com.teammoeg.chorda.compat.jei.JEICompat;
 
 import lombok.Getter;
 import lombok.Setter;
@@ -196,12 +197,37 @@ public class PrimaryLayer extends UILayer implements LayerHolder,EditorManager {
 	public void drawForeground(GuiGraphics graphics, int x, int y, int w, int h) {
 	}
 
+	/**
+	 * 没有元素要处理的点击会让焦点元素失去焦点；点在物品上时，再像 JEI 自己的列表那样，左键查配方，右键查用途。
+	 * <p>
+	 * A click that no element handles takes the keyboard focus away. On an item it also does what it does in JEI's own
+	 * list: the left button looks up recipes, the right one uses.
+	 */
 	@Override
 	public boolean onMousePressed(MouseButton button) {
 		if(super.onMousePressed(button)) {
 			return true;
-		}else this.focusOn(null);
-		return false;
+		}
+		this.focusOn(null);
+		Object ingredient = getIngredientUnderMouse();
+		if (ingredient == null) {
+			return false;
+		}
+		switch (button) {
+			case LEFT -> JEICompat.showJEIFor(ingredient);
+			case RIGHT -> JEICompat.showJEIUsageFor(ingredient);
+			default -> {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** An item that can be looked up is something to click, so it gets the hand. */
+	@Override
+	public Cursor getCursor() {
+		Cursor cursor = super.getCursor();
+		return cursor == null && getIngredientUnderMouse() != null ? Cursor.HAND : cursor;
 	}
 
 	@Override
@@ -226,6 +252,11 @@ public class PrimaryLayer extends UILayer implements LayerHolder,EditorManager {
 			lastFocused = null;
 		}
 		return lastFocused;
+	}
+
+	/** 键盘是否正由某个元素占着，例如正在输入的文本框。 / Whether an element, such as a text box being typed in, has the keyboard. */
+	public boolean isTyping() {
+		return focused() instanceof Focusable element && element.isFocused();
 	}
 
 	/** Whether every ancestor of {@code element} up to this layer still lists it among its elements. */

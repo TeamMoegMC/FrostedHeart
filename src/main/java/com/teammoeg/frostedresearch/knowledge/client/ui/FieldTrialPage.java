@@ -317,15 +317,26 @@ public final class FieldTrialPage {
             }
         }
 
+        /** The cell with something on it there, or -1. */
+        private int index(int mx, int my, int w) {
+            int size = cellSize(w), px = mx - (w - 8 * size) / 2, py = my - 5;
+            if (px < 0 || px >= size * 8 || py < 0 || py >= size * 3) return -1;
+            int index = py / size * 8 + px / size;
+            return cells.get(index).isEmpty() ? -1 : index;
+        }
+
         @Override
         public void tooltip(TooltipBuilder tooltip, Font font, int mx, int my, int w) {
-            int size = cellSize(w), px = mx - (w - 8 * size) / 2, py = my - 5;
-            if (px < 0 || px >= size * 8 || py < 0 || py >= size * 3) return;
-            int col = px / size, row = py / size;
-            var item = cells.get(row * 8 + col);
-            if (item.isEmpty()) return;
-            String name = CircuitQuestion.of(question).cell(col, row);
-            tooltip.accept(name.equals("a") || name.equals("b") ? role(question, name) : item.getHoverName());
+            int index = index(mx, my, w);
+            if (index < 0) return;
+            String name = CircuitQuestion.of(question).cell(index % 8, index / 8);
+            tooltip.accept(name.equals("a") || name.equals("b") ? role(question, name) : cells.get(index).getHoverName());
+        }
+
+        @Override
+        public Object ingredient(Font font, int mx, int my, int w) {
+            int index = index(mx, my, w);
+            return index < 0 ? null : cells.get(index);
         }
     }
 }

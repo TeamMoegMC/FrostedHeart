@@ -244,6 +244,8 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 
 [难民与左轮](../../docs/knowledge/refugees-and-stories.md)使用 `frostedresearch_story_studies`（`StoryStudyGameTests`）。它让测试玩家和真的难民、村民谈话，检查四种谈话结果各留下哪个想法、举起的东西叫哪个词、好感怎样加减，再走完五项研究，核对旧档承接，并照标注画完转轮。
 
+[札记的详情页](../../docs/knowledge/workbench.md#条目的详情页)、[脉络](../../docs/knowledge/workbench.md#脉络)与[编辑模式](../../docs/knowledge/workbench.md#编辑模式)使用 `frostedresearch_journal`（`KnowledgeJournalGameTests`）。六项用写在测试里的小数据包：没有权限的玩家开不了编辑模式，开了的才收到全部定义，同队其他人收到的不变，撤掉权限后重新登录就关掉；开着时合成、搭建、使用、工具动作、视野和本队机器的研究锁都放行，关掉就恢复，同队其他人始终照旧；五种成果的内容编码后原样解回；脉络图里没当过来源的观察和没学会的想法不出现，每个想法画的是它真正的来处，定义互相绕成圈时也画得出来。另两项检查方块不重叠、线不穿过方块：一项排 250 张随机生成的图，一项读整合包的全部定义，没有整合包时跳过。画面本身要在客户端里看。
+
 读整合包数据的测试用 `PackTags` 临时绑定整合包的 `research/` 标签，测完恢复。测试服没装的模组，条目留空。
 
 ```bash

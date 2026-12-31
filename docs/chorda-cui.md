@@ -1,7 +1,7 @@
 # Chorda UI (CUI) 指南
 
 - Status: `Current`
-- Last verified: `2026-11-26`（选择器章节；其余章节沿用原核验）
+- Last verified: `2026-12-30`（平移缩放视口的参考实现，鼠标下的物品怎样接 JEI）；`2026-11-26`（选择器章节）；其余章节沿用原核验
 - Scope: `com.teammoeg.chorda.client.cui` 的架构、生命周期、布局、输入、主题、适配器、控件库、内容面板、平移缩放视口与编辑器框架
 - Code anchors: [`UIElement`](../src/main/java/com/teammoeg/chorda/client/cui/base/UIElement.java), [`UILayer`](../src/main/java/com/teammoeg/chorda/client/cui/base/UILayer.java), [`PrimaryLayer`](../src/main/java/com/teammoeg/chorda/client/cui/base/PrimaryLayer.java), [`CUIScreenWrapper`](../src/main/java/com/teammoeg/chorda/client/cui/screenadapter/CUIScreenWrapper.java), [`CUIMenuScreenWrapper`](../src/main/java/com/teammoeg/chorda/client/cui/screenadapter/CUIMenuScreenWrapper.java), [`CUIOverlay`](../src/main/java/com/teammoeg/chorda/client/cui/screenadapter/CUIOverlay.java), [`ContentPanel`](../src/main/java/com/teammoeg/chorda/client/cui/contentpanel/ContentPanel.java), [`Theme`](../src/main/java/com/teammoeg/chorda/client/cui/theme/Theme.java), [`PanZoomViewport`](../src/main/java/com/teammoeg/chorda/client/cui/base/PanZoomViewport.java), [`Editor`](../src/main/java/com/teammoeg/chorda/client/cui/editor/Editor.java)
 
@@ -90,6 +90,7 @@ event.registerAboveAll("example_tip", new CUIOverlay(TipLayer.INSTANCE, true, CU
 - 渲染入口 `render(graphics, x, y, w, h, hint)`，`x/y` 是父级换算后的屏幕坐标。
 - 事件：`onMousePressed/DoubleClicked/Released/Scrolled/Dragged`、`onKeyPressed/Release`、`onIMEInput`。
 - 提示：`getTitle()` + `getTooltip(TooltipBuilder)`，默认只在 `enabled && visible && mouseOver` 时收集。
+- 鼠标下的物品：自己画物品的元素重写 `getIngredientUnderMouse()`，返回 `ItemStack` 或 `FluidStack`，没有就返回 null。图层会替子元素转达。
 - 其他钩子：`tick()`、`refresh()`、`onClosed()`、`getCursor()`、`getContentX/Y()`、`renderDebug(...)`。
 
 ## 5. 布局
@@ -115,6 +116,8 @@ event.registerAboveAll("example_tip", new CUIOverlay(TipLayer.INSTANCE, true, CU
   - 焦点元素若已在 `refreshElements()` 重建中被移出元素树，`PrimaryLayer` 会先清除它的焦点，按键、滚轮和输入法字符
     不会再落到看不见的旧元素上。
   - 界面定时重建时若要保留输入框的焦点，需要在新输入框上调用 `setFocused(true)` 接过焦点。仓库的搜索框就是这样做的。
+- 查 JEI：界面把 `getIngredientUnderMouse()` 报给 JEI，玩家按 JEI 的键（默认 R 和 U）就能查。没有元素处理的点击落在物品上时，`PrimaryLayer` 让左键查配方、右键查用途，指针也变成手形。
+  `PrimaryLayer.isTyping()` 为真（文本框占着键盘）时不报，免得打字被当成 JEI 的键。`ItemSlot` 自己处理点击和按键，不走这条路。
 - 鼠标坐标：`getMouseX/Y` 在每帧渲染时更新。点击、松开、拖动和滚轮在分发前也会先按当前指针更新坐标和悬停状态
   （`isMouseOver`），所以事件里读到的是指针此刻的位置。以前拖动读的是上一帧的位置，快速拖动会少算一段：拖到第一行的
   条目会落在第二行。
@@ -240,7 +243,7 @@ ContentPanel panel = new ContentPanel(this).builder()
 - 子类重写：`drawViewportBackground`、`drawViewportContent`（在裁剪内绘制虚拟内容）、`drawViewportOverlay`、
   `constrainCamera`、`onCameraChanged`、`isPanStartBlocked`、`canPanWith`。
 - 默认左键/中键拖拽平移，滚轮按 `zoomStep` 指数缩放；`setScissorEnabled(false)`，裁剪由自身 `enableScissor` 完成。
-- 参考实现：`ResearchGraphViewport`、`KnowledgeGraphViewport`。
+- 参考实现：`ResearchGraphViewport`、`KnowledgeGraphViewport`。后者的线全由 `fill` 组成，放进一次 `GuiGraphics#drawManaged` 里一起提交；文字按界面字号画，不随镜头缩放。
 
 ## 12. 编辑器框架
 

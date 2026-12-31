@@ -29,6 +29,8 @@ import com.teammoeg.frostedresearch.knowledge.ResearchResult;
 import com.teammoeg.frostedresearch.knowledge.TechnologyAccessResolver;
 import net.minecraft.resources.ResourceLocation;
 
+import java.util.Map;
+
 /**
  * Numbers that a team's results raise: the tower's, and what refugees and villagers think of the team. Each key is the one
  * a {@link ResearchResult.Prototype} names in its {@code modifiers}; amounts of several results add up.
@@ -48,36 +50,49 @@ public final class KnowledgeModifiers {
     /** How many killings of refugees and villagers are no longer held against a member of the team. */
     public static final ResourceLocation VILLAGER_FORGIVENESS = new ResourceLocation(FHMain.MODID, "villager_forgiveness");
 
+    /** The number of the old studies that each key took over; the two share one name. */
+    public static final Map<ResourceLocation, ResearchVariant> VARIANTS = Map.of(
+            GENERATOR_EFFICIENCY, ResearchVariant.GENERATOR_EFFICIENCY,
+            GENERATOR_HEAT, ResearchVariant.GENERATOR_HEAT,
+            OVERDRIVE_RECOVER, ResearchVariant.OVERDRIVE_RECOVER,
+            VILLAGER_RELATIONSHIP, ResearchVariant.VILLAGER_RELATION,
+            VILLAGER_FORGIVENESS, ResearchVariant.VILLAGER_FORGIVENESS);
+
     private KnowledgeModifiers() {
     }
 
     /** @return the team's bonus for {@link #GENERATOR_EFFICIENCY}, 0 without any upgrade */
     public static double generatorEfficiency(SpecialDataHolder<?> team) {
-        return value(team, GENERATOR_EFFICIENCY, ResearchVariant.GENERATOR_EFFICIENCY);
+        return value(team, GENERATOR_EFFICIENCY);
     }
 
     /** @return the team's bonus for {@link #GENERATOR_HEAT}, 0 without any upgrade */
     public static double generatorHeat(SpecialDataHolder<?> team) {
-        return value(team, GENERATOR_HEAT, ResearchVariant.GENERATOR_HEAT);
+        return value(team, GENERATOR_HEAT);
     }
 
     /** @return the team's bonus for {@link #OVERDRIVE_RECOVER}, 0 without any upgrade */
     public static double overdriveRecover(SpecialDataHolder<?> team) {
-        return value(team, OVERDRIVE_RECOVER, ResearchVariant.OVERDRIVE_RECOVER);
+        return value(team, OVERDRIVE_RECOVER);
     }
 
     /** @return the team's bonus for {@link #VILLAGER_RELATIONSHIP}, 0 without any */
     public static double villagerRelationship(SpecialDataHolder<?> team) {
-        return value(team, VILLAGER_RELATIONSHIP, ResearchVariant.VILLAGER_RELATION);
+        return value(team, VILLAGER_RELATIONSHIP);
     }
 
     /** @return the team's amount of {@link #VILLAGER_FORGIVENESS}, 0 without any */
     public static double villagerForgiveness(SpecialDataHolder<?> team) {
-        return value(team, VILLAGER_FORGIVENESS, ResearchVariant.VILLAGER_FORGIVENESS);
+        return value(team, VILLAGER_FORGIVENESS);
     }
 
-    private static double value(SpecialDataHolder<?> team, ResourceLocation key, ResearchVariant old) {
-        double legacy = team.getData(FRSpecialDataTypes.RESEARCH_DATA).getVariantDouble(old);
+    /** Whether the key's amount is a share of something, such as 0.1 for ten percent, rather than a plain number. */
+    public static boolean percent(ResourceLocation key) {
+        return !key.equals(VILLAGER_RELATIONSHIP) && !key.equals(VILLAGER_FORGIVENESS);
+    }
+
+    private static double value(SpecialDataHolder<?> team, ResourceLocation key) {
+        double legacy = team.getData(FRSpecialDataTypes.RESEARCH_DATA).getVariantDouble(VARIANTS.get(key));
         if (!(team instanceof TeamDataHolder holder)) return legacy;
         KnowledgeProjection knowledge = TechnologyAccessResolver.projectKnowledge(holder);
         return Math.max(legacy, knowledge.modifier(key));

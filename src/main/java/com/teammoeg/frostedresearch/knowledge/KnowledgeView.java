@@ -22,7 +22,9 @@ package com.teammoeg.frostedresearch.knowledge;
 
 import com.teammoeg.frostedresearch.FRContents;
 import com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions;
+import com.teammoeg.frostedresearch.knowledge.definition.ProjectDefinition;
 import com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement;
+import com.teammoeg.frostedresearch.knowledge.definition.StageDefinition;
 import com.teammoeg.frostedresearch.knowledge.experiment.BlastTrialBlock;
 import com.teammoeg.frostedresearch.knowledge.experiment.DeskAssignments;
 import com.teammoeg.frostedresearch.knowledge.labor.LaborReport;
@@ -47,8 +49,20 @@ public final class KnowledgeView {
         return create(service, false);
     }
 
-    /** Creative catalogue disclosure is per recipient, never part of team discovery or persistence. */
     public static CompoundTag create(KnowledgeService service, boolean creative) {
+        return create(service, creative, false);
+    }
+
+    /**
+     * 创造模式和编辑模式多出来的内容只跟收件人有关，不算队伍发现的，也不进存档。
+     * <p>
+     * What the creative catalogue and the edit mode add is per recipient, never part of team discovery or persistence.
+     *
+     * @param creative adds every project as {@code creative_projects}, each step of it in full
+     * @param editing  adds the same, every idea and result the team does not have as {@code undiscovered}, and how each
+     *                 idea is defined to arise as {@code idea_definitions}
+     */
+    public static CompoundTag create(KnowledgeService service, boolean creative, boolean editing) {
         Map<net.minecraft.resources.ResourceLocation, KnowledgeService.ProjectAccessEvaluation> evaluations = new HashMap<>();
         java.util.function.Function<net.minecraft.resources.ResourceLocation, KnowledgeService.ProjectAccessEvaluation> evaluation =
             id -> evaluations.computeIfAbsent(id, service::projectAccess);
@@ -204,14 +218,26 @@ public final class KnowledgeView {
             UUID openRun = openRuns.get(id);
             if (access.discovered() || copies.containsKey(id)) {
                 knownProjects.add(id);
-                projects.add(project(service, id, access.sources(), access, false, openRun));
+                CompoundTag project = project(service, id, access.sources(), access, false, openRun);
+                project.put("openers", IdeaOriginView.openers(access, id));
+                projects.add(project);
             }
-            if (creative) catalogue.add(project(service, id, access.sources(), access, true, openRun));
+            if (creative || editing) {
+                CompoundTag preview = project(service, id, access.sources(), access, true, openRun);
+                if (editing) preview.put("openers", IdeaOriginView.openers(service, id));
+                catalogue.add(preview);
+            }
         }
         view.put("projects", projects);
-        if (creative) view.put("creative_projects", catalogue);
-        // Creative disclosure does not reveal names here: hints follow team discovery only.
-        service.technology().ifPresent(technology ->
+        if (creative || editing) view.put("creative_projects", catalogue);
+        view.put("idea_origins", IdeaOriginView.matched(service));
+        if (editing) {
+            view.putBoolean("editing", true);
+            view.put("undiscovered", undiscovered(service));
+            view.put("idea_definitions", IdeaOriginView.defined(service));
+        }
+        // Creative disclosure does not reveal names here: hints follow team discovery only. In the edit mode nothing is locked.
+        if (!editing) service.technology().ifPresent(technology ->
                 view.put(LockedAccessHints.VIEW_KEY, LockedAccessHints.encodeRecipes(technology, knownProjects)));
         view.put("legacy_replacements", service.legacyProjection());
         service.state().laborReport().ifPresent(report -> view.put("labor_report", laborReport(service, report)));
@@ -277,23 +303,9 @@ public final class KnowledgeView {
         project.putString("body", definition.body());
         project.put("icon", KnowledgeIconView.project(id));
         ListTag requirements = new ListTag();
-        if (preview) {
-            for (var stage : definition.orderedStages()) {
-                boolean first = true;
-                for (var task : stage.tasks()) {
-                    var tag = requirement(task.requirement());
-                    tag.putBoolean("optional", task.optional());
-                    ListTag method = new ListTag();
-                    var lines = first ? List.of(stage.title(), stage.objective(), stage.method(), task.method()) : List.of(task.method());
-                    lines.stream().filter(line -> !line.isBlank()).forEach(line -> method.add(StringTag.valueOf(line)));
-                    tag.put("preview_method", method);
-                    first = false;
-                    requirements.add(tag);
-                }
-            }
-        } else if (definition.stages().isEmpty()) {
-            definition.requirements().forEach(requirement -> requirements.add(requirement(requirement)));
-        }
+        if (definition.stages().isEmpty())
+            for (var task : definition.orderedStages().get(0).tasks())
+                requirements.add(preview ? planned(service, task) : requirement(task.requirement()));
         project.putBoolean("staged", !definition.stages().isEmpty());
         project.put("requirements", requirements);
         project.putString("start_status", evaluation.startStatus().name());
@@ -320,10 +332,66 @@ public final class KnowledgeView {
             entry.putString("id", stage.id());
             entry.putString("title", stage.title());
             entry.putString("status", "upcoming");
+            if (preview) plan(service, definition, stage, entry);
             plan.add(entry);
         }
         project.put("stage_plan", plan);
         return project;
+    }
+
+    /**
+     * 按定义写全一个步骤，供编辑模式和研究目录的预览用：目标、做法、全部任务、结论，以及做完后解锁的配方、多方块和成果。有几种做法时，
+     * 先写不带条件的一种，其余各列出条件和不同之处。
+     * <p>
+     * One step in full as it is defined, for the edit mode and the catalogue's preview: its objective, method, tasks and
+     * conclusion, and the recipes, multiblocks and results it opens once done. Of several variants the one without a
+     * condition is the step itself; the others follow with what they need and what they change.
+     */
+    private static void plan(KnowledgeService service, ProjectDefinition project, StageDefinition stage, CompoundTag tag) {
+        tag.putBoolean("planned", true);
+        tag.putString("objective", stage.objective());
+        tag.putString("conclusion", stage.conclusion());
+        var ordinary = stage.variants().stream().filter(variant -> variant.when().isEmpty()).findFirst().orElse(null);
+        course(service, stage, ordinary, tag);
+        tag.put("multiblocks", IdeaOriginView.ids(stage.completionMultiblocks()));
+        tag.put("findings", IdeaOriginView.named(service, stage.completionFindings().stream().map(KnowledgeKey::result)));
+        stage.experimentReview().ifPresent(review -> {
+            tag.put("review_any", IdeaOriginView.named(service, review.resultsAny().stream().map(KnowledgeKey::result)));
+            tag.put("review_idea", IdeaOriginView.named(service, java.util.stream.Stream.of(KnowledgeKey.idea(review.failureIdea()))));
+            tag.putString("review_step", review.successStage());
+        });
+        ListTag variants = new ListTag();
+        for (var variant : stage.variants()) {
+            if (variant.when().isEmpty()) continue;
+            CompoundTag other = new CompoundTag();
+            if (variant.skipStage()) other.putBoolean("skipped", true);
+            else {
+                course(service, stage, variant, other);
+                for (String part : List.of("method", "requirements", "recipes")) if (other.get(part).equals(tag.get(part))) other.remove(part);
+            }
+            other.put("when", IdeaOriginView.needs(service, project, variant));
+            variants.add(other);
+        }
+        tag.put("variants", variants);
+    }
+
+    /** What a step has the team do under a variant, or without any. */
+    private static void course(KnowledgeService service, StageDefinition stage, @javax.annotation.Nullable StageDefinition.Variant variant, CompoundTag tag) {
+        tag.putString("method", variant == null ? stage.method() : variant.method().orElse(stage.method()));
+        ListTag tasks = new ListTag();
+        for (var task : stage.tasks())
+            if (variant == null || !variant.omitTasks().contains(task.requirement().id())) tasks.add(planned(service, task));
+        tag.put("requirements", tasks);
+        tag.put("recipes", IdeaOriginView.ids(variant == null ? stage.completionRecipes() : stage.completionRecipesFor(variant.id())));
+    }
+
+    /** A task as it is defined, with what it has the team observe. */
+    private static CompoundTag planned(KnowledgeService service, StageDefinition.Task task) {
+        CompoundTag tag = requirement(task.requirement());
+        tag.putBoolean("optional", task.optional());
+        tag.putString("method", task.method());
+        tag.put("observed", IdeaOriginView.observed(service, task.requirement()));
+        return tag;
     }
 
     private static List<KnowledgeKey> visibleOrigins(KnowledgeService service, ResearchHistory run, KnowledgeService.ProjectAccessEvaluation evaluation) {
@@ -349,12 +417,14 @@ public final class KnowledgeView {
             CompoundTag row = new CompoundTag(); row.putString("id", rowId);
             row.putBoolean("required", required); row.putBoolean("hidden", hidden);
             if (!hidden) {
-                KnowledgeKey key = evaluation.witnesses().get(name);
+                KnowledgeKey witness = evaluation.witnesses().get(name);
+                // An idea or result is known by name before the team has it; an observation only once a record fits.
+                KnowledgeKey key = witness != null ? witness : c.definition().map(named -> new KnowledgeKey(c.kind(), named.toString())).orElse(null);
                 String title = c.title();
-                if (title.isBlank() && c.definition().isPresent()) title = service.describe(new KnowledgeKey(c.kind(), c.definition().get().toString())).title();
-                row.putString("title", title); row.putString("hint", c.hint()); row.putBoolean("met", key != null);
+                if (title.isBlank() && c.definition().isPresent()) title = service.describe(key).title();
+                row.putString("title", title); row.putString("hint", c.hint()); row.putBoolean("met", witness != null);
                 if (key != null) row.put("key", KnowledgeState.encode(KnowledgeKey.CODEC, key));
-                var icon = KnowledgeIconView.condition(c, key == null ? null : service.describe(key));
+                var icon = KnowledgeIconView.condition(c, witness == null ? null : service.describe(witness));
                 if (icon != null) row.put("icon", icon);
                 row.put("inbox_keys", KnowledgeState.encode(KnowledgeKey.CODEC.listOf(), service.state().inbox().entries().values().stream()
                     .filter(e -> c.matches(e.element())).map(e -> e.element().key()).sorted(Comparator.comparing(Object::toString)).limit(8).toList()));
@@ -650,7 +720,7 @@ public final class KnowledgeView {
      * Every stage of a run in its saved order: done, current, upcoming or skipped. Done stages carry their conclusion
      * and the evidence records they used.
      */
-    private static ListTag stages(KnowledgeService service, ResearchHistory run, com.teammoeg.frostedresearch.knowledge.definition.ProjectDefinition project,
+    private static ListTag stages(KnowledgeService service, ResearchHistory run, ProjectDefinition project,
                                   @javax.annotation.Nullable List<KnowledgeElement> pool) {
         ListTag list = new ListTag();
         var state = run.stageState();
@@ -715,31 +785,61 @@ public final class KnowledgeView {
     private static ListTag entries(KnowledgeService service, Collection<KnowledgeEntry> entries) {
         ListTag list = new ListTag();
         for (KnowledgeEntry entry : entries) {
-            KnowledgeElement element = service.describe(entry.element().key());
-            KnowledgeKey key = element.key();
-            CompoundTag tag = new CompoundTag();
-            tag.put("key", KnowledgeState.encode(KnowledgeKey.CODEC, key));
-            tag.put("element", KnowledgeState.encode(KnowledgeElement.CODEC, element));
-            String title = element.title().isBlank() ? element.observation().map(o -> o.object().toString()).orElse(key.id()) : element.title();
-            tag.putString("title", title);
-            tag.putString("body", element.body());
-            tag.putString("kind", key.kind().name().toLowerCase(Locale.ROOT));
-            var query = service.query(key);
-            tag.putString("status", query.status().name());
-            tag.putBoolean("active", query.active());
-            tag.putString("subtype", element.observation().map(o -> o.type().name().toLowerCase(Locale.ROOT)).orElse(entry.resultType()));
+            CompoundTag tag = element(service, service.describe(entry.element().key()), entry.resultType());
             tag.putString("source", entry.source().mechanism());
             tag.putLong("received_at", entry.source().time());
             tag.putLong("learned_at", entry.learnedAt());
-            String group = element.observation().map(o -> o.type() + ":" + o.object() + ":" + o.value("biome")).orElse(key.id());
-            tag.putString("group", group);
-            // Observations draw what they record on the client; ideas and results carry their definitions' icons.
-            if (key.kind() != KnowledgeKey.Kind.OBSERVATION) {
-                var icon = KnowledgeIconView.of(element);
-                if (icon != null) tag.put("icon", icon);
-            }
             list.add(tag);
         }
         return list;
+    }
+
+    /** Every defined idea and result the team has neither filed nor received, ideas first and each kind by id. */
+    private static ListTag undiscovered(KnowledgeService service) {
+        var definitions = KnowledgeDefinitions.current();
+        ListTag list = new ListTag();
+        java.util.stream.Stream.concat(definitions.ideas().keySet().stream().sorted().map(KnowledgeKey::idea),
+                definitions.results().keySet().stream().sorted().map(KnowledgeKey::result)).forEach(key -> {
+            var query = service.query(key);
+            if (query.inArchive() || query.inInbox()) return;
+            list.add(element(service, service.describe(key), key.kind() == KnowledgeKey.Kind.RESULT ? ResultIcons.type(new ResourceLocation(key.id())) : ""));
+        });
+        return list;
+    }
+
+    /**
+     * 一条知识的内容与状态，不含它是怎么得来的；来件、档案和编辑模式共用。成果附上完整的效果，界面据此画出它解锁的配方、多方块、视野或数值。
+     * <p>
+     * What a piece of knowledge says and how it stands, without how it was obtained; shared by the inbox, the archive
+     * and the edit mode. A result carries its whole effect, from which the journal draws the recipes, multiblocks, views or
+     * numbers it unlocks.
+     *
+     * @param resultType the result's type as recorded with it; empty for other kinds
+     */
+    private static CompoundTag element(KnowledgeService service, KnowledgeElement element, String resultType) {
+        KnowledgeKey key = element.key();
+        CompoundTag tag = new CompoundTag();
+        tag.put("key", KnowledgeState.encode(KnowledgeKey.CODEC, key));
+        tag.put("element", KnowledgeState.encode(KnowledgeElement.CODEC, element));
+        String title = element.title().isBlank() ? element.observation().map(o -> o.object().toString()).orElse(key.id()) : element.title();
+        tag.putString("title", title);
+        tag.putString("body", element.body());
+        tag.putString("kind", key.kind().name().toLowerCase(Locale.ROOT));
+        var query = service.query(key);
+        tag.putString("status", query.status().name());
+        tag.putBoolean("active", query.active());
+        tag.putString("subtype", element.observation().map(o -> o.type().name().toLowerCase(Locale.ROOT)).orElse(resultType));
+        String group = element.observation().map(o -> o.type() + ":" + o.object() + ":" + o.value("biome")).orElse(key.id());
+        tag.putString("group", group);
+        // Observations draw what they record on the client; ideas and results carry their definitions' icons.
+        if (key.kind() != KnowledgeKey.Kind.OBSERVATION) {
+            var icon = KnowledgeIconView.of(element);
+            if (icon != null) tag.put("icon", icon);
+        }
+        if (key.kind() == KnowledgeKey.Kind.RESULT) {
+            var effect = KnowledgeAvailability.result(new ResourceLocation(key.id()));
+            if (effect != null) tag.put("effect", KnowledgeState.encode(ResearchResult.CODEC, effect));
+        }
+        return tag;
     }
 }
