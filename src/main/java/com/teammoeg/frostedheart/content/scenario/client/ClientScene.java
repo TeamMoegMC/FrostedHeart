@@ -141,7 +141,7 @@ public class ClientScene implements IClientScene {
 
 	@Override
 	public void sendContinuePacket(boolean isSkip) {
-		// if(canSkip)
+        if (isSkip && com.teammoeg.frostedheart.content.scenario.client.npc.NpcPlayback.skip()) return;
 		FHNetwork.INSTANCE.send(PacketDistributor.SERVER.noArg(), new C2SScenarioResponsePacket(curTextId,isSkip, 0));
 		status=RunStatus.RUNNING;
 		canSkip=false;

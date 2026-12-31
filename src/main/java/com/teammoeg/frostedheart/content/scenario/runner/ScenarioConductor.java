@@ -242,6 +242,7 @@ public class ScenarioConductor implements NBTSerializable{
 		if(getCurrentAct().name.isAct()) {
 			ActNamespace old=getCurrentAct().name;
 			Act olddata=getCurrentAct();
+            olddata.closeNpc(0);
 			getContext().restoreSnapshot();//Protective against modify varibles without save
 			if(!olddata.getStatus().shouldPause) {//Back to last savepoint unless it is waiting trigger
 				olddata.restoreLocation(getContext());
@@ -422,6 +423,7 @@ public class ScenarioConductor implements NBTSerializable{
 	}
 
 	public void jump(ExecuteTarget executeTarget) {
+        getCurrentAct().closeNpc(0);
 		getCurrentAct().jump(context,executeTarget);
 	}
 	public void queue(ExecuteTarget executeTarget) {

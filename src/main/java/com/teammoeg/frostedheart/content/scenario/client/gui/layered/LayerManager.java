@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.teammoeg.frostedheart.content.scenario.client.ClientScene;
+import com.teammoeg.frostedheart.content.scenario.client.gui.layered.gl.GLEntityContent;
 import com.teammoeg.frostedheart.content.scenario.client.gui.layered.gl.GLLayerContent;
 import com.teammoeg.frostedheart.content.scenario.client.gui.layered.gl.GLShapeContent;
 
@@ -33,6 +34,7 @@ import com.teammoeg.frostedheart.content.scenario.client.gui.layered.gl.GLShapeC
 public class LayerManager extends GLLayerContent {
 	private final Map<String, GLLayerContent> names = new LinkedHashMap<>();
 	private final FadeBuffer fadeBuffer = new FadeBuffer();
+	private final FadeBuffer entityBuffer = new FadeBuffer();
 	private List<GLLayerContent> current = List.of();
 	private List<GLLayerContent> previous = List.of();
 	private TransitionFunction transition;
@@ -68,6 +70,7 @@ public class LayerManager extends GLLayerContent {
 		for (var layer : previous) {
 			if (!current.contains(layer)) layer.close();
 		}
+		if (!previous.isEmpty() && current.stream().noneMatch(GLEntityContent.class::isInstance)) entityBuffer.close();
 		previous = List.of();
 		transition = null;
 	}
@@ -89,6 +92,7 @@ public class LayerManager extends GLLayerContent {
 		current = List.of();
 		names.clear();
 		fadeBuffer.close();
+		entityBuffer.close();
 		if (transitioning) ClientScene.INSTANCE.onTransitionComplete.setFinished();
 	}
 
@@ -115,6 +119,7 @@ public class LayerManager extends GLLayerContent {
 	public void render(RenderParams parent) {
 		if (current.isEmpty() && previous.isEmpty() || width <= 0 || height <= 0) return;
 		var viewport = parent.child(x, y, width, height);
+		viewport.entityBuffer = entityBuffer;
 		viewport.clip(0, 0, RenderParams.WIDTH, RenderParams.HEIGHT);
 		try {
 			renderContents(viewport);

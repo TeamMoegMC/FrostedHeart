@@ -42,7 +42,8 @@ public final class LoadedTownWorld implements LevelReader, AbstractWorld {
         biomeManager = level.getBiomeManager().withDifferentSource(this);
     }
 
-    boolean hasCompleteData() {
+    /** False if any read encountered an unloaded chunk instead of actual terrain. */
+    public boolean hasCompleteData() {
         return complete;
     }
 

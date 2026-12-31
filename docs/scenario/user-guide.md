@@ -1,7 +1,7 @@
 # Scenario 使用指南
 
-> 状态：Partial（源码核对，未做游戏实测）
-> 核对日期：2026-12-22（追踪 HUD、剧情快捷键和画面淡变）
+> 状态为 Partial。已在开发客户端实测七号站的方块交互、演出与生物图层。
+> 2026-12-31 核对上述内容。追踪 HUD、剧情快捷键和画面淡变于 2026-12-22 核对。
 > 范围：阅读剧情、编写文本与选择、控制画面和声音。
 > 核对依据：ScenarioParser、ControlCommands、ActCommand.end、TextualCommands、ClientControl、ObjectiveScreen.hud、ClientScene.hasHudDialogue、ImageScreenDialog、FHKeyHandler。
 
@@ -158,7 +158,7 @@ HUD 剧情的文字显示在聊天栏里。生存模式下聊天栏整体上移�
 
 `example:story.png` 对应资源包里的 `assets/example/textures/gui/story.png`。请替换成实际图片。示例会铺满背景，在右半屏加一层半透明黑色遮罩，并在遮罩上写标题。
 
-每层使用 **2048 × 1152** 的逻辑画布。左上角是 (0, 0)，向右为正 X，向下为正 Y，中心是 (1024, 576)。图片、文字、矩形和线段共用这套坐标。省略图片或矩形的 w、h 时，分别使用画布的全宽、全高。ImageLayer 的 sx/sy/sw/sh 按原图像素截取。showLayer 的 x/y/w/h 按父层比例指定位置和大小，顶层以屏幕为准。画布沿两个方向分别缩放以填满所在区域。
+每层使用 **2048 × 1152** 的逻辑画布。左上角是 (0, 0)，向右为正 X，向下为正 Y，中心是 (1024, 576)。图片、文字、矩形、线段和[生物预览](npc-performance.md)共用这套坐标。省略图片或矩形的 w、h 时，分别使用画布的全宽、全高。ImageLayer 的 sx/sy/sw/sh 按原图像素截取。showLayer 的 x/y/w/h 按父层比例指定位置和大小，顶层以屏幕为准。画布沿两个方向分别缩放以填满所在区域。
 
 TextLayer 和 textElement 的 `resize` 是逻辑行高，默认 9。宽度不足时自动换行，超出文字框的部分会被裁剪。DrawLine 使用起点 sx/sy、终点 dx/dy 和线宽 w，默认线宽 1。FillRect 和 DrawLine 的 `clr` 使用 0xAARRGGBB，最高两位表示透明度。
 
@@ -193,7 +193,7 @@ TextLayer 和 textElement 的 `resize` 是逻辑行高，默认 9。宽度不足
 }
 ```
 
-`scene` 省略时沿用当前脚本，`label` 省略时从指定场景开头执行。至少提供一项。条件支持 `move`（distance，方块）、`interact`、`delay`（ticks）、`advancement`（id）、`quest_ready`（满足前置）、`quest_start`（可积累进度）和 `quest_complete`（quest 为 FTB 十六进制 ID）、`task_complete` 和 `task_team_complete`（另填从 0 起计的 task 序号）。`any` 和 `all` 通过 conditions 嵌套，同一次检查分别要求任一或全部成立。默认交互只在当次检查有效。触发一次后自动移除。
+`scene` 省略时沿用当前脚本，`label` 省略时从指定场景开头执行。至少提供一项。条件支持 `move`（distance，方块）、`interact`、`delay`（ticks）、`advancement`（id）、`quest_ready`（满足前置）、`quest_start`（可积累进度）和 `quest_complete`（quest 为 FTB 十六进制 ID）、`task_complete` 和 `task_team_complete`（另填从 0 起计的 task 序号）。`any` 和 `all` 通过 conditions 嵌套，同一次检查分别要求任一或全部成立。`interact` 可以加 `"block":"minecraft:stone_button"` 过滤右击的方块种类。默认交互只在当次检查有效。触发一次后自动移除。
 
 ### 脚本目录与任务显示
 

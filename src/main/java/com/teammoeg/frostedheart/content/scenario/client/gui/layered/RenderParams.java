@@ -30,7 +30,8 @@ public final class RenderParams {
 	public static final int HEIGHT = 1152;
 
 	public final GuiGraphics graphics;
-	final float partialTicks;
+	public final float partialTicks;
+	FadeBuffer entityBuffer;
 	public final float width, height;
 	public float x, y;
 	public float opacity;
@@ -52,7 +53,15 @@ public final class RenderParams {
 
 	/** Resolve showLayer fractions once, relative to the enclosing viewport. */
 	RenderParams child(float left, float top, float w, float h) {
-		return new RenderParams(graphics, partialTicks, x + left * width, y + top * height, w * width, h * height, opacity);
+		var child = new RenderParams(graphics, partialTicks, x + left * width, y + top * height, w * width, h * height, opacity);
+		child.entityBuffer = entityBuffer;
+		return child;
+	}
+
+	/** Composite the complete model once, without writing its depth into other layers. */
+	public void drawEntity(float alpha, Runnable paint) {
+		entityBuffer.capture(this, true, paint);
+		entityBuffer.overlay(this, alpha * opacity);
 	}
 
 	/** Push a logical canvas rectangle onto Minecraft's intersecting scissor stack. */

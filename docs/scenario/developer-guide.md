@@ -1,7 +1,7 @@
 # Scenario 开发指南
 
-> 状态：Partial（源码核对，未完成运行验证）
-> 核对日期：2026-12-22（`eval`、`emb` 解析契约及图层淡变）
+> 状态为 Partial。剧情演出已做客户端和服务端验证，其他章节以各自记录为准。
+> 核对日期为 2026-12-31。本次核对任务交互、NPC 演出和生物图层，实测范围见[演出手册](npc-performance.md)。
 > 范围：剧情解析、执行、客户端画面、扩展与验证；不包含城镇模拟器。
 > 代码锚点：FHScenario、ScenarioParser、ScenarioExecutor、ScenarioConductor、ScenarioThread、ClientScene。
 
@@ -44,6 +44,14 @@ ScenarioExecutor 注册命令时转小写；参数键不统一转小写。缺失
 
 扩展前直接阅读所属类的参数注解和调用方。新增“等待”必须说明由哪个包或事件恢复，验证断线、关闭屏幕和重进世界的实际结果。
 
+## 任务演出
+
+[脚本示例与参数](npc-performance.md)使用现有 `ScenarioParser` 和 `FHScenario.registerCommand`。加载脚本时，`NpcSyntax` 检查场次、静态引用、块边界、轨道和出口。运行时 `NpcStage` 归当前 `Act` 所有。演出不创建服务端实体，脚本中的短名称只在本场有效。
+
+`PlayerTriggers.Interaction` 的可选 `block` 过滤 `RightClickBlock`。获选条目的 `progress` 保存 `NpcOrigin.KEY`（`npcOrigin`），由 `ObjectiveManager.npcOrigin` 按 `pending` 读取。未点击设备的任务可保存脚格供室内搜索，不能用它满足 `from=trigger`。首个 `@npcPlay` 时 `NpcSite.resolve` 通过 `LoadedTownWorld` 在已加载区块求解物件、站位和路线。存档保留触发来源与剧情恢复位置，临时演员和排程在重入时重建。
+
+`NpcBlock.plan` 根据路长确定动作起止时间。`NpcFlight` 复核在途路线，必要时仅下发剩余动作。`NpcFrame` 带场次 UUID 和递增序号，`NpcPlayback` 播完后以 `NpcFrame.Response` 回执。同步播放或尚未完成的 `@npcWait` 进入 `WAITNETWORK`。异步回执只结清对应块，不解除对白等待。跳过、失败和外部切换都按当前场次清理。
+
 ## 客户端图层与资源
 
 ClientControl.startLayer 将编辑中的 LayerManager 入栈，showLayer 出栈并提交，存在父层时添加为子层，否则设置为主层。必须配对；不要无 startLayer 调用 showLayer。没有 dialog 时多个画面命令直接返回。
@@ -52,11 +60,14 @@ ClientControl.startLayer 将编辑中的 LayerManager 入栈，showLayer 出栈�
 |---|---|
 | TextLayer | n/name、text、x/y/w/h、z、opacity、shadow、resize |
 | ImageLayer | n/name、s、x/y/w/h、sx/sy/sw/sh、z、opacity |
+| EntityLayer | n/name、type、x/y/w/h、yaw、pitch、scale、z、opacity |
 | FillRect | n/name、x/y/w/h、z、clr |
 | DrawLine | n/name、sx/sy、dx/dy、w、z、clr |
 | textElement | n/name、text、x/y/w/h、z、opacity、shadow、resize |
 | showLayer | n/name、trans、t、x/y/w/h、nowait |
 | freeLayer | n/name |
+
+`ClientControl.EntityLayer` 添加 `GLEntityContent`。它为当前客户端世界创建独立的 `LivingEntity`，用注册渲染器绘制，模型只推进动画时钟。`RenderParams.drawEntity` 使用独立深度缓冲合成，保留图层的裁剪和透明度。
 
 showLayer 默认 w/h=1，t<=0 时使用 10 tick。转场名由 `client/gui/layered/Transition` 解析。该方法接收 nowait，但当前实现中未用该参数决定等待。
 

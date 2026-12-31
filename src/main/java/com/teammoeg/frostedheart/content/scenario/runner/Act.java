@@ -19,6 +19,8 @@
 
 package com.teammoeg.frostedheart.content.scenario.runner;
 
+import com.teammoeg.frostedheart.content.scenario.npc.NpcOrigin;
+import com.teammoeg.frostedheart.content.scenario.npc.NpcStage;
 import java.util.LinkedList;
 import java.util.List;
 
@@ -67,6 +69,27 @@ public class Act extends BaseScenarioRunner{
     final int actid;
     ScenarioConductor owner;
     private int requestId;
+    private NpcStage npcStage;
+
+    public NpcOrigin npcOrigin() {
+        return owner != null && name.isObjective() ? owner.objectives.npcOrigin(name.act()) : null;
+    }
+
+    public NpcStage npcStage() { return npcStage; }
+
+    public void startNpc(NpcStage stage) { npcStage = stage; }
+
+    /** Release this reader's cast even when an objective is suspended or cancelled outside the script. */
+    public void closeNpc(int fade) {
+        var stage = npcStage;
+        npcStage = null;
+        if (stage != null) stage.close(fade);
+    }
+
+    @Override public void tickMain(ScenarioContext ctx) {
+        if (npcStage != null) npcStage.tick();
+        super.tickMain(ctx);
+    }
 
     @Override
     public int responseId() { return requestId; }
@@ -275,6 +298,7 @@ public class Act extends BaseScenarioRunner{
 	public void setStatus(RunStatus status) {
 		//if(!name.isAct()&&status==RunStatus.RUNNING)
 		//	new Exception().printStackTrace();
+        if (status.shouldPause) closeNpc(0);
 		super.setStatus(status);
         if (owner == null) return;
         if (requestId != 0) owner.cancelRequest(requestId);

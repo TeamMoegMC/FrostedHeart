@@ -59,6 +59,9 @@ public interface IClientControlCommand {
 
 	void ImageLayer(IClientScene runner, String name, String path, Rect drect, Rect srect, int z, Float opacity);
 
+	/** Draw a client-only living entity in a named, clipped canvas rectangle. */
+	void EntityLayer(IClientScene runner, String name, String type, Rect rect, int z, float yaw, float pitch, Float scale, Float opacity);
+
 	void FillRect(IClientScene runner, String name, Rect rect, int z, int color);
 
 	void DrawLine(IClientScene runner, String name, Point start, Point end, int w, int z, int color);

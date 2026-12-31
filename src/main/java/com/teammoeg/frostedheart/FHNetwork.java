@@ -143,6 +143,8 @@ public class FHNetwork extends CBaseNetwork {
         registerMessage("scenario_send_cookie", C2SScenarioCookies.class);
         registerMessage("scenario_render_status",C2SRenderingStatusMessage.class);
         registerMessage("scenario_wait_render",S2CWaitTransMessage.class);
+        registerMessage("scenario_npc_frame", com.teammoeg.frostedheart.content.scenario.npc.NpcFrame.class);
+        registerMessage("scenario_npc_response", com.teammoeg.frostedheart.content.scenario.npc.NpcFrame.Response.class);
         
 
         // Heat Messages

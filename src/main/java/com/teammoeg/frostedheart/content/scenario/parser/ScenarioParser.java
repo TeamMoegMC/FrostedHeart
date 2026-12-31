@@ -194,6 +194,7 @@ public class ScenarioParser {
         if(macro!=0) {
         	result.state().generateException("Unclosed Macro");
         }
+        NpcSyntax.check(nodes, labels);
         List<Node> retlist=new ArrayList<>(nodes);
         return new Scenario(name,retlist,labels);
     }

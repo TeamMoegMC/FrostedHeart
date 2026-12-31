@@ -5,6 +5,7 @@ import com.teammoeg.chorda.CompatModule;
 import com.teammoeg.chorda.dataholders.team.CTeamDataManager;
 import com.teammoeg.frostedheart.bootstrap.common.FHSpecialDataTypes;
 import com.teammoeg.frostedheart.content.scenario.FHScenario;
+import com.teammoeg.frostedheart.content.scenario.npc.NpcOrigin;
 import com.teammoeg.frostedheart.FHNetwork;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.content.scenario.runner.*;
@@ -33,6 +34,7 @@ public final class ObjectiveManager {
     private TeamObjectives team;
     private int teamGeneration;
     private boolean teamInteraction;
+    private List<NpcOrigin> blockHits = List.of(), teamBlockHits = List.of();
 
     private ServerPlayer player() { return (ServerPlayer) conductor.getContext().player(); }
     private String member() { return player().getStringUUID(); }
@@ -137,8 +139,22 @@ public final class ObjectiveManager {
         team.forgetOffline(player.getUUID());
         if (player.serverLevel().getServer().isRunning()) team.leave(player.getStringUUID());
     }
-    public void interact() {
+    /** Only the winning edge supplies a location. Other tasks and later clicks cannot replace it. */
+    public NpcOrigin npcOrigin(String id) {
+        var task = running.get(id);
+        if (task == null || !task.state.contains("pending")) return null;
+        var progress = task.state.getCompound("progress").getCompound(task.state.getString("pending"));
+        return NpcOrigin.load(progress);
+    }
+
+    public void interact() { interact(null); }
+
+    public void interact(NpcOrigin hit) {
         interacted = true;
+        if (hit != null) {
+            if (blockHits.isEmpty()) blockHits = new ArrayList<>();
+            if (!blockHits.contains(hit)) blockHits.add(hit);
+        }
         interactionOwner = tracked == null ? null : tracked.def.id();
     }
 
@@ -158,6 +174,7 @@ public final class ObjectiveManager {
         data = saved.copy();
         team = null;
         teamInteraction = false;
+        teamBlockHits = blockHits = List.of();
         tracked = null;
         interactionOwner = null;
         interacted = false;
@@ -228,6 +245,8 @@ public final class ObjectiveManager {
         newlyVisible = null;
         for (var instance : running.values()) if (!instance.def.team()) instance.tick(player);
         teamInteraction = interacted;
+        teamBlockHits = blockHits;
+        blockHits = List.of();
         interacted = false;
         interactionOwner = null;
         // Only an unlock in this pass may fill an empty tracker. Loading an existing stage is not an unlock.
@@ -419,7 +438,10 @@ public final class ObjectiveManager {
             }
             if (winner != null || locked && task.state.contains("stage")) invalidateTeam(online, id);
         }
-        for (var manager : online.values()) manager.teamInteraction = false;
+        for (var manager : online.values()) {
+            manager.teamInteraction = false;
+            manager.teamBlockHits = List.of();
+        }
 
         // A single FIFO owns the foreground. Never restore individual tracking between queued segments.
         String id;
@@ -823,6 +845,7 @@ public final class ObjectiveManager {
         void markHit(CompoundTag info) {
             info.putBoolean("hit", true);
             info.putInt("hitAt", elapsed());
+            if (!info.contains(NpcOrigin.KEY) && player() != null) NpcOrigin.atPlayer(player()).save(info);
         }
 
         /** Re-arm one trigger without restarting other clocks in this stage. */
@@ -922,7 +945,7 @@ public final class ObjectiveManager {
             boolean actions = def.team() || locked || this == tracked;
             var sample = new PlayerTriggers.Sample(player, actions ? origin(player) : player.position(), elapsed(),
                     def.team() ? teamInteraction : locked ? interacted : def.id().equals(interactionOwner),
-                    conductor.getContext().getVarData().getExecutionData().getCompound("flags"), actions, team, def.team());
+                    conductor.getContext().getVarData().getExecutionData().getCompound("flags"), actions, team, def.team(), def.team() ? teamBlockHits : blockHits);
             if (locked) {
                 if (bound.computeIfAbsent("", key -> def.visible().bind(progress(key))).matches(sample)) {
                     enter(def.initial());
@@ -943,7 +966,7 @@ public final class ObjectiveManager {
                         if (def.team() && info.contains("origins") && !origin.contains("x")) setOrigin(origin, player);
                         var base = origin.contains("x") ? readOrigin(origin) : sample.origin();
                         input = new PlayerTriggers.Sample(player, base, triggerElapsed(info),
-                                sample.interacted(), sample.flags(), actions, team, def.team());
+                                sample.interacted(), sample.flags(), actions, team, def.team(), sample.blockHits());
                     }
                     if (bound.computeIfAbsent(edge.id(), key -> edge.condition().bind(info)).matches(input))
                         markHit(info);

@@ -1,0 +1,22 @@
+{
+  "name": "七号站的回铃",
+  "initial": "check",
+  "stages": {
+    "check": {
+      "description": "右击石按钮",
+      "triggers": [
+        {
+          "id": "key",
+          "name": "按下电键",
+          "condition": {
+            "type": "interact",
+            "block": "minecraft:stone_button"
+          },
+          "script": "npc/lineman#dispatch",
+          "next": "$resume",
+          "once": false
+        }
+      ]
+    }
+  }
+}

@@ -14,7 +14,7 @@ import net.minecraft.client.renderer.GameRenderer;
 import org.lwjgl.opengl.GL30;
 
 /**
- * One scratch target per layer manager, allocated only for compound fades.
+ * A reusable scratch target for a compound fade or an isolated 3D drawing pass.
  * Copying the parent backdrop before drawing the old picture also handles partial
  * viewports and nested fades without sampling the framebuffer being written.
  */
@@ -24,18 +24,27 @@ class FadeBuffer implements AutoCloseable {
 
 	/** Render the old endpoint at normal opacity, leaving the parent's color untouched. */
 	void capture(RenderParams params, List<GLLayerContent> previous) {
+		capture(params, false, () -> LayerManager.draw(previous, params));
+	}
+
+	/** A model needs private depth even when the parent is itself a depthless fade target. */
+	void capture(RenderParams params, boolean depth, Runnable paint) {
 		params.graphics.flush();
 		int draw = GL30.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
 		int read = GL30.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
 		var main = Minecraft.getInstance().getMainRenderTarget();
 		int width = main.width, height = main.height;
 		try {
-			if (target == null) target = new TextureTarget(width, height, false, Minecraft.ON_OSX);
+			if (target == null) target = new TextureTarget(width, height, depth, Minecraft.ON_OSX);
 			else if (target.width != width || target.height != height) target.resize(width, height, Minecraft.ON_OSX);
 			target.bindWrite(false);
 			GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, draw);
 			GL30.glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL30.GL_COLOR_BUFFER_BIT, GL30.GL_NEAREST);
-			LayerManager.draw(previous, params);
+			if (depth) {
+				RenderSystem.depthMask(true);
+				GL30.glClear(GL30.GL_DEPTH_BUFFER_BIT);
+			}
+			paint.run();
 			params.graphics.flush();
 			// The RGB already includes the backdrop. Only the fade weight should affect the mix.
 			RenderSystem.colorMask(false, false, false, true);

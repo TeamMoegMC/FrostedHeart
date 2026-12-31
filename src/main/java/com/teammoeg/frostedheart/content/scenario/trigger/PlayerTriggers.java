@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import net.minecraft.nbt.CompoundTag;
+import com.teammoeg.frostedheart.content.scenario.npc.NpcOrigin;
 import com.teammoeg.frostedheart.content.scenario.objectives.ObjectiveRegistry;
 import com.teammoeg.frostedheart.content.scenario.objectives.TeamObjectives;
 import net.minecraftforge.fml.loading.FMLPaths;
@@ -49,7 +50,12 @@ public final class PlayerTriggers extends SimpleJsonResourceReloadListener {
     /** Read-only snapshot for objective lists. Rendering never evaluates a condition. */
     public record Display(ResourceLocation id, String name, Optional<String> progress) {}
     public record Sample(ServerPlayer player, Vec3 origin, int elapsed, boolean interacted,
-                         CompoundTag flags, boolean actionsEnabled, TeamObjectives team, boolean teamTask) {
+                         CompoundTag flags, boolean actionsEnabled, TeamObjectives team, boolean teamTask,
+                         List<NpcOrigin> blockHits) {
+        public Sample(ServerPlayer player, Vec3 origin, int elapsed, boolean interacted, CompoundTag flags,
+                      boolean actionsEnabled, TeamObjectives team, boolean teamTask) {
+            this(player, origin, elapsed, interacted, flags, actionsEnabled, team, teamTask, List.of());
+        }
         public Sample(ServerPlayer player, Vec3 origin, int elapsed, boolean interacted, CompoundTag flags, boolean actionsEnabled) {
             this(player, origin, elapsed, interacted, flags, actionsEnabled, null, false);
         }
@@ -86,6 +92,22 @@ public final class PlayerTriggers extends SimpleJsonResourceReloadListener {
         }
     }
 
+    /** A filtered interaction only consumes an actual block click. Bind the hit to this condition's progress. */
+    public record Interaction(ResourceLocation block) implements Condition {
+        private boolean match(Sample sample, CompoundTag progress) {
+            if (!sample.actionsEnabled() || !sample.interacted()) return false;
+            for (var hit : sample.blockHits()) {
+                if (block != null && !block.equals(hit.block())) continue;
+                if (progress != null) hit.save(progress);
+                return true;
+            }
+            if (progress != null) progress.remove(NpcOrigin.KEY);
+            return block == null;
+        }
+        @Override public boolean matches(Sample sample) { return match(sample, null); }
+        @Override public Condition bind(CompoundTag state) { return sample -> match(sample, state); }
+    }
+
     public record Group(List<Condition> children, int required, boolean accumulate) implements Condition {
         @Override public boolean matches(Sample sample) {
             return evaluate(children, sample, null, null);
@@ -111,9 +133,15 @@ public final class PlayerTriggers extends SimpleJsonResourceReloadListener {
 
         private boolean evaluate(List<Condition> conditions, Sample sample, BitSet completed, CompoundTag state) {
             int count = 0;
+            if (state != null) state.remove(NpcOrigin.KEY);
             for (int i = 0; i < conditions.size(); i++) {
                 boolean hit = (completed != null && completed.get(i)) || conditions.get(i).matches(sample);
-                if (state != null) state.getCompound("child" + i).putBoolean("hit", hit);
+                if (state != null) {
+                    var child = state.getCompound("child" + i);
+                    child.putBoolean("hit", hit);
+                    if (hit && child.contains(NpcOrigin.KEY) && !state.contains(NpcOrigin.KEY))
+                        state.put(NpcOrigin.KEY, child.getCompound(NpcOrigin.KEY).copy());
+                }
                 if (hit) {
                     if (completed != null) completed.set(i);
                     count++;
@@ -252,7 +280,7 @@ public final class PlayerTriggers extends SimpleJsonResourceReloadListener {
                     return actual == expected;
                 };
             }
-            case "interact" -> sample -> sample.actionsEnabled() && sample.interacted();
+            case "interact" -> new Interaction(obj.has("block") ? new ResourceLocation(GsonHelper.getAsString(obj, "block")) : null);
             case "move" -> {
                 double distance = GsonHelper.getAsFloat(obj, "distance", 0.5f);
                 if (distance < 0) throw new JsonParseException("Negative distance");
@@ -345,6 +373,7 @@ public final class PlayerTriggers extends SimpleJsonResourceReloadListener {
         private final Map<Object, Entry> entries = new LinkedHashMap<>();
         private int clock;
         private boolean interacted;
+        private List<NpcOrigin> blockHits = List.of();
 
         private void cancelFlag(TeamObjectives team, String name) {
             entries.keySet().removeIf(key -> key instanceof Subscription s && s.team == team && s.flag.equals(name));
@@ -359,11 +388,20 @@ public final class PlayerTriggers extends SimpleJsonResourceReloadListener {
                     .map(e -> e.definition.display(player, e.origin, clock - e.start)).toList();
         }
 
-        public void interact() { interacted = true; }
+        public void interact() { interact(null); }
+        private void interact(NpcOrigin hit) {
+            interacted = true;
+            if (hit != null) {
+                if (blockHits.isEmpty()) blockHits = new ArrayList<>();
+                if (!blockHits.contains(hit)) blockHits.add(hit);
+            }
+        }
 
         public void tick(ServerPlayer player) {
             clock++;
             boolean interaction = interacted;
+            var hits = blockHits;
+            blockHits = List.of();
             interacted = false;
             List<Entry> fired = null;
             for (var it = entries.entrySet().iterator(); it.hasNext();) {
@@ -371,7 +409,7 @@ public final class PlayerTriggers extends SimpleJsonResourceReloadListener {
                 Entry entry = subscription.getValue();
                 var team = subscription.getKey() instanceof Subscription s ? s.team : null;
                 if (!entry.condition.matches(new Sample(player, entry.origin, clock - entry.start, interaction,
-                        null, true, team, team != null))) continue;
+                        null, true, team, team != null, hits))) continue;
                 it.remove();
                 if (fired == null) fired = new ArrayList<>();
                 fired.add(entry);
@@ -393,10 +431,13 @@ public final class PlayerTriggers extends SimpleJsonResourceReloadListener {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void interact(PlayerInteractEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            NpcOrigin hit = event instanceof PlayerInteractEvent.RightClickBlock click
+                    && click.getUseBlock() != net.minecraftforge.eventbus.api.Event.Result.DENY
+                    ? NpcOrigin.capture(player, click) : null;
             Session session = sessions.get(player);
-            if (session != null) session.interact();
+            if (session != null) session.interact(hit);
             var owner = com.teammoeg.frostedheart.content.scenario.FHScenario.getNullable(player);
-            if (owner != null) owner.objectives.interact();
+            if (owner != null) owner.objectives.interact(hit);
         }
     }
 

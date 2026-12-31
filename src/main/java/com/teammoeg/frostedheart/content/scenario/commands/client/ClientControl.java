@@ -39,6 +39,7 @@ import com.teammoeg.frostedheart.content.scenario.client.dialog.HUDDialog;
 import com.teammoeg.frostedheart.content.scenario.client.dialog.ImageScreenDialog;
 import com.teammoeg.frostedheart.content.scenario.client.gui.layered.LayerManager;
 import com.teammoeg.frostedheart.content.scenario.client.gui.layered.Transition;
+import com.teammoeg.frostedheart.content.scenario.client.gui.layered.gl.GLEntityContent;
 import com.teammoeg.frostedheart.content.scenario.client.gui.layered.gl.GLImageContent;
 import com.teammoeg.frostedheart.content.scenario.client.gui.layered.gl.GLShapeContent;
 import com.teammoeg.frostedheart.content.scenario.client.gui.layered.gl.GLTextContent;
@@ -68,6 +69,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.Music;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.common.util.Lazy;
 
@@ -244,6 +246,20 @@ public class ClientControl implements IClientControlCommand {
 			opacity=1f;
 		ResourceLocation ip=FHScenarioClient.getPathOf(new ResourceLocation(path), "textures/gui/");
 		ClientScene.INSTANCE.layers.peekLast().addLayer(name, new GLImageContent(ip, drect, srect, z, opacity));
+	}
+	@Override
+	public void EntityLayer(IClientScene runner, @Param("n") @Param("name") String name, @Param("type") String type,
+			@Param("") Rect rect, @Param("z") int z, @Param("yaw") float yaw, @Param("pitch") float pitch,
+			@Param("scale") Float scale, @Param("opacity") Float opacity) {
+		var layers = ClientScene.INSTANCE.layers.peekLast();
+		if (ClientScene.INSTANCE.dialog == null || layers == null) return;
+		var entityType = type == null ? null : EntityType.byString(type).orElse(null);
+		if (entityType == null) {
+			FHMain.LOGGER.warn("Unknown scenario entity type {}", type);
+			return;
+		}
+		layers.addLayer(name, new GLEntityContent(entityType, rect, z, yaw, pitch,
+				scale == null ? 1 : scale, opacity == null ? 1 : opacity));
 	}
 	@Override
 	public void TextLayer(IClientScene runner,@Param("n")@Param("name")String name,@Param("text")String text,@Param("")Rect rect,@Param("z")int z,@Param("opacity")Float opacity,@Param("shadow")int shadow,@Param("resize")int resize) {

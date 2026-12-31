@@ -1,6 +1,6 @@
 # Scenario Cookbook · 剧情任务创作手册
 
-> 版本　Current · 2026-12-22 核对单参数表达式和 `LayerManager` 整幅画面淡变，手册示例未经游戏实测。
+> 版本　Current · 2026-12-31 补充方块交互筛选与生物图层。七号站示例已在开发客户端验证，其他示例未逐一实测。
 >
 > 范围　Frosted Heart 的个人任务、团队剧情、KS 语言、演出与 FTB Quests 联动。`Scripts/town_scenarios` 属于独立的城镇模拟系统。
 >
@@ -551,7 +551,7 @@ FTBQ 进度属于队伍，绑定个人任务也可能使队友的对应任务完
 | --- | --- |
 | `{"type":"delay","ticks":60}` | 本轮已过至少 60 个服务端 tick。填正整数，正常 20 tick 约 1 秒 |
 | `{"type":"move","distance":6}` | 当前位置到起点的三维直线距离**严格大于** 6 格。默认 0.5，允许 0，不能为负 |
-| `{"type":"interact"}` | 本轮服务端收到了玩家的 `PlayerInteractEvent`。右键方块是方便的触发方式，其他交互也可能命中。没有指定方块、物品、左右键或坐标的过滤字段 |
+| `{"type":"interact"}` | 本轮服务端收到玩家的 `PlayerInteractEvent`，包括一般交互。加上可选的 `"block":"minecraft:stone_button"` 后只接受该方块的右击。任务可用 `@npcPoint id=key from=trigger` 绑定实际点击的方块，见[七号站的回铃](npc-performance.md)。 |
 | `{"type":"flag","name":"lantern_signal_sent"}` | 个人任务检查个人或团队任一为真。团队任务只检查团队。加 `"value":false` 对最终判定取反 |
 | `{"type":"flag","scope":"personal","name":"ready"}` | 只检查当前采样队员。换成 `"team"` 只查团队 |
 | `{"type":"flag","scope":"count","name":"ready","min":2}` | 当前队伍中至少两人有该个人标记，包括离线成员。`min` 默认 1 |
@@ -927,6 +927,7 @@ for (let i = 0; i < ticket.rows.length; i++) {
 | --- | --- | --- |
 | `startLayer` | `[n=层名]` | 最外层取当前主画布。嵌套时按名字取子层，不存在则新建 |
 | `ImageLayer` | `n s x y w h sx sy sw sh z opacity` | `s` 为图片资源。默认取整张原图，目标铺满画布 |
+| `EntityLayer` | `n type x y w h yaw pitch scale z opacity` | `type` 为生物注册名。按矩形适配默认模型，同名替换，`freeLayer` 移除。见[狼与牛的示例](npc-performance.md#在对白里展示生物)。 |
 | `TextLayer` | `n text x y w h z opacity shadow resize` | 整数文本框，`resize` 默认 9，`shadow=1` 开阴影 |
 | `textElement` | 与 `TextLayer` 相同 | 接受小数坐标，宽或高传 0 时沿用画布相应尺寸 |
 | `FillRect` | `n x y w h z clr` | 填充矩形，颜色写 `0xAARRGGBB`，漏写颜色会透明 |

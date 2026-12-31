@@ -212,6 +212,7 @@ public class FHScenario {
 		}*/
 		register(TextualCommands.class);
         registerCommand("choice", FHScenario::choice);
+        com.teammoeg.frostedheart.content.scenario.npc.NpcStage.register();
 		register(ControlCommands.class);
 		if(CompatModule.isFTBQLoaded())
 			register(FTBQCommands.class);
