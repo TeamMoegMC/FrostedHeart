@@ -130,11 +130,10 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
         return PAD_X + LIST_W + SPINE_GAP / 2;
     }
 
-    /** Experiments the team still needs at a table, from the visible snapshot; the table's own target leads the list. */
+    /** Experiments the team still needs at a table, from the visible snapshot; use the opening site's ready tasks first. */
     private void reloadOptions() {
         serial = KnowledgeClientState.serial();
         var data = new KnowledgeJournalData(KnowledgeClientState.snapshot());
-        var table = table();
         List<Option> list = new ArrayList<>();
         for (var run : data.runs) {
             if (run.open()) {
@@ -160,8 +159,7 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
                 }
             }
         }
-        String boundRun = table.run() == null ? "" : table.run().toString();
-        list.sort((a, b) -> Boolean.compare(b.is(boundRun, table.requirement()), a.is(boundRun, table.requirement())));
+        list.sort(java.util.Comparator.comparingInt(option -> menu.priority(option.run(), option.requirement())));
         Option previous = options.isEmpty() ? null : options.get(Math.floorMod(viewed, options.size()));
         options = List.copyOf(list);
         viewed = 0;
@@ -408,8 +406,8 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
             case IDLE -> t("header.idle");
             case PREPARING -> t("header.preparing");
             case RUNNING -> {
-                Option bound = options.isEmpty() ? null : options.get(0);
-                if (bound != null && bound.fieldTrial() && bound.is(String.valueOf(table.run()), table.requirement()))
+                Option bound = options.stream().filter(o -> o.is(String.valueOf(table.run()), table.requirement())).findFirst().orElse(null);
+                if (bound != null && bound.fieldTrial())
                     yield FieldTrialPage.text("progress", bound.done(), bound.count());
                 yield t("header.running", Math.round(ExperimentTableViewPresenter.share(table.progressAt(time()), table.duration()) * 100));
             }

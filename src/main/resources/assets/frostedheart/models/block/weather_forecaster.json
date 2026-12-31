@@ -1,5 +1,5 @@
 {
-  "parent": "frostedheart:block/temperature_sensor",
+  "parent": "frostedheart:block/directional_temperature_sensor",
   "textures": {
     "copper": "minecraft:block/oxidized_copper",
     "iron": "minecraft:block/lapis_block"

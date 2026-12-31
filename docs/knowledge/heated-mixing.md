@@ -12,7 +12,7 @@
 3. 把烈焰人燃烧室放在工作盆正下方，手持燃料右键添入。用动力搅拌器混合 4 个耐火黏土球、1 份氧化镁粉和 1 份生石灰，得到 2 块高耐火砖。燃烧室没有燃料时，动力搅拌器不会工作。
 4. 检视一块 `frostedheart:high_refractory_brick`。来源不限，普通耐火砖不算。回绘图台定稿，队伍永久取得「烈焰人燃烧室设计」。
 
-所有需要加热的搅拌配方都靠这台设备，例如树脂、乳胶和硫化橡胶。这些配方本身不设研究门槛。烈焰人燃烧室设计也是[炼钢坩埚](power-and-steel.md#炼钢坩埚)和[电路底板](circuits-and-electrolysis.md#电路底板)的前置。[项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/heated_mixing.json) · [联络](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/links/heated_mixing.json) · [燃烧室配方](../../../TheWinterRescue/kubejs/server_scripts/src/recipes_types/create/mechanical_crafting.js)
+所有需要加热的搅拌配方都靠这台设备，例如树脂、乳胶和硫化橡胶。这些配方本身不设研究门槛，但学会设计之前，JEI 里只画出它们的原料和产物，不写要加热，见[显示与衔接](heating-basin.md#显示与衔接)。烈焰人燃烧室设计也是[炼钢坩埚](power-and-steel.md#炼钢坩埚)和[电路底板](circuits-and-electrolysis.md#电路底板)的前置。[项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/heated_mixing.json) · [联络](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/links/heated_mixing.json) · [燃烧室配方](../../../TheWinterRescue/kubejs/server_scripts/src/recipes_types/create/mechanical_crafting.js)
 
 ## 氧化镁粉
 
@@ -37,7 +37,7 @@
 
 ## 旧研究
 
-旧「加热处理」`heating_basin` 的配方效果 `687b592d2b5c41df` 承接为烈焰人燃烧室设计。只投入过材料或点数的队伍获得想法，已完成的队伍保留完成资格。旧「钢铁冶炼」`crucible` 已由[炼钢坩埚](power-and-steel.md#旧研究)接替。
+旧「加热处理」`heating_basin` 的配方效果 `687b592d2b5c41df` 承接为烈焰人燃烧室设计。只投入过材料或点数的队伍获得想法，已完成的队伍保留完成资格。[加热处理](heating-basin.md)是接替同一项旧研究的另一版，整合包里只能留一版，见[两版接替](../research/legacy-content-disposition.md#加热工作盆的两版接替)。旧「钢铁冶炼」`crucible` 已由[炼钢坩埚](power-and-steel.md#旧研究)接替。
 
 ## 自动检查
 

@@ -1,40 +1,23 @@
 {
-  "variants": {
-    "slot=0": {
-      "model": "frostedheart:block/assembly/corner"
-    },
-    "slot=1": {
-      "model": "frostedheart:block/assembly/edge"
-    },
-    "slot=2": {
-      "model": "frostedheart:block/assembly/corner",
-      "y": 90
-    },
-    "slot=3": {
-      "model": "frostedheart:block/assembly/edge",
-      "y": 270
-    },
-    "slot=4": {
-      "model": "frostedheart:block/assembly/clamp"
-    },
-    "slot=5": {
-      "model": "frostedheart:block/assembly/edge",
-      "y": 90
-    },
-    "slot=6": {
-      "model": "frostedheart:block/assembly/corner",
-      "y": 270
-    },
-    "slot=7": {
-      "model": "frostedheart:block/assembly/edge",
-      "y": 180
-    },
-    "slot=8": {
-      "model": "frostedheart:block/assembly/corner",
-      "y": 180
-    },
-    "slot=9": {
-      "model": "frostedheart:block/assembly/item"
-    }
-  }
+  "multipart": [
+    {"when": {"slot": "0"}, "apply": {"model": "frostedheart:block/assembly/corner"}},
+    {"when": {"slot": "0"}, "apply": {"model": "frostedheart:block/assembly/top_0"}},
+    {"when": {"slot": "1"}, "apply": {"model": "frostedheart:block/assembly/edge"}},
+    {"when": {"slot": "1"}, "apply": {"model": "frostedheart:block/assembly/top_1"}},
+    {"when": {"slot": "2"}, "apply": {"model": "frostedheart:block/assembly/corner", "y": 90}},
+    {"when": {"slot": "2"}, "apply": {"model": "frostedheart:block/assembly/top_2"}},
+    {"when": {"slot": "3"}, "apply": {"model": "frostedheart:block/assembly/edge", "y": 270}},
+    {"when": {"slot": "3"}, "apply": {"model": "frostedheart:block/assembly/top_3"}},
+    {"when": {"slot": "4"}, "apply": {"model": "frostedheart:block/assembly/clamp"}},
+    {"when": {"slot": "4"}, "apply": {"model": "frostedheart:block/assembly/top_4"}},
+    {"when": {"slot": "5"}, "apply": {"model": "frostedheart:block/assembly/edge", "y": 90}},
+    {"when": {"slot": "5"}, "apply": {"model": "frostedheart:block/assembly/top_5"}},
+    {"when": {"slot": "6"}, "apply": {"model": "frostedheart:block/assembly/corner", "y": 270}},
+    {"when": {"slot": "6"}, "apply": {"model": "frostedheart:block/assembly/top_6"}},
+    {"when": {"slot": "7"}, "apply": {"model": "frostedheart:block/assembly/edge", "y": 180}},
+    {"when": {"slot": "7"}, "apply": {"model": "frostedheart:block/assembly/top_7"}},
+    {"when": {"slot": "8"}, "apply": {"model": "frostedheart:block/assembly/corner", "y": 180}},
+    {"when": {"slot": "8"}, "apply": {"model": "frostedheart:block/assembly/top_8"}},
+    {"when": {"slot": "9"}, "apply": {"model": "frostedheart:block/assembly/item"}}
+  ]
 }

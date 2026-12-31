@@ -8,7 +8,7 @@ import com.simibubi.create.content.kinetics.crank.HandCrankBlock;
 import com.simibubi.create.content.kinetics.crank.HandCrankBlockEntity;
 import com.simibubi.create.content.kinetics.simpleRelays.CogWheelBlock;
 import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
-import com.teammoeg.frostedheart.content.climate.block.sensor.TemperatureSensorBlock;
+import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedresearch.FRContents;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeService;
 import com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement;
@@ -60,7 +60,7 @@ final class ResearchRig {
         Block block = expected.getBlock();
         if (!actual.is(block)) return false;
         // The valve toggles, and sensor orientation and redstone output do not affect its reading.
-        if (block instanceof TrialExchangerBlock || block instanceof TemperatureSensorBlock) return true;
+        if (block instanceof TrialExchangerBlock || block == FHBlocks.TEMPERATURE_SENSOR.get()) return true;
         if (block instanceof PumpBlock)
             return actual.getValue(PumpBlock.FACING).getAxis() == expected.getValue(PumpBlock.FACING).getAxis()
                     && actual.getValue(BlockStateProperties.WATERLOGGED) == expected.getValue(BlockStateProperties.WATERLOGGED);

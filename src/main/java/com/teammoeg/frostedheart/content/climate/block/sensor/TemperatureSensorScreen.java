@@ -51,7 +51,7 @@ public class TemperatureSensorScreen extends AbstractContainerScreen<Temperature
                 .tooltip(Tooltip.create(text("apply"))).build());
         draggingTime = false;
         displayedSource = null;
-        if (!menu.isForecast()) source = addRenderableWidget(Button.builder(Component.empty(), button -> menu.toggleSource())
+        if (menu.canSelectSource()) source = addRenderableWidget(Button.builder(Component.empty(), button -> menu.toggleSource())
                 .bounds(leftPos + 12, topPos + 29, 20, 20).build());
         displayedInversion = null;
         mode = addRenderableWidget(Button.builder(Component.empty(), button -> menu.toggleInverted())
@@ -152,7 +152,7 @@ public class TemperatureSensorScreen extends AbstractContainerScreen<Temperature
 
     private void updateModePresentation() {
         boolean block = menu.measuresBlock();
-        if (!menu.isForecast() && (displayedSource == null || displayedSource != block)) {
+        if (source != null && (displayedSource == null || displayedSource != block)) {
             displayedSource = block;
             source.setTooltip(Tooltip.create(text(block ? "block_mode" : "air_mode")));
         }

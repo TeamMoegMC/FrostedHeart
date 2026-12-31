@@ -20,6 +20,7 @@
 package com.teammoeg.frostedresearch.compat;
 
 import com.teammoeg.frostedresearch.FRMain;
+import com.teammoeg.frostedresearch.knowledge.experiment.BasinHeating;
 import com.teammoeg.frostedresearch.api.ClientKnowledgeDataAPI;
 import com.teammoeg.frostedresearch.knowledge.client.LockedRecipeIndex;
 import mezz.jei.api.IModPlugin;
@@ -38,7 +39,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
-import net.minecraft.world.item.crafting.RecipeManager;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
@@ -49,17 +49,26 @@ public class JEICompat implements IModPlugin {
 
     public static IJeiRuntime jei;
 
-    /**
-     * JEI may wrap or replace the recipe objects supplied by Minecraft. Keep the
-     * actual JEI registrations indexed by the stable recipe id instead of relying
-     * on object identity when access changes at runtime.
-     */
-    private static final Map<ResourceLocation, List<RegisteredRecipe>> registeredRecipes = new LinkedHashMap<>();
+    private static Set<ResourceLocation> lockedRecipeIds = Set.of();
+    private static boolean basinHeatConcealed;
 
+    /**
+     * What JEI registered, by recipe id and with everything hidden, for {@link #layout}: JEI may wrap or replace the
+     * recipe objects Minecraft has. Built when a journal page first draws a recipe, dropped with the runtime.
+     */
+    private static final Map<ResourceLocation, List<RegisteredRecipe>> registeredRecipes = new HashMap<>();
 
     public static Map<ResourceLocation, Recipe<?>> overrides = new HashMap<>();
 
-    private static Map<ResourceLocation, Recipe<?>> lastManagedRecipes = new LinkedHashMap<>();
+    /** Immutable research lock set for JEI lookups. Its identity changes only when permissions change. */
+    public static Set<ResourceLocation> lockedRecipeIds() {
+        return lockedRecipeIds;
+    }
+
+    /** Current team knowledge for the live heat hint, including layouts held by JEI bookmarks. */
+    public static boolean isBasinHeatConcealed() {
+        return basinHeatConcealed;
+    }
 
     /**
      * One notice in {@link LockedRecipeCategory} per output that has ever had locked recipes in this runtime. JEI cannot
@@ -73,8 +82,9 @@ public class JEICompat implements IModPlugin {
     public static void resetRuntime() {
         man = null;
         jei = null;
+        lockedRecipeIds = Set.of();
+        basinHeatConcealed = false;
         registeredRecipes.clear();
-        lastManagedRecipes.clear();
         notices.clear();
         shownNotices.clear();
         noticeRuntime = null;
@@ -98,17 +108,14 @@ public class JEICompat implements IModPlugin {
         if (man == null)
             return;
 
-        Map<ResourceLocation, Recipe<?>> currentManagedRecipes = managedRecipesById();
-        Map<ResourceLocation, Recipe<?>> recipesToRefresh = new LinkedHashMap<>(lastManagedRecipes);
-        recipesToRefresh.putAll(currentManagedRecipes);
-        for (Recipe<?> i : recipesToRefresh.values()) {
-            boolean currentlyManaged = currentManagedRecipes.containsKey(i.getId());
-            boolean locked = currentlyManaged && !ClientKnowledgeDataAPI.technologyProjection().recipe(i.getId()).allowed();
-            updateRecipeVisibility(i.getId(), locked);
+        var access = ClientKnowledgeDataAPI.technologyProjection();
+        var recipes = Minecraft.getInstance().level.getRecipeManager();
+        var locked = new HashSet<ResourceLocation>();
+        for (var id : access.managedRecipes()) {
+            if (!access.recipe(id).allowed() && recipes.byKey(id).isPresent()) locked.add(id);
         }
-        lastManagedRecipes = currentManagedRecipes;
-        // The retired legacy tree no longer hides JEI categories (EffectShowCategory); only knowledge results lock
-        // recipes, through the projection above.
+        if (!lockedRecipeIds.equals(locked)) lockedRecipeIds = Set.copyOf(locked);
+        basinHeatConcealed = BasinHeating.concealHeat(access);
         syncNotices();
     }
 
@@ -143,36 +150,41 @@ public class JEICompat implements IModPlugin {
         if (!add.isEmpty()) man.addRecipes(LockedRecipeCategory.TYPE, add);
     }
 
-    private static Map<ResourceLocation, Recipe<?>> managedRecipesById() {
-        Map<ResourceLocation, Recipe<?>> managed = new LinkedHashMap<>();
-        RecipeManager recipes = Minecraft.getInstance().level == null
-                ? null : Minecraft.getInstance().level.getRecipeManager();
-        if (recipes != null) {
-            for (ResourceLocation id : ClientKnowledgeDataAPI.technologyProjection().managedRecipes()) {
-                recipes.byKey(id).ifPresent(recipe -> managed.put(id, recipe));
-            }
-        }
-        return managed;
-    }
-
     @Override
     public ResourceLocation getPluginUid() {
         return new ResourceLocation(FRMain.MODID, "jei_plugin");
     }
     @Override
     public void onRuntimeAvailable(IJeiRuntime jeiRuntime) {
+        if (jei != jeiRuntime) resetRuntime();
         man = jeiRuntime.getRecipeManager();
         jei = jeiRuntime;
-        indexRegisteredRecipes();
-        syncJEI();
-        // man.hideRecipeCategory(RecipeTypes.BLASTING);
-        // man.hideRecipeCategory(RecipeTypes.SMOKING);
-        // man.hideRecipeCategory(RecipeTypes.SMELTING);
-
-
+        // KubeJS removeRecipes looks up visible rows during this same callback sequence.
+        // Let plugins finish registering their own hides before installing the initial team filter.
+        Minecraft.getInstance().tell(() -> {
+            if (jei == jeiRuntime) syncJEI();
+        });
     }
+    @Override
+    public void onRuntimeUnavailable() {
+        resetRuntime();
+    }
+
+    /**
+     * A recipe in JEI's own layout, whether or not the team may use it: the first category that shows it. Empty when JEI
+     * is not running or has no page for it.
+     */
+    static Optional<IRecipeLayoutDrawable<?>> layout(ResourceLocation recipeId) {
+        if (jei == null) return Optional.empty();
+        if (registeredRecipes.isEmpty()) indexRegisteredRecipes();
+        for (RegisteredRecipe registered : registeredRecipes.getOrDefault(recipeId, List.of())) {
+            var layout = layout(registered);
+            if (layout.isPresent()) return layout;
+        }
+        return Optional.empty();
+    }
+
     private static void indexRegisteredRecipes() {
-        registeredRecipes.clear();
         man.createRecipeCategoryLookup().includeHidden().get().forEach(category -> {
             RecipeType<?> type = category.getRecipeType();
             man.createRecipeLookup(type).includeHidden().get().forEach(recipe -> {
@@ -185,34 +197,6 @@ public class JEICompat implements IModPlugin {
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
-    private static void updateRecipeVisibility(ResourceLocation recipeId, boolean hidden) {
-        for (RegisteredRecipe registered : registeredRecipes.getOrDefault(recipeId, List.of())) {
-            try {
-                if (hidden) {
-                    man.hideRecipes((RecipeType) registered.type(), Collections.singletonList(registered.recipe()));
-                } else {
-                    man.unhideRecipes((RecipeType) registered.type(), Collections.singletonList(registered.recipe()));
-                }
-            } catch (RuntimeException exception) {
-                FRMain.LOGGER.error("Error updating JEI visibility for recipe {}", recipeId, exception);
-            }
-        }
-    }
-
-    /**
-     * A recipe in JEI's own layout, whether or not the team may use it: the first category that shows it. Empty when JEI
-     * is not running or has no page for it.
-     */
-    static Optional<IRecipeLayoutDrawable<?>> layout(ResourceLocation recipeId) {
-        if (jei == null) return Optional.empty();
-        for (RegisteredRecipe registered : registeredRecipes.getOrDefault(recipeId, List.of())) {
-            var layout = layout(registered);
-            if (layout.isPresent()) return layout;
-        }
-        return Optional.empty();
-    }
-
-    @SuppressWarnings({"rawtypes", "unchecked"})
     private static Optional<IRecipeLayoutDrawable<?>> layout(RegisteredRecipe registered) {
         return man.createRecipeLayoutDrawable(man.getRecipeCategory((RecipeType) registered.type()), registered.recipe(),
                 jei.getJeiHelpers().getFocusFactory().getEmptyFocusGroup());
@@ -220,6 +204,7 @@ public class JEICompat implements IModPlugin {
 
     private record RegisteredRecipe(RecipeType<?> type, Object recipe) {
     }
+
     @Override
     public void registerGuiHandlers(IGuiHandlerRegistration registry) {
     }

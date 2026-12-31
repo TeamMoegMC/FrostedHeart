@@ -2705,14 +2705,23 @@ public class FHBlocks {
             .blockstate(FHBlockStateGen.existed())
             .item().model(existingItemModel()).build()
             .lang("PLC").register();
-    public static final BlockEntry<TemperatureSensorBlock> TEMPERATURE_SENSOR =
-            REGISTRATE.block("temperature_sensor", TemperatureSensorBlock::new)
+    public static final BlockEntry<TemperatureSensorBlock.AirThermometer> TEMPERATURE_SENSOR =
+            REGISTRATE.block("temperature_sensor", TemperatureSensorBlock.AirThermometer::new)
                     .initialProperties(() -> Blocks.IRON_BLOCK)
                     .properties(p -> p.noOcclusion())
                     .tag(FHTags.Blocks.METAL_MACHINES.tag)
                     .blockstate(FHBlockStateGen.existed())
                     .item().model(existingItemModel()).build()
                     .lang("Air Thermometer").register();
+
+    public static final BlockEntry<TemperatureSensorBlock> DIRECTIONAL_TEMPERATURE_SENSOR =
+            REGISTRATE.block("directional_temperature_sensor", TemperatureSensorBlock::new)
+                    .initialProperties(() -> Blocks.IRON_BLOCK)
+                    .properties(p -> p.noOcclusion())
+                    .tag(FHTags.Blocks.METAL_MACHINES.tag)
+                    .blockstate(FHBlockStateGen.existed())
+                    .item().model(existingItemModel()).build()
+                    .lang("Temperature Sensor").register();
 
     public static final BlockEntry<TemperatureSensorBlock> WEATHER_FORECASTER =
             REGISTRATE.block("weather_forecaster", TemperatureSensorBlock::new)

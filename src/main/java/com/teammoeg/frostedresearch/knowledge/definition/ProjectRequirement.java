@@ -171,9 +171,15 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
 
     /** Only researchers use a table layout for these tasks. Hand-built devices use notebook registration. */
     public boolean usesNotebook() {
-        if (circuit().isPresent()) return true;
+        if (circuit().isPresent() || basinTrial().isPresent()) return true;
         if (measurement.isPresent()) return apparatus.map(layout -> layout.steps.size() <= 1).orElse(true);
         return apparatus.filter(layout -> layout.steps.size() == 1 && layout.steps.get(0) instanceof RigStep.SteamHeat).isPresent();
+    }
+
+    /** A basin trial runs on the registered machine without a researcher table layout. */
+    public Optional<ResourceLocation> basinTrial() {
+        return observation.filter(o -> o.teamCurrentRun()).flatMap(o -> o.experiment())
+                .filter(com.teammoeg.frostedresearch.knowledge.experiment.BasinHeatTrial::supports);
     }
 
     /** The three logic questions have a shared record of lever changes. */

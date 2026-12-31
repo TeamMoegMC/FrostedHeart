@@ -24,6 +24,7 @@ import com.teammoeg.frostedresearch.knowledge.experiment.SteamTrial;
 import com.teammoeg.steampowered.content.boiler.BoilerTileEntity;
 import com.teammoeg.steampowered.content.burner.BurnerBlock;
 import com.teammoeg.steampowered.registrate.SPFluids;
+import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
@@ -146,7 +147,6 @@ public final class SteamTrialTableGameTests {
         guard(f, () -> {
             town(f, false);
             var level = f.level;
-            level.setDayTime(6000);
             var origin = high(77).offset(8, 0, 8);
             f.force(origin, true);
             try {
@@ -186,6 +186,11 @@ public final class SteamTrialTableGameTests {
                 level.removeBlock(inlet.above(), false);
                 mark.accept(sensor.below());
                 h.assertTrue(!page.get().contains("sensor"), "reject an unrelated sensor and the outlet itself");
+                var dial = level.getBlockState(sensor);
+                level.setBlockAndUpdate(sensor, FHBlocks.DIRECTIONAL_TEMPERATURE_SENSOR.get().defaultBlockState());
+                mark.accept(sensor);
+                h.assertTrue(!page.get().contains("sensor"), "Directional sensor cannot replace the air thermometer");
+                level.setBlockAndUpdate(sensor, dial);
                 mark.accept(sensor);
                 h.assertTrue(page.get().getLong("sensor") == sensor.asLong() && page.get().getString("setup").equals("heat_ready")
                         && page.get().getString("reason").equals("heat_reference"), "registered sensor " + facing);
@@ -207,7 +212,11 @@ public final class SteamTrialTableGameTests {
             Runnable flip = () -> level.getBlockState(inlet).use(level, f.player, hand,
                     new BlockHitResult(Vec3.atCenterOf(inlet), Direction.UP, inlet, false));
             level.setBlockAndUpdate(burner, rotated.setValue(BurnerBlock.REDSTONE_LOCKED, true));
-            await(f, 120, () -> page.get().getLong("fault") == burner.asLong(), () -> "locked burner " + page.get(), () -> {
+            // The previous batch may have jumped the climate clock. Let this newly loaded air cell
+            // settle before measuring the five-sample baseline. Keep the valve test and steam budget intact.
+            long readyAt = level.getGameTime() + 400;
+            await(f, 520, () -> level.getGameTime() >= readyAt && page.get().getLong("fault") == burner.asLong(),
+                    () -> "locked burner " + page.get(), () -> {
                 level.setBlockAndUpdate(burner, rotated);
                 var probe = at.apply("sensor");
                 var probeState = level.getBlockState(probe);

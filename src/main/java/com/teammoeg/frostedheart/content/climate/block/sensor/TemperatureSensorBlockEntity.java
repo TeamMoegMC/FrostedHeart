@@ -17,16 +17,20 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
-/** Controls redstone from the air inside the sensor's open frame. */
+/** Shared threshold and redstone controller for thermometers, directional sensors and forecasters. */
 public class TemperatureSensorBlockEntity extends CBlockEntity implements MenuProvider, CTickableBlockEntity {
     private float targetTemperature;
     private boolean inverted;
     private boolean measureBlock;
 
+    /** Only the six-way temperature sensor has a switchable probe. */
+    public boolean canSelectSource() { return getBlockState().is(FHBlocks.DIRECTIONAL_TEMPERATURE_SENSOR.get()); }
+
     public boolean measuresBlock() { return measureBlock; }
 
     /** Immediately recompute the output when the sample source changes. */
     public void toggleSource() {
+        if (!canSelectSource()) return;
         measureBlock = !measureBlock;
         setChanged();
         refresh();
@@ -96,13 +100,13 @@ public class TemperatureSensorBlockEntity extends CBlockEntity implements MenuPr
             tag.putInt("EndHour", endHour);
         }
         tag.putFloat("TargetTemperature", targetTemperature);
-        tag.putBoolean("MeasureBlock", measureBlock);
+        if (canSelectSource()) tag.putBoolean("MeasureBlock", measureBlock);
         tag.putBoolean("Inverted", inverted);
     }
     @Override public void readCustomNBT(CompoundTag tag, boolean descPacket) {
         float target = tag.getFloat("TargetTemperature");
         targetTemperature = Float.isFinite(target) ? target : 0;
-        measureBlock = tag.getBoolean("MeasureBlock");
+        measureBlock = canSelectSource() && tag.getBoolean("MeasureBlock");
         inverted = tag.getBoolean("Inverted");
         startHour = Math.max(0, Math.min(48, tag.getInt("StartHour")));
         endHour = tag.contains("EndHour") ? Math.max(startHour, Math.min(48, tag.getInt("EndHour"))) : 48;

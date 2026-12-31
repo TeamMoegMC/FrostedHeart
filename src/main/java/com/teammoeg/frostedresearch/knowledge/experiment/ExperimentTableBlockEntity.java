@@ -428,6 +428,40 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         return startBatch(null);
     }
 
+    /** Snapshot only the tasks that could start here. Looking ahead never selects a task or locks a bench. */
+    Set<ExperimentTableMenu.Target> readyAtOpen(ServerPlayer player) {
+        var service = service().orElse(null);
+        if (service == null || !(level instanceof ServerLevel server)) return Set.of();
+        Set<ExperimentTableMenu.Target> ready = new HashSet<>();
+        for (var study : service.state().research().values()) {
+            if (!service.runActive(study) || service.standby(study.id())) continue;
+            for (var task : service.requirements(study)) {
+                if (task.type() != ProjectRequirement.Type.EXPERIMENT && task.apparatus().isEmpty()) continue;
+                var definition = service.experimentRequirement(study.id(), task.id()).orElse(null);
+                if (definition == null || definition.usesNotebook()) continue;
+                if (definition.apparatus().isPresent()) {
+                    var facing = ExperimentPreparation.facing(worldPosition, player.position());
+                    var plan = ExperimentSitePlan.plan(server, worldPosition, definition, facing);
+                    var box = ExperimentSite.Box.of(worldPosition, definition.space().site().orElseThrow());
+                    if (!deviceSiteReady(server, plan, box)) continue;
+                } else {
+                    if (definition.measurement().isPresent()) continue;
+                    var crew = staffing(definition, true);
+                    if (crew.isPresent() && !crew.get().ok()) continue;
+                    if (!look(definition, crew).lines().stream().allMatch(Line::ok)) continue;
+                }
+                ready.add(new ExperimentTableMenu.Target(study.id(), task.id()));
+            }
+        }
+        return ready;
+    }
+
+    /** Device selection and manual start use the same orientation and site occupancy rules. */
+    private boolean deviceSiteReady(ServerLevel server, ExperimentSitePlan.Plan plan, ExperimentSite.Box box) {
+        return plan.units().isEmpty() && plan.manual().isEmpty()
+                && ExperimentTableIndex.occupying(server.dimension(), box, worldPosition).isEmpty();
+    }
+
     /** Claim a complete physical layout for hand operation, with its actual water and the player's specimen. */
     private boolean startDevice(ServerPlayer player, ServerLevel server, ProjectRequirement definition) {
         var holder = team().orElse(null);
@@ -436,7 +470,7 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         var facing = ExperimentPreparation.facing(worldPosition, player.position());
         var plan = ExperimentSitePlan.plan(server, worldPosition, definition, facing);
         var box = ExperimentSite.Box.of(worldPosition, definition.space().site().orElseThrow());
-        if (!plan.units().isEmpty() || !plan.manual().isEmpty() || !ExperimentTableIndex.occupying(server.dimension(),box,worldPosition).isEmpty()) {
+        if (!deviceSiteReady(server, plan, box)) {
             message = "not_ready";
             return false;
         }

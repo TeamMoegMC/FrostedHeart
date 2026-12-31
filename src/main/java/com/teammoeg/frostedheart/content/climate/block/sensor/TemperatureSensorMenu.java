@@ -54,6 +54,7 @@ public class TemperatureSensorMenu extends CBlockEntityMenu<TemperatureSensorBlo
     public float getCurrent() { return current.getValue(); }
     public boolean isInverted() { return inverted.getValue(); }
     public boolean measuresBlock() { return measureBlock.getValue(); }
+    public boolean canSelectSource() { return blockEntity.canSelectSource(); }
     public void toggleSource() { sendMessage(2, 0); }
     public boolean isForecast() { return blockEntity.isForecast(); }
     public int hour(boolean first) { return value(first ? start : end); }
@@ -68,7 +69,7 @@ public class TemperatureSensorMenu extends CBlockEntityMenu<TemperatureSensorBlo
         if (getPlayer().level().isClientSide || !stillValid(getPlayer())) return;
         if (id == 0) blockEntity.configure(Float.intBitsToFloat(value), blockEntity.isInverted());
         else if (id == 1) blockEntity.configure(blockEntity.getTargetTemperature(), !blockEntity.isInverted());
-        else if (id == 2 && !isForecast()) blockEntity.toggleSource();
+        else if (id == 2) blockEntity.toggleSource();
         else if (isForecast() && (id == 3 || id == 4)) {
             int a = blockEntity.getStartHour(), b = blockEntity.getEndHour();
             if (id == 3) blockEntity.setWindow(Math.max(0, Math.min(b, value)), b);

@@ -108,6 +108,24 @@ public final class VAWTNetworkGameTests {
             });
         });
     }
+    /** Wait for the roof to occlude skylight before testing the placement diagnosis. */
+    @GameTest(template = "phase0a_empty", batch = "wind_roof", timeoutTicks = 100)
+    public static void blockedPrototypeExplainsStall(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var pos = outdoorSpot(helper);
+        level.setBlockAndUpdate(pos.above(2), Blocks.STONE.defaultBlockState());
+        helper.startSequence().thenWaitUntil(() ->
+                helper.assertTrue(!level.canSeeSky(pos.above()), "the roof blocks sky light"))
+                .thenExecute(() -> {
+                    shaft(helper, pos);
+                    level.setBlockAndUpdate(pos, FHBlocks.MECHANICAL_PROTOTYPE.getDefaultState());
+                    var prototype = (VAWTBlockEntity) level.getBlockEntity(pos);
+                    prototype.lazyTick();
+                    helper.assertTrue("blocked".equals(VawtTrials.stallReason(prototype)) && !prototype.brokenPrototype(),
+                            "a sheltered prototype explains the obstruction without breaking");
+                }).thenSucceed();
+    }
+
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
     public static void prototypeBreaksWithoutResearch(GameTestHelper helper) {
         var pos = outdoorSpot(helper);
@@ -115,11 +133,12 @@ public final class VAWTNetworkGameTests {
         level.setBlockAndUpdate(pos, FHBlocks.MECHANICAL_PROTOTYPE.getDefaultState());
         var prototype = (VAWTBlockEntity) level.getBlockEntity(pos);
         prototype.lazyTick();
+        helper.assertTrue("shaft".equals(VawtTrials.stallReason(prototype)), "free spinning calls for a vertical shaft");
         helper.assertTrue(!prototype.isDamaged() && prototype.getSpeed() != 0,
                 "a prototype can spin freely in the wind");
         var axle = shaft(helper, pos);
         prototype.lazyTick();
-        helper.assertTrue(prototype.trial() == null && prototype.isDamaged() && axle.getSpeed() == 0,
+        helper.assertTrue(prototype.trial() == null && prototype.isDamaged() && prototype.brokenPrototype() && axle.getSpeed() == 0,
                 "driving the shaft damages and stops the prototype independently of any research binding");
         helper.succeed();
     }
@@ -186,7 +205,7 @@ public final class VAWTNetworkGameTests {
             helper.assertTrue(stack.is(FHItems.VAWT_PROTOTYPE_ONE.get()), "a damaged prototype drops a placeable prototype");
             level.removeBlock(pos, false);
             var moved = place(helper, fixture.player, pos, stack);
-            helper.assertTrue(moved.repairStrikes() == 1 && moved.isDamaged() && moved.getBlockState().getValue(VAWTBlock.DAMAGED),
+            helper.assertTrue(moved.repairStrikes() == 1 && moved.isDamaged() && moved.brokenPrototype(),
                     "picking up and replacing a broken prototype keeps its state");
 
             hitWithHammer(fixture.player, pos, InteractionHand.MAIN_HAND);

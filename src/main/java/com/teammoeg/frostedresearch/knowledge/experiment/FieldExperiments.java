@@ -47,6 +47,7 @@ import java.util.UUID;
 @Mod.EventBusSubscriber(modid = FRMain.MODID)
 public final class FieldExperiments {
     /** Registration order shared with the notebook's settings page. */
+    public static final List<String> BASIN_ROLES = List.of("basin");
     public static final List<String> WATER_ROLES = List.of("source", "pump", "receiver");
     public static final List<String> HEAT_ROLES = List.of("inlet", "sensor");
     private static final FieldDevices<CircuitTrial> DEVICES = new FieldDevices<>();
@@ -106,10 +107,16 @@ public final class FieldExperiments {
                 if (previous != null && previous.binding.requirement().equals(task.id())) continue;
                 if (previous != null) detach(previous);
                 var trial = new FieldMeasurement(new ResearchSampleBinding(team.getId(), run, task.id(), kind));
+                // The reference and heated run share the basin even though the heat source changes.
+                if (previous != null && previous.binding.experiment().equals(BasinHeatTrial.CAMPFIRE)
+                        && kind.equals(BasinHeatTrial.BURNER)) {
+                    trial.dimension = previous.dimension;
+                    trial.devices.putAll(previous.devices);
+                }
                 data(team).measurements.put(run, trial);
                 data(team).changed();
                 index(trial);
-                if (announce) tip(team, run, trial.water() ? "water" : "heat");
+                if (announce) tip(team, run, trial.kind());
                 continue;
             }
             if (task.circuit().isEmpty() || service.requirementMet(history, task)) continue;
@@ -364,6 +371,14 @@ public final class FieldExperiments {
     }
 
     private static ProjectRequirement open(KnowledgeService service, FieldMeasurement trial) {
+        if (trial.basin != null) {
+            var run = service.state().research().get(trial.binding.run());
+            if (!service.runActive(run)) return null;
+            for (var task : service.requirements(run))
+                if (task.id().equals(trial.binding.requirement()) && trial.binding.experiment().equals(FieldMeasurement.type(task))
+                        && !service.requirementMet(run, task)) return task;
+            return null;
+        }
         return service.experimentBatchRequirement(trial.binding.run(), trial.binding.requirement())
                 .filter(task -> trial.binding.experiment().equals(FieldMeasurement.type(task))).orElse(null);
     }
@@ -437,17 +452,22 @@ public final class FieldExperiments {
         boolean done = trial.sample(level, team, service, task);
         boolean changed = !reason.equals(trial.reason()) || !java.util.Objects.equals(fault, trial.fault());
         if (done) {
+            if (trial.binding.experiment().equals(BasinHeatTrial.CAMPFIRE)) {
+                var stage = service.state().research().get(run).stageState().current();
+                service.advanceStage(run, stage);
+            }
             detach(trial);
-            data(team).measurements.remove(run);
+            data(team).measurements.remove(run, trial);
         } else if (before != trial.progress()) data(team).changed();
         if (done || changed || (trial.water() ? trial.progress() / 50 != before / 50 : trial.progress() != before)) {
             publish(team);
             for (var player : team.getOnlineMembers()) {
                 if (player.connection == null || player instanceof FakePlayer || player.level() != level) continue;
                 if (trial.devices.values().stream().noneMatch(pos -> pos.closerToCenterThan(player.position(), 32))) continue;
-                if (done) message(player, trial.water() ? "water_done" : "heat_done");
+                if (done) message(player, trial.kind() + "_done");
                 else if (!trial.reason().isEmpty()) message(player, trial.reason());
                 else if (trial.water()) message(player, "water_progress", trial.progress(), task.measurement().orElseThrow().targetMb());
+                else if (trial.basin != null) message(player, "basin_progress", trial.progress());
                 else if (trial.progress() < SteamHeatTrial.REFERENCE) message(player, "heat_progress", trial.progress() / 20);
                 else message(player, "heat_warm", (trial.progress() - SteamHeatTrial.REFERENCE) / 20);
             }

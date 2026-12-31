@@ -180,7 +180,7 @@ float位），不进入网络包；`addInitTempEvent` 清空历史。没有历�
 
 | 入口 | 用途与结果 |
 |---|---|
-| `getTempAtBlock(level, pos, SURROUNDINGS)` | 降雪和冰体热裂按当地空气判断。气温计默认读取本格气温，背包蓄热物品用它与空气换热。`SURROUNDINGS` 来自 `WorldTemperature.BlockTemperatureUse`。 |
+| `getTempAtBlock(level, pos, SURROUNDINGS)` | 降雪和冰体热裂按当地空气判断。气温计固定读取本格气温，背包蓄热物品用它与空气换热。`SURROUNDINGS` 来自 `WorldTemperature.BlockTemperatureUse`。 |
 | `getTempAtBlock(level, pos, PHASE_CHANGE)` | 冰体相变、生长和滴水读取材料温度。确实没有记录的已加载材料采用位置环境估算，归属待发布或存档不匹配时返回 `NaN` 并等待下次采样。 |
 | `getTempAtBlock(level, pos, materialSample)` | 与两参数入口取同一个温度。土壤温度计用 `MaterialSample.Source` 标明读数来自材料记录（`LIVE` 或 `STORED`）还是当地环境气温（`UNAVAILABLE` 表示没有可读材料记录）。 |
 | `getTempAtBlock(serverLevel, pos, biomeView)` | 城镇按室内坐标取环境温度，通过 `LoadedTownWorld` 查询群系，服务端世界提供覆盖、海拔、维度与热场。 |
@@ -449,18 +449,18 @@ publication，未命中时使用已加载 chunk 的 dormant 温度，再回退 `
 
 `WorldTemperature.worldCache` 和 `biomeCache` 分别按 `Level` 和 `Biome` 缓存数据配方结果。当前数据重载监听器会替换 `WorldTempData.cacheList`/`BiomeTempData.cacheList`，但源码中没有调用 `WorldTemperature.clear()`；已缓存的维度和群系值可能在 `/reload` 后继续沿用到进程或对应对象生命周期结束。
 
-## 气温计（2026-11-16）
+## 气温计与温度传感器
 
 - Status: `Current`（实现已核对，验证结果见开发日记）
-- Last verified: `2026-12-26`（气温计名称），`2026-12-18`（本格气温、通风与镂空模型），`2026-11-16`（客户端界面与操作）
-- Scope: `frostedheart:temperature_sensor` 方块、菜单、保存、红石与配方。
+- Last verified: `2026-12-31`（两种测温方块及天气预报器），`2026-12-18`（本格气温、通风与镂空模型），`2026-11-16`（客户端界面与操作）
+- Scope: `frostedheart:temperature_sensor`、`frostedheart:directional_temperature_sensor` 方块、菜单、保存、红石与配方。
 - Code anchors: `TemperatureSensorBlock`, `TemperatureSensorBlockEntity.refresh`, `TemperatureSensorMenu`, `TemperatureSensorScreen`, `WorldTemperature.getTempAtBlock`, `GameplayMaterial.classDefault`, `GameplayMaterial.OPEN_FRAME`, `StateStaticThermalResolver.ventilation`。
 
-气温计默认通过 `WorldTemperature.getTempAtBlock(level, worldPosition, SURROUNDINGS)` 读取镂空框架所在格的气温。取不到空气数据时使用当地自然气温，随后叠加局部解析热场。界面与红石输出共用这个读数。上方可以紧贴天花板。
+气温计保留原 ID `frostedheart:temperature_sensor`。表盘水平朝向放置者，旧存档缺少朝向时默认朝北。气温计固定通过 `WorldTemperature.getTempAtBlock(level, worldPosition, SURROUNDINGS)` 读取所在格的气温。取不到空气数据时使用当地自然气温，随后叠加局部解析热场。界面与红石输出共用这个读数。上方可以紧贴天花板。
 
-放置时探头沿被点击面的方向朝外，支持六向，方块状态 `facing` 默认为 `up`。点击读数旁的探头图标切换到方块模式，通过 `WorldTemperature.getTempAtBlock(level, worldPosition.relative(facing))` 测量探头正前方相邻格。点击石头图标切回本格气温。方块实体以布尔字段 `MeasureBlock` 保存选择，缺省为 false。切换后立即刷新读数与红石输出。
+温度传感器 `frostedheart:directional_temperature_sensor` 默认读取本格气温。放置时探头沿被点击面的方向朝外，支持六向，方块状态 `facing` 默认为 `up`。点击读数旁的探头图标切换到方块模式，通过 `WorldTemperature.getTempAtBlock(level, worldPosition.relative(facing))` 测量探头正前方相邻格。点击石头图标切回本格气温。仅温度传感器以布尔字段 `MeasureBlock` 保存选择，缺省为 false。切换后立即刷新读数与红石输出。
 
-通电和断电时，气温计在热模拟中都与空气共用同一套参数。通风率为 100%，框架不单独蓄热，也不遮挡热辐射。方块保留整格碰撞。要保持房间密封，请将气温计放在室内，直接用它代替一格外墙会漏热。模型 `temperature_sensor_on.json` 复用 `temperature_sensor.json`，输出信号时顶框变红。
+通电和断电时，两种仪表在热模拟中都与空气共用同一套参数。通风率为 100%，框架不单独蓄热，也不遮挡热辐射。方块保留整格碰撞。要保持房间密封，请将气温计放在室内，直接用它代替一格外墙会漏热。气温计输出时表盘上的指示灯亮起，温度传感器输出时顶框变红。天气预报器使用温度传感器的模型和独立配色。
 
 摄氏目标温度默认为 `0`，支持负值和小数。主手右键（不潜行）打开 GUI，输入目标值后点击“应用”。模式按钮切换正常/反转。界面显示当前温度与输出强度。
 
@@ -468,7 +468,9 @@ publication，未命中时使用已加载 chunk 的 dormant 温度，再回退 `
 
 方块实体 NBT `TargetTemperature`（float，摄氏度）与 `Inverted`（boolean）保存配置；输出保存在方块状态 `powered`。非有限温度输入不改变配置。菜单通过 Chorda `CDataSlot<Float>` 将浮点位模式拆成两个 16 位菜单属性同步目标/当前温度，并同步模式和输出，配置消息在服务端应用。破坏掉落方块物品，重新放置使用默认配置。
 
-`src/main/resources/data/frostedheart/recipes/temperature_sensor.json` 为有序合成，形状 `PPP / TCT / IVI`：P 为 `forge:plates/iron` 或 `forge:plates/steel`，T 为红石火把，C 为 `forge:plates/copper`，I 为 `forge:ingots/iron` 或 `forge:ingots/steel`，V 为 `forge:plates/invar`。各格铁/钢可独立混用，产出 1 个。配方由模组提供；已检查配套 TheWinterRescue 的金属配方，未修改整合包仓库（其中未发现 AGENTS.md）。
+`src/main/resources/data/frostedheart/recipes/temperature_sensor.json` 为有序合成，形状 `PPP / TCT / IVI`：P 为 `forge:plates/iron` 或 `forge:plates/steel`，T 为红石火把，C 为 `forge:plates/copper`，I 为 `forge:ingots/iron` 或 `forge:ingots/steel`，V 为 `forge:plates/invar`。各格铁/钢可独立混用，产出 1 个。
+
+温度传感器配方 `directional_temperature_sensor.json` 沿用相同形状。两个 T 均为电子管 `create:electron_tube`，C 为铜线 `forge:wires/copper`，V 为康铜线 `forge:wires/constantan`。两种仪表均由模组提供配方。
 
 验证入口：`./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedheart_temperature_sensor -PgameTestDirectory=build/temperature-sensor-gametest`。2026-11-16 已通过真实图形客户端创造世界验收：实际右键放置、打开 GUI、输入并应用 -12.5℃、切换反转、关闭重开后保留设置；默认外观和界面已截取原始 1280×720 游戏帧。详见 `diary/2026-11-16_15-07-00_temperature-sensor-client-acceptance.md`。
 
@@ -480,9 +482,9 @@ publication，未命中时使用已加载 chunk 的 dormant 温度，再回退 `
 
 ### 气温计原版风格界面（2026-11-16）
 
-`TemperatureSensorScreen` 使用 180×90（气温计）和 180×134（天气预报器）的紧凑布局，直接调用 Chorda `VanillaTheme.INSTANCE.drawUIBackground` 和主题文字配色/阴影设置，不改变 `AbstractContainerScreen`、菜单、数据槽或消息。`Theme` 绘制接口接受 `GuiGraphics` 与坐标，不依赖 `UIElement`，因此可用于原版容器屏幕；这是主题绘制层复用，不会接入 CUI 元素树或其自动主题继承。
+`TemperatureSensorScreen` 使用 180×90（气温计、温度传感器）和 180×134（天气预报器）的紧凑布局，直接调用 Chorda `VanillaTheme.INSTANCE.drawUIBackground` 和主题文字配色/阴影设置，不改变 `AbstractContainerScreen`、菜单、数据槽或消息。`Theme` 绘制接口接受 `GuiGraphics` 与坐标，不依赖 `UIElement`，因此可用于原版容器屏幕；这是主题绘制层复用，不会接入 CUI 元素树或其自动主题继承。
 
-温度计物品图标表示当前温度；“目标温度”标注目标输入，`✓` 应用；反转图标按钮用上升阶梯表示正常输出、下降阶梯表示反转输出，悬停说明当前模式的输出温度条件、有无信号及点击切换动作；两个界面均在温度读数同一行的右侧从左到右显示输出指示灯和模式按钮，模式按钮与下方确认按钮对齐。指示灯通电亮红、断电暗灰，悬停显示红石输出开关状态。说明文本保留在悬停提示，输入框和按钮仍复用原版控件。界面不新增纹理或图标文件，复用已有温度计物品。
+温度计物品图标表示当前温度；“目标温度”标注目标输入，`✓` 应用；反转图标按钮用上升阶梯表示正常输出、下降阶梯表示反转输出，悬停说明当前模式的输出温度条件、有无信号及点击切换动作；三个界面均在温度读数同一行的右侧从左到右显示输出指示灯和模式按钮，模式按钮与下方确认按钮对齐。指示灯通电亮红、断电暗灰，悬停显示红石输出开关状态。说明文本保留在悬停提示，输入框和按钮仍复用原版控件。界面不新增纹理或图标文件，复用已有温度计物品。
 
 `./gradlew --offline assemble` 构建通过；使用 `./gradlew --offline runClient -I Scripts/dev_client_bridge.init.gradle` 启动真实图形客户端，在已有创造测试世界右键打开界面、输入并应用目标值、切换模式，确认布局和图标正常。原始 1280×720 截图：`run/agent/screenshots/01794842807532683100-temperature-sensor-vanilla-final.png`。客户端通过 bridge `quit` 正常退出，Gradle 成功结束。
 

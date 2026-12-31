@@ -3,15 +3,20 @@ package com.teammoeg.frostedheart.content.climate.block.sensor;
 
 import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.content.climate.WorldTemperature;
+import com.teammoeg.frostedheart.content.climate.thermal.field.ThermalAnalyticField;
+import com.teammoeg.frostedheart.content.climate.thermal.field.ThermalFieldKey;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftGameplayFields;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
@@ -90,6 +95,48 @@ public class TemperatureSensorGameTests {
         });
     }
 
+    /** A redirected probe must work on every face and retain its source after a reload. */
+    @GameTest(template = "phase0a_empty")
+    public static void directionalSampling(GameTestHelper helper) {
+        var level = helper.getLevel();
+        BlockPos pos = helper.absolutePos(new BlockPos(2, 2, 2));
+        level.setBlockAndUpdate(pos, FHBlocks.DIRECTIONAL_TEMPERATURE_SENSOR.get().defaultBlockState());
+        var sensor = (TemperatureSensorBlockEntity) level.getBlockEntity(pos);
+        helper.assertTrue(sensor.getTargetTemperature() == 0 && !sensor.isInverted(), "default 0 Celsius, normal mode");
+        var player = net.minecraftforge.common.util.FakePlayerFactory.getMinecraft(level);
+        player.setPos(pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5);
+        var menu = new TemperatureSensorMenu(1, player.getInventory(), sensor);
+        helper.assertTrue(menu.stillValid(player), "shared validator accepts nearby player");
+        helper.assertTrue(sensor.canSelectSource() && !sensor.measuresBlock(), "Default source is local air");
+        var key = new ThermalFieldKey(new ResourceLocation("frostedheart", "sensor_test"), pos.asLong(), 0, 0);
+        for (Direction face : Direction.values()) {
+            level.setBlockAndUpdate(pos, sensor.getBlockState().setValue(BlockStateProperties.FACING, face));
+            BlockPos sample = pos.relative(face);
+            level.setBlockAndUpdate(sample, Blocks.STONE.defaultBlockState());
+            // A newly placed block can have the same temperature as the air. Heat only the facing cell.
+            float air = (float) WorldTemperature.getTempAtBlock(level, pos, SURROUNDINGS);
+            MinecraftGameplayFields.upsertSphere(level, key, 0, ThermalAnalyticField.CombineMode.OVERRIDE,
+                    sample.getX() + .5, sample.getY() + .5, sample.getZ() + .5, .45, air + 20);
+            try {
+                sensor.configure(air + 10, false);
+                checkPower(helper, pos, 0);
+                menu.receiveMessage((short) 2, 0);
+                helper.assertTrue(sensor.measuresBlock() && sensor.getTemperature() == air + 20, "Facing " + face);
+                checkPower(helper, pos, 15);
+                var copy = new TemperatureSensorBlockEntity(pos, sensor.getBlockState());
+                copy.load(sensor.saveWithoutMetadata());
+                helper.assertTrue(copy.measuresBlock(), "Block mode persists");
+                menu.receiveMessage((short) 2, 0);
+                helper.assertTrue(!sensor.measuresBlock() && sensor.getTemperature() == air, "Return to air");
+                checkPower(helper, pos, 0);
+            } finally {
+                MinecraftGameplayFields.remove(level, key);
+                level.setBlockAndUpdate(sample, Blocks.AIR.defaultBlockState());
+            }
+        }
+        helper.succeed();
+    }
+
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
     public static void thresholdInversionPersistenceAndPeriodicOutput(GameTestHelper helper) {
         var level = helper.getLevel();
@@ -101,20 +148,14 @@ public class TemperatureSensorGameTests {
         player.setPos(pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5);
         var menu = new TemperatureSensorMenu(1, player.getInventory(), sensor);
         helper.assertTrue(menu.stillValid(player), "shared validator accepts nearby player");
-        helper.assertTrue(!sensor.measuresBlock(), "Default source is local air");
-        for (Direction face : Direction.values()) {
-            level.setBlockAndUpdate(pos, sensor.getBlockState().setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.FACING, face));
-            BlockPos sample = pos.relative(face);
-            level.setBlockAndUpdate(sample, Blocks.MAGMA_BLOCK.defaultBlockState());
-            menu.receiveMessage((short) 2, 0);
-            helper.assertTrue(sensor.measuresBlock() && sensor.getTemperature() == WorldTemperature.getTempAtBlock(level, sample), "Facing " + face);
-            var copy = new TemperatureSensorBlockEntity(pos, sensor.getBlockState());
-            copy.load(sensor.saveWithoutMetadata());
-            helper.assertTrue(copy.measuresBlock(), "Block mode persists");
-            menu.receiveMessage((short) 2, 0);
-            helper.assertTrue(!sensor.measuresBlock() && sensor.getTemperature() == (float) WorldTemperature.getTempAtBlock(level, pos, SURROUNDINGS), "Return to air");
-            level.setBlockAndUpdate(sample, Blocks.AIR.defaultBlockState());
-        }
+        helper.assertTrue(sensor.getBlockState().getValue(BlockStateProperties.HORIZONTAL_FACING) == Direction.NORTH,
+                "Thermometer defaults to a north-facing dial");
+        menu.receiveMessage((short) 2, 0);
+        helper.assertTrue(!menu.canSelectSource() && !sensor.measuresBlock(), "Thermometer ignores source switches");
+        var legacy = sensor.saveWithoutMetadata();
+        legacy.putBoolean("MeasureBlock", true);
+        sensor.load(legacy);
+        helper.assertTrue(!sensor.measuresBlock(), "A stale source flag cannot redirect a thermometer");
         player.setPos(pos.getX() + 9, pos.getY() + .5, pos.getZ() + .5);
         helper.assertTrue(!menu.stillValid(player), "shared validator rejects player outside eight blocks");
         float temperature = (float) WorldTemperature.getTempAtBlock(level, pos, SURROUNDINGS);
@@ -136,7 +177,7 @@ public class TemperatureSensorGameTests {
         sensor.configure(Float.NaN, false);
         helper.assertTrue(sensor.getTargetTemperature() == -42.5F && sensor.isInverted(), "invalid input leaves configuration intact");
         sensor.configure(temperature - 10, false);
-        level.setBlockAndUpdate(pos, sensor.getBlockState().setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.POWERED, false));
+        level.setBlockAndUpdate(pos, sensor.getBlockState().setValue(BlockStateProperties.POWERED, false));
         helper.runAfterDelay(25, () -> {
             checkPower(helper, pos, 15);
             level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());

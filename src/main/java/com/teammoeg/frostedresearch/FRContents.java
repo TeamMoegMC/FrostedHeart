@@ -251,7 +251,8 @@ public class FRContents {
 			FRMain.MODID);
 		public static final RegistryObject<MenuType<com.teammoeg.frostedresearch.knowledge.furnace.ControlledFurnaceMenu>> CONTROLLED_FURNACE = register(com.teammoeg.frostedresearch.knowledge.furnace.ControlledFurnaceBlockEntity.class,"controlled_furnace",com.teammoeg.frostedresearch.knowledge.furnace.ControlledFurnaceMenu::new);
 		public static final RegistryObject<MenuType<DrawDeskContainer>> DRAW_DESK = register(DrawingDeskTileEntity.class, ("draw_desk"), DrawDeskContainer::new);
-		public static final RegistryObject<MenuType<ExperimentTableMenu>> EXPERIMENT_TABLE = register(ExperimentTableBlockEntity.class, "experiment_table", ExperimentTableMenu::new);
+		public static final RegistryObject<MenuType<ExperimentTableMenu>> EXPERIMENT_TABLE = CONTAINERS.register("experiment_table",
+                () -> IForgeMenuType.create(ExperimentTableMenu::fromNetwork));
 
 		@SuppressWarnings("unchecked")
 		public static <T extends AbstractContainerMenu, BE extends BlockEntity> RegistryObject<MenuType<T>> register(Class<BE> BEClass, String name, BEMenuFactory<T, BE> factory) {

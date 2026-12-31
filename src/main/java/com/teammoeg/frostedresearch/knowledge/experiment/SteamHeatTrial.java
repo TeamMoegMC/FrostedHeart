@@ -150,7 +150,7 @@ public final class SteamHeatTrial {
             if (manual) return pause(level, session, sampled ? "heat_open" : "heat_close", inlet);
             level.setBlockAndUpdate(inlet, valve.setValue(BlockStateProperties.OPEN, sampled));
         }
-        // The air in the thermometer's own cell: the thermometer may be set to show the block in front of it.
+        // Read the air in the dial's own cell independently of its redstone settings.
         current = (float) WorldTemperature.getTempAtBlock(level, probe, WorldTemperature.BlockTemperatureUse.SURROUNDINGS);
         // Settle the previous dose before drawing any more steam or supplies.
         boolean lit = CampfireBlock.isLitCampfire(level.getBlockState(fire));

@@ -27,6 +27,7 @@
     "frostedheart:storage_chest",
     "frostedheart:supplier_chest",
     "frostedheart:test_logistic_core",
+    "frostedheart:directional_temperature_sensor",
     "frostedheart:temperature_sensor"
   ]
 }

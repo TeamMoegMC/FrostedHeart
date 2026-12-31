@@ -1,0 +1,6 @@
+{
+  "parent": "frostedheart:block/directional_temperature_sensor",
+  "textures": {
+    "indicator": "minecraft:block/redstone_block"
+  }
+}

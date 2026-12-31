@@ -2232,6 +2232,7 @@
   "gui.frostedheart.town_manager.building_recovery": "Building records awaiting recovery or retained: %s",
   "gui.frostedheart.town_manager.pending_house": "Housing awaiting recovery: %s",
   "gui.frostedheart.town_manager.recovery_position_unknown": "Position unavailable",
+  "block.frostedheart.directional_temperature_sensor": "Temperature Sensor",
   "block.frostedheart.temperature_sensor": "Air Thermometer",
   "block.frostedheart.weather_forecaster": "Weather Forecaster",
   "gui.frostedheart.temperature_sensor.minimum": "Emits a redstone signal when the forecast low is below the target.\nClick to use the forecast high.",

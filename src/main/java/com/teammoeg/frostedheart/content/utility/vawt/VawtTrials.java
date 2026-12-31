@@ -63,7 +63,10 @@ final class VawtTrials {
             turbine.setFirstTrialPending(stack.getTag().getBoolean(FIRST_TRIAL_PENDING));
         }
         if (prototype || direct) {
-            if (!turbine.isDamaged()) ServerTipHelper.sendGeneral(prototype ? "vawt_prototype_one" : "vawt_direct_trial", player);
+            if (!turbine.isDamaged()) {
+                ServerTipHelper.sendGeneral(prototype ? "vawt_prototype_one" : "vawt_direct_trial", player);
+                if (prototype) turbine.notifyAfterPlacement(player.getUUID());
+            }
             if (binding.isEmpty()) select(turbine, player);
         }
     }
@@ -163,6 +166,31 @@ final class VawtTrials {
         }
     }
 
+    /** Explain the same failed check that kept this turbine from completing the trial. */
+    static void explainStall(VAWTBlockEntity turbine, ServerPlayer player) {
+        String reason = stallReason(turbine);
+        if (reason != null) player.displayClientMessage(Component.translatable("message.frostedheart.vawt.state." + reason), true);
+    }
+
+    /** Returns null only when this rotor is the source of the shaft directly below it. */
+    @javax.annotation.Nullable
+    static String stallReason(VAWTBlockEntity turbine) {
+        if (turbine.isDamaged()) return "damaged";
+        if (!turbine.getReason().isEmpty()) return turbine.getReason();
+        if (turbine.getGeneratedSpeed() == 0) return "detecting";
+        var level = turbine.getLevel();
+        var pos = turbine.getBlockPos();
+        var below = pos.below();
+        if (!level.hasChunkAt(below)) return "detecting";
+        var state = level.getBlockState(below);
+        if (!state.is(AllBlocks.SHAFT.get()) || state.getValue(BlockStateProperties.AXIS) != Direction.Axis.Y)
+            return "shaft";
+        if (turbine.getSpeed() == 0 || turbine.hasSource()
+                || !(level.getBlockEntity(below) instanceof KineticBlockEntity shaft)
+                || !pos.equals(shaft.source) || shaft.getSpeed() == 0) return "drive";
+        return null;
+    }
+
     /** A working experiment requires the vertical shaft below to take its output from this turbine. */
     static void tryRun(ServerLevel level, VAWTBlockEntity turbine) {
         var state = turbine.getBlockState();
@@ -172,13 +200,7 @@ final class VawtTrials {
 
         if (!turbine.isDamaged()) {
             var pos = turbine.getBlockPos();
-            var shaftPos = pos.below();
-            if (turbine.getGeneratedSpeed() == 0 || turbine.getSpeed() == 0 || turbine.hasSource()
-                    || !level.hasChunkAt(shaftPos)
-                    || !level.getBlockState(shaftPos).is(AllBlocks.SHAFT.get())
-                    || level.getBlockState(shaftPos).getValue(BlockStateProperties.AXIS) != Direction.Axis.Y
-                    || !(level.getBlockEntity(shaftPos) instanceof KineticBlockEntity shaft)
-                    || !pos.equals(shaft.source) || shaft.getSpeed() == 0) return;
+            if (stallReason(turbine) != null) return;
 
             // The structural defect belongs to the machine, even with no active study.
             if (prototype) {
