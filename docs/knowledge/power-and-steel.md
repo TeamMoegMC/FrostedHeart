@@ -1,7 +1,7 @@
 # 粉碎轮、发电与炼钢
 
 - 状态｜现行定义
-- 最后核对｜2026-12-28
+- 最后核对｜2026-12-30（粗菱镁的打碎办法；其余核对于 2026-12-28）
 - 范围｜《冬季救援》粉碎轮、感应发电、炼钢坩埚三项研究的想法、做法、判定和旧档承接，以及供电和炉温的实测
 - 代码锚点｜`the_winter_rescue:crushing_wheel`、`the_winter_rescue:induction_generation`、`the_winter_rescue:steelmaking_crucible`、`the_winter_rescue:drafting/alternator_section`、`frostedresearch:nesting_fill`、`LegacyResearchBridge`
 
@@ -21,7 +21,7 @@
 
 第一对由实验室交付，不必先凑齐 21 台动力合成器，所以研究期间不临时开放配方。
 
-高耐火砖要用的[氧化镁粉](heated-mixing.md#氧化镁粉)只能先用粉碎轮打碎粗菱镁得到，因此这项研究排在受热混合的试制和搭二级塔之前。炼铝要用的冰晶石粉也靠它，见[炼铝](circuits-and-electrolysis.md#炼铝)。
+高耐火砖要用的[氧化镁粉](heated-mixing.md#氧化镁粉)由粗菱镁制成。动力石磨也能磨碎粗菱镁，一份只出一份；粉碎轮另有一半机会多得一份。炼铝要用的冰晶石粉只能靠粉碎轮，见[炼铝](circuits-and-electrolysis.md#炼铝)。
 
 ## 感应发电
 

@@ -28,6 +28,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -53,18 +54,26 @@ import static com.teammoeg.frostedheart.content.research.TwrKnowledgeFixtures.ob
 @GameTestHolder("frostedresearch_basin")
 @PrefixGameTestTemplate(false)
 public final class BasinHeatingGameTests {
-    /** Linking needs no auxiliary result. Only an old completed study may claim the outstanding return items. */
+    private static final ResourceLocation STUDY = id("heated_mixing");
+    private static final String OLD_STUDY = "heating_basin";
+
+    /** What the study needs besides the idea. */
+    private static void learnPrerequisites(KnowledgeService service) {
+        for (var design : List.of("mechanical_crafter_design", "mechanical_mixer_design"))
+            service.produce(KnowledgeElement.result(id(design)), SOURCE);
+    }
+
+    /** Linking needs no auxiliary result. Only an old completed study is still owed the items it promised to return. */
     @GameTest(template = "empty", batch = "basin_history")
     public static void linkAndLegacyReturns(GameTestHelper h) throws IOException {
         var previous = KnowledgeDefinitions.current();
         var manager = h.getLevel().getRecipeManager();
         var original = List.copyOf(manager.getRecipes());
-        var oldId = "heating_basin";
-        var saved = FHResearch.getResearch(oldId);
+        var saved = FHResearch.getResearch(OLD_STUDY);
         var source = KnowledgeGuidanceGameTests.findCompanionKnowledge().resolve("../../../../../config/fhresearches/heating_basin.json").normalize();
         var old = Research.CODEC.parse(com.mojang.serialization.JsonOps.INSTANCE,
                 com.google.gson.JsonParser.parseString(java.nio.file.Files.readString(source))).getOrThrow(false, h::fail);
-        old.setId(oldId);
+        old.setId(OLD_STUDY);
         FHResearch.register(old);
         try {
             var recipes = new ArrayList<Recipe<?>>(original);
@@ -79,9 +88,10 @@ public final class BasinHeatingGameTests {
                 var fire = observation(Observation.Type.BLOCK, "minecraft:campfire", Map.of());
                 service.produce(basin, SOURCE);
                 service.produce(fire, SOURCE);
-                h.assertTrue(service.link(id(oldId), List.of(basin.key(), fire.key())).succeeded(), "basin plus campfire");
-                service.produce(KnowledgeElement.result(id("mechanical_crafter_design")), SOURCE);
-                var run = service.startResearch(id(oldId)).orElseThrow();
+                h.assertTrue(service.link(id("heated_mixing_campfire"), List.of(basin.key(), fire.key())).succeeded()
+                        && service.isActive(KnowledgeKey.idea(STUDY)), "basin plus campfire");
+                learnPrerequisites(service);
+                var run = service.startResearch(STUDY).orElseThrow();
                 var team = ResearchDataAPI.getData(actor.player).team();
                 service.recordObservationTask(run, "test_campfire");
                 h.assertTrue(TechnologyAccessResolver.project(team).recipe(BasinHeating.BURNER_RECIPE).allowed(), "temporary");
@@ -90,13 +100,13 @@ public final class BasinHeatingGameTests {
             }
             try (var actor = new TrialKilnGameTests.PlayerFixture(h)) {
                 var data = ResearchDataAPI.getData(actor.player);
-                var raw = data.get().getData(oldId);
+                var raw = data.get().getData(OLD_STUDY);
                 raw.setFinished(true);
                 raw.setEffectGranted("d82f6ca75174f52", true);
                 LegacyResearchBridge.reconcile(data.team(), KnowledgeService.forPlayer(actor.player));
-                LegacyResearchBridge.claimItemRewards(data.team(), actor.player, oldId);
-                LegacyResearchBridge.claimItemRewards(data.team(), actor.player, oldId);
-                h.assertTrue(actor.player.getInventory().countItem(FHBlocks.COOLED_MAGMA_BLOCK.asItem()) == 1
+                h.assertTrue(LegacyResearchBridge.handOverGifts(data.team(), actor.player)
+                        && !LegacyResearchBridge.handOverGifts(data.team(), actor.player)
+                        && actor.player.getInventory().countItem(FHBlocks.COOLED_MAGMA_BLOCK.asItem()) == 1
                         && actor.player.getInventory().countItem(Items.BUCKET) == 0
                         && !BasinHeating.concealHeat(TechnologyAccessResolver.project(data.team())), "only the unclaimed item, once");
             }
@@ -134,7 +144,6 @@ public final class BasinHeatingGameTests {
         var player = actor.player;
         var team = ResearchDataAPI.getData(player).team();
         var service = KnowledgeService.forPlayer(player);
-        var project = id("heating_basin");
         var pos = h.absolutePos(new BlockPos(3, 3, 3));
         var motor = pos.above(3).east();
         var hand = InteractionHand.MAIN_HAND;
@@ -169,10 +178,10 @@ public final class BasinHeatingGameTests {
                         + ", frozen=" + input.countItem(FHBlocks.DIRT_PERMAFROST.asItem()) + ", biomass=" + input.countItem(FHItems.BIOMASS.get()));
                 player.setItemInHand(hand, ItemStack.EMPTY);
                 net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new PlayerInteractEvent.RightClickBlock(player, hand, pos, hit));
-                h.assertTrue(service.isActive(KnowledgeKey.idea(project)), "guaranteed idea " + service.query(KnowledgeKey.idea(project)));
-                h.assertTrue(service.startResearch(project).isEmpty(), "crafter prerequisite");
-                service.produce(KnowledgeElement.result(id("mechanical_crafter_design")), SOURCE);
-                var run = service.startResearch(project).orElseThrow();
+                h.assertTrue(service.isActive(KnowledgeKey.idea(STUDY)), "guaranteed idea " + service.query(KnowledgeKey.idea(STUDY)));
+                h.assertTrue(service.startResearch(STUDY).isEmpty(), "crafter and mixer prerequisites");
+                learnPrerequisites(service);
+                var run = service.startResearch(STUDY).orElseThrow();
                 var book = new ItemStack(FRContents.Items.EXPERIMENT_NOTEBOOK.get());
                 player.setItemInHand(hand, book);
                 FieldExperiments.action(player, new FieldActionPacket(FieldActionPacket.Action.SELECT, run.toString(), "", hand, 0));
@@ -200,8 +209,8 @@ public final class BasinHeatingGameTests {
                                 h.assertTrue(service.requirementsMet(run) && input.isEmpty(), "real thaw " + service.fieldTrials());
                                 service.finishResearch(run);
                                 h.assertTrue(!BasinHeating.concealHeat(TechnologyAccessResolver.project(team))
-                                        && LegacyResearchBridge.isPrerequisiteCompleted(team, "heating_basin")
-                                        && service.isActive(KnowledgeKey.result(id("basin_heating_design")))
+                                        && LegacyResearchBridge.isPrerequisiteCompleted(team, OLD_STUDY)
+                                        && service.isActive(KnowledgeKey.result(id("blaze_burner_design")))
                                         && TechnologyAccessResolver.project(team).recipe(BasinHeating.BURNER_RECIPE).sources().stream()
                                         .anyMatch(AccessSource.ResultSource.class::isInstance), "permanent design");
                             } finally { close.run(); }

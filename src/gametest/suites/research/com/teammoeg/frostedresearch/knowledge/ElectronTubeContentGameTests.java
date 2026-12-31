@@ -507,9 +507,9 @@ public final class ElectronTubeContentGameTests {
         return TechnologyAccessResolver.project(ResearchDataAPI.getData(player).team()).recipe(BURNER.recipe).allowed();
     }
 
-    /** Two routes to the idea. One packing puzzle lends the burner recipe until the team inspects a brick and drafts it. */
+    /** Two routes to the idea away from the basin, and what the study needs. BasinHeatingGameTests plays its trials. */
     @GameTest(template = "empty", batch = "tube_content")
-    public static void burnerTrialAndPermanentDesign(GameTestHelper h) throws IOException {
+    public static void burnerIdeaAndOpening(GameTestHelper h) throws IOException {
         withContent(h, () -> withBurner(h, () -> {
             try (var actor = new TrialKilnGameTests.PlayerFixture(h); var other = new TrialKilnGameTests.PlayerFixture(h)) {
                 var service = KnowledgeService.forPlayer(actor.player);
@@ -525,26 +525,8 @@ public final class ElectronTubeContentGameTests {
                 h.assertTrue(service.isActive(KnowledgeKey.idea(HEATING)) && service.startResearch(HEATING).isEmpty(),
                         "the crafter design gives the idea, the study also needs the mixer design");
                 service.produce(KnowledgeElement.result(MIXER), SOURCE);
-                var dropped = service.startResearch(HEATING).orElseThrow();
-                h.assertTrue(!burnerAllowed(other.player), "recipe locked before the puzzle");
-                h.assertTrue(service.recordMinigameWin(dropped, "fit_parts", NestingGame.PACK).succeeded()
-                        && burnerAllowed(other.player) && !burnerAllowed(actor.player), "the puzzle lends the recipe to this team");
-                h.assertTrue(service.abandonResearch(dropped).succeeded() && !burnerAllowed(other.player), "abandoning returns it");
-
-                var run = service.startResearch(HEATING).orElseThrow();
-                h.assertTrue(service.recordMinigameWin(run, "fit_parts", NestingGame.PACK).succeeded()
-                        && service.advanceStage(run, "layout").succeeded() && burnerAllowed(other.player), "the trial keeps the recipe");
-                for (var name : List.of("refractory_brick", "high_refractory_brick")) {
-                    var brick = new ItemStack(BuiltInRegistries.ITEM.get(new ResourceLocation("frostedheart", name)));
-                    h.assertTrue(!brick.isEmpty(), "registered " + name);
-                    service.observeResearchTarget(other.player, ItemRetrieval.observe(other.player, brick).observation().orElseThrow(),
-                            null, brick);
-                    h.assertTrue(service.requirementsMet(run) == name.startsWith("high"), "only the high refractory brick counts, saw " + name);
-                }
-                service.finishResearch(run);
-                h.assertTrue(service.isActive(KnowledgeKey.result(BURNER.result)) && burnerAllowed(other.player)
-                        && LegacyResearchBridge.isPrerequisiteCompleted(ResearchDataAPI.getData(other.player).team(), OLD_HEATING),
-                        "permanent recipe and credit towards the old crucible study");
+                h.assertTrue(service.startResearch(HEATING).isPresent() && !burnerAllowed(other.player),
+                        "the study opens with the recipe still locked");
             }
         }));
     }
