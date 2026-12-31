@@ -9,9 +9,9 @@
 
 在绘图台联络红石粉与普通石英的观察。已铺设的红石线也可作为红石粉的观察。红石火把、中继器、比较器的观察各减一张数字牌，墙上和地上的火把算同一项。联络时无需先制作玫瑰石英。
 
-另一条途径是掌握动力石磨设计后取得磨制玫瑰石英。手持砂纸完成打磨也计入。两种方式都会得到「吹不散的红石」想法。掌握动力石磨设计后可在绘图台开题。
+另一条途径是掌握动力石磨设计后取得磨制玫瑰石英。手持砂纸完成打磨也计入。两种方式都会得到「掺入红石的石英」想法。掌握动力石磨设计后可在绘图台开题。
 
-在封闭的 5×5×5 实验室里，四张实验桌各放一件红石粉、石英、磨制玫瑰石英、砂纸。启动材料对比，200 游戏刻后消耗前两件，晶体和砂纸留在原处。回绘图台定稿，获得成果「红石元件的小型化」和想法「会说「不」的零件」。
+在封闭的 5×5×5 实验室里，四张实验桌各放一件红石粉、石英、磨制玫瑰石英、砂纸。启动材料对比，200 游戏刻后消耗前两件，晶体和砂纸留在原处。回绘图台定稿，获得成果「红石元件的小型化」和想法「用红石信号控制机械」。
 
 ## 基本逻辑电路元件
 
@@ -42,7 +42,7 @@
 
 ## 动力合成器
 
-想法「自己会动的格子」有两种获取方式。可在绘图台[联络](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/links/mechanical_crafter.json)已放置的工作台观察、齿轮设计和电子管设计。也可以在掌握齿轮设计后使用工作台。按 25,000 点[精力](../research/player-energy.md)计算，每次服务端接受的工作台交互有 0.05% 概率产生[想法](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/ideas/mechanical_crafter.json)，掌握电子管设计后提高到 2.05%。提前想到也要等掌握电子管设计才能在绘图台[开题](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/mechanical_crafter.json)。
+想法「自动合成与装配」有两种获取方式。可在绘图台[联络](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/links/mechanical_crafter.json)已放置的工作台观察、齿轮设计和电子管设计。也可以在掌握齿轮设计后使用工作台。按 25,000 点[精力](../research/player-energy.md)计算，每次服务端接受的工作台交互有 0.05% 概率产生[想法](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/ideas/mechanical_crafter.json)，掌握电子管设计后提高到 2.05%。提前想到也要等掌握电子管设计才能在绘图台[开题](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/mechanical_crafter.json)。
 
 1. 在绘图台完成一局转镜子（`frostedresearch:foldline`，`level: 1`），进入装配阶段。
 2. 在封闭的 5×5×5 实验室中，三张实验桌各放一支电子管、一个黄铜机壳和一张工作台。启动实验台，200 游戏刻后消耗材料并交付三台动力合成器。此时临时开放 `create:crafting/kinetics/mechanical_crafter`，丢失时可以补做。

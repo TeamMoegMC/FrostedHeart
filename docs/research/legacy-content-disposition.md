@@ -31,7 +31,7 @@
 | mixer | the_winter_rescue:material_mixing | ffd2c74f98494956→mechanical_mixer_design。工作盆配方公开 |
 | simple_machines | the_winter_rescue:powered_millstone、the_winter_rescue:encased_fan | dc0086f2b0a04669→动力石磨设计，3d71b57970614d47→鼓风机设计。动力石磨承担旧前置。旧项目完成时同时取得转子设计 |
 | electron_tube | the_winter_rescue:electron_tube、the_winter_rescue:mechanical_handling | b57d5551a07844b1→电子管，7f09f15f3749468c→机械手，41c6c03849954567→动力臂。电子管承担旧前置。旧投入引出玫瑰石英想法 |
-| mechanical_crafter | the_winter_rescue:mechanical_crafter | b9e9e9c71b7d416e→动力合成器设计。旧投入引出「自己会动的格子」想法，已完成的队伍保留配方和后继资格，不补发试制设备 |
+| mechanical_crafter | the_winter_rescue:mechanical_crafter | b9e9e9c71b7d416e→动力合成器设计。旧投入引出「自动合成与装配」想法，已完成的队伍保留配方和后继资格，不补发试制设备 |
 | heating_basin | the_winter_rescue:heated_mixing | 687b592d2b5c41df→blaze_burner_design。旧投入引出「在工作盆下面生火」想法 |
 | mechanical_press | the_winter_rescue:mechanical_press | 1d1635e0077042fa→辊压机设计。新项目直接要求齿轮设计 |
 | mechanical_saw | the_winter_rescue:mechanical_saw | 68704f366ba4fcd→动力锯设计。工业锯木机读取简单机械与重型工程完成 |

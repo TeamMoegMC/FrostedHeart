@@ -7,12 +7,12 @@
 
 作物与植物提示框里的精确生长温度由两个 Finding 的视野决定：`the_winter_rescue:field_crop_tolerance` 给 `frostedheart:crop_temperature/tag/minecraft/crops`（只含田间作物），`plant_hardiness` 给通配的 `frostedheart:crop_temperature`。因为声明了通配视野，两个都没掌握时所有植物都只显示粗略描述；规则见[成果与权限](../research/results-and-access.md#projection-and-default-open-rule)。研究页的成果卡片上，`field_crop_tolerance` 显示小麦，`plant_hardiness` 显示橡树树苗（成果定义的 `icon`）。
 
-1. **作物耐寒（单人可做）。** 观察任一 `#minecraft:crops` 方块，必定（`chance` 1）得到想法「同一袋种子」。项目分三阶段：
+1. **作物耐寒（单人可做）。** 观察任一 `#minecraft:crops` 方块，必定（`chance` 1）得到想法「作物耐寒」。项目分三阶段：
    - 证据「冷暖对照」：同一种作物，一株在 10°C 以上，一株在 0°C 以下（`compare object eq`）。
    - 实验「暖房育苗」：5×5×5 封闭场地，不低于 10°C，场内要有 4 株作物和 4 格耕地（`the_winter_rescue:research/farmland`，施过肥的 `frostedheart:fertilized_farmland` 也算），6000 tick，完成时耗骨粉×4。
    - 演算 2 局，每局 4 张罗马数字牌。
    学会 Finding「田间作物温区」后，小麦、胡萝卜等田间作物显示精确温区，树苗、花、蘑菇仍是粗略描述。
-2. **植物耐寒谱。** 想法「山坡上的花」在学会第一档 Finding 时以 `knowledge_learned` 必定出现，早于定义拿到 Finding 的队伍在下一次观察时补得。项目分三阶段：
+2. **植物耐寒谱。** 想法「植物耐寒谱」在学会第一档 Finding 时以 `knowledge_learned` 必定出现，早于定义拿到 Finding 的队伍在下一次观察时补得。项目分三阶段：
    - 证据「植物普查」：三条 `the_winter_rescue:research/surveyed_plants` 方块观察，植物两两不同、群系两两不同。
      - 这个标签引用模组的 `frostedheart:plant_temperature`，即所有有植物温度数据的方块，与耐寒谱 Finding 解锁的范围一致。
      - 树苗、花、草、蕨、苔藓、藤蔓、洞穴藤蔓、海带、蘑菇、菌类和作物都算。
