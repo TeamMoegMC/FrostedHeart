@@ -17,7 +17,10 @@ import net.minecraftforge.common.util.FakePlayerFactory;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 
 /** Exercise the real block outlines, support surfaces and loaded-only level used by NPC staging. */
 @GameTestHolder("frostedheart_scenario")
@@ -47,6 +50,7 @@ public class NpcSiteGameTests {
         var foot = base.offset(4, 1, 4);
         var hit = new NpcOrigin(level.dimension(), key, BuiltInRegistries.BLOCK.getKey(button.getBlock()),
                 Direction.SOUTH, new Vec3(.5, .5, .125), foot, NpcSite.orientation(button));
+        checkActions(helper, hit);
         var saved = new CompoundTag();
         hit.save(saved);
         var site = new NpcSite(viewer, NpcOrigin.load(saved));
@@ -99,6 +103,55 @@ public class NpcSiteGameTests {
         level.setBlock(key, Blocks.AIR.defaultBlockState(), 2);
         expectFailure(helper, site::validate, "silently changed to the other button");
         helper.succeed();
+    }
+
+    /** Exercise actual datapack loading, joint placement, equipment reservation and contact geometry. */
+    private static void checkActions(GameTestHelper helper, NpcOrigin hit) {
+        var catalog = NpcActionRegistry.snapshot();
+        helper.assertTrue(catalog.keySet().containsAll(List.of("twr:gesture/nod", "twr:gesture/wave", "twr:cold/shiver",
+                "twr:work/tap", "twr:social/hand_over")), "missing action resources");
+        var site = new NpcSite(FakePlayerFactory.getMinecraft(helper.getLevel()), hit);
+        site.point(Map.of("id", "key", "from", "trigger"));
+        site.point(Map.of("id", "desk", "slot", "visitor", "near", "key"));
+        site.point(Map.of("id", "mate", "slot", "partner", "near", "desk"));
+        site.resolve();
+        site.validate();
+        var positions = Map.of("lin", site.position("desk"), "op", site.position("mate"));
+        var block = new NpcBlock(catalog);
+        block.add("npcaction", Map.of("who", "lin", "id", "twr:social/hand_over", "other", "op"));
+        var flight = new NpcFlight(block, 0, positions.keySet(), site, Map.of(), positions, Set.of());
+        var scene = UUID.randomUUID();
+        var hands = Map.of("lin.right_arm", "minecraft:lantern");
+        expectFailure(helper, () -> flight.frame(scene, 1, 1, List.of(), Map.of()), "empty hand transferred a prop");
+        expectFailure(helper, () -> flight.frame(scene, 1, 1, List.of(), Map.of("lin.right_arm", "minecraft:lantern",
+                "op.left_arm", "minecraft:stick")), "occupied receiving hand lost its prop");
+        var first = flight.frame(scene, 1, 1, List.of(), hands);
+        helper.assertTrue(first.cues().isEmpty() && first.motions().size() == 1 && first.duration() == 26, "invalid paired frame");
+        for (int t = 1; t <= 14; t++) {
+            flight.tick(t >= 12);
+            if (t < 12) continue;
+            var frame = flight.frame(scene, t + 1, 1, List.of(), hands);
+            helper.assertTrue(frame.elapsed() == t && frame.motions().equals(first.motions()), "replan restarted the action");
+            helper.assertTrue(frame.hands().equals(first.handsAt(t)) && frame.handsAt(26).equals(Map.of("op.left_arm", "minecraft:lantern")),
+                    "replan lost the transfer at tick " + t);
+        }
+        Vec3 left = site.grip(positions.get("lin"), positions.get("op"), new NpcAction.Handoff(13, "other.right_arm", "who.left_arm"));
+        helper.assertTrue(left.distanceTo(first.motions().get(0).grip()) > .5, "opposite hands used the same grip");
+        var contact = BlockPos.containing(first.motions().get(0).grip());
+        var saved = helper.getLevel().getBlockState(contact);
+        helper.getLevel().setBlock(contact, Blocks.STONE.defaultBlockState(), 2);
+        try {
+            expectFailure(helper, () -> flight.tick(false), "new obstruction did not interrupt the live grip");
+        } finally {
+            helper.getLevel().setBlock(contact, saved, 2);
+        }
+        var touch = new NpcSite(FakePlayerFactory.getMinecraft(helper.getLevel()), hit);
+        touch.point(Map.of("id", "key", "from", "trigger"));
+        touch.point(Map.of("id", "work", "slot", "operate", "near", "key"));
+        touch.resolve();
+        touch.checkTouch(touch.position("work"), "key", "who.right_arm");
+        expectFailure(helper, () -> touch.checkTouch(touch.position("work").add(3, 0, 0), "key", "who.right_arm"),
+                "out-of-range hand reached the button");
     }
 
     @GameTest(template = "phase0a_empty")

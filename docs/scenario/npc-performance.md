@@ -51,7 +51,8 @@
 | `@npcPoint id=key from=trigger` | 引用选中任务的原方块，读取当前轮廓、安装面和触点。 |
 | `@npcPoint id=ring block=minecraft:bell near=key fallback=key` | 在同一区域内按可达距离查找互为唯一最近的配对，失败时复用先前物件。省略 `near` 时要求唯一候选。 |
 | `@npcPoint id=desk slot=visitor near=key` | `slot` 的 `operate` 是操作位，`visitor` 是旁观位，`entrance` 是靠近指定站位的可达入口。入口可设置 `fallback=desk`。 |
-| `@npcCast id=lin skin=kai spawn=desk face=key hand=minecraft:lantern` | 绑定演员、站位和初始朝向。`face` 指向物件或已声明演员。`hand` 可省略，默认空手。 |
+| `@npcPoint id=mate slot=partner near=desk` | 在已声明的旁观位或操作位旁联合选择搭档站位，供[双人交接](npc-actions.md)使用。 |
+| `@npcCast id=lin skin=kai spawn=desk face=key hand=minecraft:lantern` | 绑定演员、站位和初始朝向。`face` 指向物件或已声明演员。`hand` 指右手，`offhand` 指左手，两者默认都空。 |
 | `@npcEnd fade=6` | 取消后续动作和声音，释放临时演员。淡出时间单位为刻，默认立即撤场。没有在场演员时也可执行。 |
 
 内置外观可选 `steve`（默认）、`alex`、`ari`、`efe`、`kai`、`makena`、`noor`、`sunny`、`zuri`。项目不要求建筑模板登记位置。房间开放或扫描越界时，只有实际点击过设备才能尝试其附近的局部站位。
@@ -76,6 +77,7 @@
 - 同一块只用一种写法。直接列动作时在动作上写 `who` 与 `at`，顺序轨写在轨首。声音用 `source` 指定发声对象，起音后立即执行下一行。
 - `@npcMove to=站位` 默认速度每秒 2 格，时限 80 刻。按实际路径计算时长，同一演员的走位按时间顺序书写。
 - `@npcLook target=目标` 转头，`@npcPose pose=press target=物件` 触碰物件，`pose=raise` 举起手持物，`pose=idle` 收手。转头和姿态默认用时 `t=6` 刻。走位、转头和姿态可并行，同一通道的动作不能重叠。
+- `@npcAction id=twr:gesture/nod who=lin` 调用[数据包动作](npc-actions.md)，顺序轨内省略 `who`。可与注视同时播放。
 - `@npcSound n=minecraft:block.bell.use source=ring` 从指定物件或演员播放一次。演出触键不会实际激活红石。
 - `@npcPlay` 等整块结束，`min` 设最短时长。用 `wait=0` 时可以先显示台词，再用无参数 `@npcWait` 等待完成。一个场次只保留一个未收尾的异步块。
 - 把标签、选项和存档点放在能重新建场的位置。切走当前剧情前先 `@npcEnd`。玩家主动跳过、切换任务或断线时会清理临时演员。正常 20 TPS 下每秒 20 刻。

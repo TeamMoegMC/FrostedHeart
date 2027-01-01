@@ -12,8 +12,15 @@ final class NpcFlight {
     private final Map<Integer, List<Vec3>> routes;
     private NpcBlock.Plan plan;
     private int elapsed;
+    private final Map<String, Vec3> positions;
+    private final Set<String> previousPoses;
+    private NpcChoreography choreography;
+    private Map<String, String> finalHands;
 
-    NpcFlight(NpcBlock block, int minimum, Set<String> actors, NpcSite site, Map<Integer, List<Vec3>> routes) {
+    NpcFlight(NpcBlock block, int minimum, Set<String> actors, NpcSite site, Map<Integer, List<Vec3>> routes,
+              Map<String, Vec3> positions, Set<String> previousPoses) {
+        this.positions = Map.copyOf(positions);
+        this.previousPoses = previousPoses;
         this.block = block;
         this.minimum = minimum;
         this.actors = actors;
@@ -40,10 +47,19 @@ final class NpcFlight {
         return List.of(path.get(path.size() - 1));
     }
 
-    NpcBlock.Plan plan() {
-        if (elapsed == 0) return plan;
+    Map<String, String> finalHands() { return finalHands; }
+    Set<String> finalPoses() { return choreography.raised(); }
+
+    /** Keep absolute action times, but trim ordinary movement cues at the point of a detour. */
+    NpcFrame frame(UUID scene, int sequence, int blockId, List<NpcFrame.Actor> cast, Map<String, String> hands) {
+        choreography = NpcChoreography.bind(block, plan, site, positions, previousPoses);
+        var full = new NpcFrame(scene, sequence, plan.duration(), 0, cast, List.of(), blockId, 0,
+                choreography.actions(), choreography.motions(), hands);
+        // Verify all future transfers before sending even the first frame to the viewer.
+        finalHands = full.handsAt(plan.duration());
         var rest = new ArrayList<NpcFrame.Cue>();
         for (var cue : plan.cues()) {
+            if (cue.kind().equals("action")) continue;
             int age = elapsed - cue.at();
             if (age <= 0) rest.add(new NpcFrame.Cue(cue.kind(), cue.who(), -age, cue.duration(), cue.value(), cue.target(), cue.path()));
             else if (age < cue.duration()) {
@@ -51,7 +67,8 @@ final class NpcFlight {
                 rest.add(new NpcFrame.Cue(cue.kind(), cue.who(), 0, cue.duration() - age, cue.value(), cue.target(), path));
             }
         }
-        return new NpcBlock.Plan(plan.duration() - elapsed, rest);
+        return new NpcFrame(scene, sequence, plan.duration() - elapsed, 0, cast, List.copyOf(rest), blockId, elapsed,
+                full.actions(), full.motions(), full.handsAt(elapsed));
     }
 
     /** Return true when the client needs a replacement for the unplayed suffix. */
@@ -77,6 +94,7 @@ final class NpcFlight {
             changed = true;
         }
         if (changed) plan = block.plan(minimum, actors, site::position, routes);
+        else choreography.validateContacts(block, plan, site, positions, elapsed);
         return changed;
     }
 }

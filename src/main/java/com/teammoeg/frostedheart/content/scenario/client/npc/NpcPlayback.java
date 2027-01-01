@@ -23,14 +23,17 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import com.teammoeg.frostedheart.FHMain;
+import com.teammoeg.frostedheart.content.scenario.npc.NpcAction;
 import com.teammoeg.frostedheart.content.scenario.npc.NpcFrame;
 import com.teammoeg.frostedheart.content.scenario.npc.NpcFrame.Cue;
+import com.teammoeg.frostedheart.content.scenario.npc.NpcFrame.Motion;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -59,8 +62,11 @@ public final class NpcPlayback {
     private final Map<String, NpcActor> actors = new LinkedHashMap<>();
     private final Deque<Cue> pending = new ArrayDeque<>();
     private final List<SoundInstance> sounds = new ArrayList<>();
+    private final Map<Integer, Long> lastEvent = new HashMap<>();
+    private NpcFrame block;
+    private int previousTick, actionTick, dispatched;
     private int sequence = -1;
-    private int elapsed, duration;
+    private int elapsed;
     private int fade, remaining;
     private boolean playing, skipping;
 
@@ -91,15 +97,41 @@ public final class NpcPlayback {
         if (show == null || show.level != level || show.skipping || show.fade > 0 || frame.sequence() <= show.sequence)
             return;
 
-        show.sequence = frame.sequence();
-        show.duration = frame.duration();
-        show.elapsed = 0;
-        show.playing = true;
-        show.pending.clear();
-        frame.cues().stream().sorted(Comparator.comparingInt(Cue::at)).forEachOrdered(show.pending::add);
-        for (NpcActor actor : show.actors.values())
-            actor.freeze();
-        show.sounds.removeIf(sound -> !Minecraft.getInstance().getSoundManager().isActive(sound));
+        show.install(frame);
+    }
+
+    /** A detour replaces the relative walking schedule but never rewinds the action clock. */
+    private void install(NpcFrame frame) {
+        boolean detour = block != null && block.blockId() == frame.blockId();
+        if (!detour) lastEvent.clear();
+        block = frame;
+        sequence = frame.sequence();
+        elapsed = 0;
+        playing = true;
+        previousTick = actionTick = detour ? Math.max(actionTick, frame.elapsed()) : frame.elapsed();
+        // The received pose includes transfers at this tick. A sound on this exact boundary
+        // may still be pending locally, including a tick-zero event before the very first render.
+        dispatched = detour ? Math.max(dispatched, frame.elapsed() - 1) : -1;
+        pending.clear();
+        frame.cues().stream().sorted(Comparator.comparingInt(Cue::at)).forEachOrdered(pending::add);
+        for (NpcActor actor : actors.values()) actor.beginBlock();
+        attachProps();
+        for (Motion motion : frame.motions()) {
+            NpcAction action = frame.actions().get(motion.id());
+            action.tracks().forEach((bone, track) -> {
+                boolean other = bone.startsWith("other.");
+                NpcActor actor = actors.get(other ? motion.other() : motion.who());
+                NpcActor partner = actors.get(other ? motion.who() : motion.other());
+                actor.bind(motion, action, bone.substring(bone.indexOf('.') + 1), track, partner, other);
+            });
+        }
+        sounds.removeIf(sound -> !Minecraft.getInstance().getSoundManager().isActive(sound));
+    }
+
+    /** Apply a complete ownership snapshot so even a replacement at the transfer tick is idempotent. */
+    private void attachProps() {
+        Map<String, String> hands = block.handsAt(actionTick);
+        for (NpcActor actor : actors.values()) actor.hands(hands);
     }
 
     /** Consumes the foreground skip even between blocks, until the server dismisses the scene. */
@@ -120,6 +152,8 @@ public final class NpcPlayback {
     private void cancel() {
         playing = false;
         pending.clear();
+        previousTick = actionTick;
+        lastEvent.clear();
         for (NpcActor actor : actors.values())
             actor.freeze();
         sounds.forEach(Minecraft.getInstance().getSoundManager()::stop);
@@ -130,13 +164,48 @@ public final class NpcPlayback {
         return cue.target().isEmpty() ? cue.path().get(0) : actors.get(cue.target()).eyes();
     }
 
-    private void sound(Cue cue) {
-        Vec3 source = target(cue);
-        SoundInstance sound = new SimpleSoundInstance(new ResourceLocation(cue.value()), SoundSource.BLOCKS,
+    private void sound(String id, Vec3 source) {
+        SoundInstance sound = new SimpleSoundInstance(new ResourceLocation(id), SoundSource.BLOCKS,
                 1, 1, SoundInstance.createUnseededRandom(), false, 0, SoundInstance.Attenuation.LINEAR,
                 source.x, source.y, source.z, false);
+        // A repeating action can outlive many short one-shots between block boundaries.
+        if (sounds.size() >= 16) sounds.removeIf(instance -> !Minecraft.getInstance().getSoundManager().isActive(instance));
         sounds.add(sound);
         Minecraft.getInstance().getSoundManager().play(sound);
+    }
+
+    /**
+     * Only client ticks dispatch events. For a given step the sorted (cycle, event) pairs
+     * are increasing, so a single cursor covers all repetitions and replacement sequences.
+     */
+    private void actionEvents() {
+        if (dispatched >= actionTick) return;
+        dispatched = actionTick;
+        boolean transfer = false;
+        for (Motion motion : block.motions()) {
+            int age = actionTick - motion.at();
+            if (age < 0) break;
+            NpcAction action = block.actions().get(motion.id());
+            if (action.handoff() != null && age == action.handoff().at()) transfer = true;
+            if (action.events().isEmpty()) continue;
+            int cycle = age / action.duration();
+            if (cycle >= motion.repeat()) continue;
+            int tick = age % action.duration();
+            for (int i = 0; i < action.events().size(); i++) {
+                NpcAction.Event event = action.events().get(i);
+                if (event.at() > tick) break;
+                if (event.at() < tick) continue;
+                long cursor = (long) cycle * action.events().size() + i;
+                if (cursor <= lastEvent.getOrDefault(motion.index(), -1L)) continue;
+                lastEvent.put(motion.index(), cursor);
+                sound(event.sound(), switch (event.source()) {
+                    case "grip" -> motion.grip();
+                    case "target" -> motion.target();
+                    default -> actors.get(motion.actor(event.source())).eyes();
+                });
+            }
+        }
+        if (transfer) attachProps();
     }
 
     /**
@@ -147,11 +216,13 @@ public final class NpcPlayback {
         while (!pending.isEmpty() && pending.peek().at() == elapsed) {
             Cue cue = pending.remove();
             if (cue.kind().equals("sound"))
-                sound(cue);
+                sound(cue.value(), target(cue));
             else
                 actors.get(cue.who()).start(cue);
         }
-        if (elapsed == duration) {
+        actionEvents();
+        previousTick = actionTick;
+        if (elapsed == block.duration()) {
             playing = false;
             for (NpcActor actor : actors.values())
                 actor.freeze();
@@ -159,6 +230,7 @@ public final class NpcPlayback {
             return;
         }
         elapsed++;
+        actionTick = Math.max(actionTick, block.elapsed() + elapsed);
         for (NpcActor actor : actors.values())
             actor.walk(elapsed);
         for (NpcActor actor : actors.values())
@@ -195,8 +267,9 @@ public final class NpcPlayback {
             if (show.level != Minecraft.getInstance().level)
                 continue;
             float alpha = show.fade == 0 ? 1 : (show.remaining - event.getPartialTick()) / show.fade;
+            double clock = show.previousTick + (show.actionTick - show.previousTick) * (double) event.getPartialTick();
             for (NpcActor actor : show.actors.values())
-                actor.render(event, alpha);
+                actor.render(event, alpha, clock);
         }
     }
 

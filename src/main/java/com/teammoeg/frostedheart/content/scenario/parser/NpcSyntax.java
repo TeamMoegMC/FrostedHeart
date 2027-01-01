@@ -56,7 +56,8 @@ final class NpcSyntax {
             if (args.containsKey("who")) reference(args.get("who"), Kind.ACTOR);
             if (args.containsKey("to")) reference(args.get("to"), Kind.SLOT);
             if (args.containsKey("source")) reference(args.get("source"), null);
-            if (args.containsKey("target")) reference(args.get("target"), null);
+            if (args.containsKey("other")) reference(args.get("other"), Kind.ACTOR);
+            if (args.containsKey("target")) reference(args.get("target"), command.equals("npcaction") ? Kind.OBJECT : null);
             return;
         }
         if (command.equals("npcbegin")) {
@@ -87,7 +88,7 @@ final class NpcSyntax {
                             "Expected one of from, block, slot for " + id);
                     Kind kind = args.containsKey("slot") ? Kind.SLOT : Kind.OBJECT;
                     if (kind == Kind.SLOT || args.containsKey("near"))
-                        reference(args.get("near"), "entrance".equals(args.get("slot")) ? Kind.SLOT : Kind.OBJECT);
+                        reference(args.get("near"), "entrance".equals(args.get("slot")) || "partner".equals(args.get("slot")) ? Kind.SLOT : Kind.OBJECT);
                     if (args.containsKey("fallback")) reference(args.get("fallback"), kind);
                     names.put(id, kind);
                 }

@@ -27,6 +27,7 @@ import static com.teammoeg.frostedheart.content.scenario.npc.NpcRoom.*;
 public final class NpcSite {
     private record Point(String id, Block block, String slot, String near, String fallback) {
         boolean entrance() { return "entrance".equals(slot); }
+        boolean partner() { return "partner".equals(slot); }
         boolean operator() { return "operate".equals(slot); }
     }
 
@@ -63,7 +64,7 @@ public final class NpcSite {
             throw new IllegalArgumentException("Invalid or duplicate npcPoint " + id);
         if ((from == null ? 0 : 1) + (slot == null ? 0 : 1) + (type == null ? 0 : 1) != 1
                 || from != null && !from.equals("trigger")
-                || slot != null && !Set.of("operate", "visitor", "entrance").contains(slot))
+                || slot != null && !Set.of("operate", "visitor", "entrance", "partner").contains(slot))
             throw new IllegalArgumentException("Invalid point selector for " + id);
         Block block = null;
         if (type != null) {
@@ -72,7 +73,9 @@ public final class NpcSite {
                 throw new IllegalArgumentException("Unknown npcPoint block " + type);
             block = BuiltInRegistries.BLOCK.get(key);
         }
-        if (near != null || slot != null) require(near, "entrance".equals(slot));
+        if (near != null || slot != null) require(near, "entrance".equals(slot) || "partner".equals(slot));
+        if ("partner".equals(slot) && (points.get(near).entrance() || points.get(near).partner()))
+            throw new IllegalArgumentException("Partner needs a permanent operate or visitor slot");
         if (fallback != null) require(fallback, slot != null);
         points.put(id, new Point(id, block, slot, near, fallback));
     }
@@ -182,6 +185,48 @@ public final class NpcSite {
         return foot.add(-forward.z * .3125, 1.375, forward.x * .3125);
     }
 
+    private static Vec3 shoulder(Vec3 foot, Vec3 target, String arm) {
+        Vec3 right = shoulder(foot, target);
+        return arm.endsWith(".left_arm") ? foot.add(0, 1.375, 0).scale(2).subtract(right) : right;
+    }
+
+    /** Resolve both hands against the same fixed point, without following the other actor's moving palm. */
+    private static Vec3 grip(LoadedTownWorld world, Vec3 first, Vec3 second, String firstArm, String secondArm) {
+        if (body(first).intersects(body(second)) || first.distanceToSqr(second) > 4) return null;
+        Vec3 a = shoulder(first, second, firstArm), b = shoulder(second, first, secondArm);
+        Vec3 middle = a.lerp(b, .5).add(0, -.22, 0);
+        if (!inReach(a, middle) || !inReach(b, middle) || !visible(world, a, middle) || !visible(world, b, middle))
+            return null;
+        return middle;
+    }
+
+    /** A station may be used for either hand. The bound action checks the exact two arms again. */
+    private static boolean pairFits(LoadedTownWorld world, Vec3 first, Vec3 second) {
+        return grip(world, first, second, "who.right_arm", "other.left_arm") != null
+                || grip(world, first, second, "who.left_arm", "other.right_arm") != null
+                || grip(world, first, second, "who.left_arm", "other.left_arm") != null
+                || grip(world, first, second, "who.right_arm", "other.right_arm") != null;
+    }
+
+    private static boolean inReach(Vec3 from, Vec3 to) {
+        double d = from.distanceToSqr(to);
+        return d >= .3125 * .3125 && d <= 1;
+    }
+
+    Vec3 grip(Vec3 first, Vec3 second, NpcAction.Handoff exchange) {
+        boolean giving = exchange.from().startsWith("who.");
+        Vec3 point = grip(world(), first, second, giving ? exchange.from() : exchange.to(), giving ? exchange.to() : exchange.from());
+        if (point == null) throw new IllegalStateException("Hands cannot meet at these positions");
+        return point;
+    }
+
+    void checkTouch(Vec3 foot, String target, String arm) {
+        var prop = prop(target);
+        Vec3 from = shoulder(foot, prop.contact(), arm);
+        if (!inReach(from, prop.contact()) || !prop.seenFrom(world(), from))
+            throw new IllegalStateException("Cannot reach " + target + " with " + arm);
+    }
+
     private static boolean suitable(LoadedTownWorld world, Point p, Vec3 foot, NpcProp target) {
         if (!target.seenFrom(world, eyes(foot))) return false;
         if (!p.operator()) return true;
@@ -203,7 +248,9 @@ public final class NpcSite {
                 else props.put(p.id, refreshed);
             } else {
                 Vec3 foot = position(p.id);
-                if (!canStand(world, foot) || !occupied(body(foot)).isEmpty() || !suitable(world, p, foot, prop(p.near)))
+                boolean valid = p.partner() ? pairFits(world, position(p.near), foot)
+                        : suitable(world, p, foot, prop(p.near));
+                if (!canStand(world, foot) || !occupied(body(foot)).isEmpty() || !valid)
                     throw new IllegalStateException("NPC position no longer usable " + p.id);
             }
         }
@@ -269,7 +316,7 @@ public final class NpcSite {
             for (Point p : points.values()) {
                 if (p.slot == null || p.entrance()) continue;
                 order.add(p);
-                options.put(p.id, candidates(p));
+                if (!p.partner()) options.put(p.id, candidates(p));
             }
             for (Point p : points.values()) if (p.entrance()) order.add(p);
             choose(0, 0, 0);
@@ -299,8 +346,32 @@ public final class NpcSite {
             return result;
         }
 
+        /** Partner slots are considered after their anchors, still inside the joint placement search. */
+        private List<Option> partners(Point p) {
+            Vec3 first = anchor(p.near);
+            if (first == null) return List.of();
+            List<Option> partners = new ArrayList<>();
+            for (Vec3 foot : room.edges.keySet()) {
+                if (foot.distanceToSqr(first) > 4 || blocked(busy, foot, foot)) continue;
+                if (!pairFits(world, first, foot)) continue;
+                // Prefer a side view so the nearer performer does not hide the hands or the other actor.
+                Vec3 axis = foot.subtract(first).multiply(1, 0, 1).normalize();
+                Vec3 sight = first.lerp(foot, .5).subtract(Vec3.atBottomCenterOf(origin.foot())).multiply(1, 0, 1).normalize();
+                double alignment = axis.dot(sight);
+                partners.add(new Option(foot, Math.abs(first.distanceTo(foot) - 1) + Math.abs(first.y - foot.y)
+                        + alignment * alignment));
+            }
+            partners.sort(Comparator.comparingDouble(Option::score));
+            return partners;
+        }
+
+        private Vec3 anchor(String id) {
+            while (id != null && skipped.contains(id)) id = points.get(id).fallback;
+            return trial.get(id);
+        }
+
         private boolean obstructs(Point p, Vec3 foot, Vec3 other) {
-            if (p.entrance()) return false;
+            if (p.entrance() || p.partner()) return false;
             Vec3 target = position(p.near);
             Vec3 from = p.operator() ? shoulder(foot, target) : eyes(foot);
             AABB box = body(other).inflate(p.operator() ? .1 : 0);
@@ -330,7 +401,7 @@ public final class NpcSite {
                 return;
             }
             Point p = order.get(index);
-            List<Option> choices = p.entrance() ? entrances(p) : options.get(p.id);
+            List<Option> choices = p.entrance() ? entrances(p) : p.partner() ? partners(p) : options.get(p.id);
             for (Option option : choices) {
                 if (!fits(p, option.foot)) continue;
                 trial.put(p.id, option.foot);
@@ -346,9 +417,7 @@ public final class NpcSite {
 
         private List<Option> entrances(Point entry) {
             if (room.local || room.entrances.isEmpty() && room.openings.isEmpty()) return List.of();
-            String near = entry.near;
-            while (skipped.contains(near)) near = points.get(near).fallback;
-            Vec3 destination = trial.get(near);
+            Vec3 destination = anchor(entry.near);
             if (destination == null) return List.of();
             List<AABB> obstacles = new ArrayList<>(busy);
             for (Vec3 actor : trial.values()) if (!actor.equals(destination)) obstacles.add(body(actor));

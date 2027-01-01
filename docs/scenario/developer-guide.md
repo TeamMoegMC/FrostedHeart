@@ -50,7 +50,9 @@ ScenarioExecutor 注册命令时转小写；参数键不统一转小写。缺失
 
 `PlayerTriggers.Interaction` 的可选 `block` 过滤 `RightClickBlock`。获选条目的 `progress` 保存 `NpcOrigin.KEY`（`npcOrigin`），由 `ObjectiveManager.npcOrigin` 按 `pending` 读取。未点击设备的任务可保存脚格供室内搜索，不能用它满足 `from=trigger`。首个 `@npcPlay` 时 `NpcSite.resolve` 通过 `LoadedTownWorld` 在已加载区块求解物件、站位和路线。存档保留触发来源与剧情恢复位置，临时演员和排程在重入时重建。
 
-`NpcBlock.plan` 根据路长确定动作起止时间。`NpcFlight` 复核在途路线，必要时仅下发剩余动作。`NpcFrame` 带场次 UUID 和递增序号，`NpcPlayback` 播完后以 `NpcFrame.Response` 回执。同步播放或尚未完成的 `@npcWait` 进入 `WAITNETWORK`。异步回执只结清对应块，不解除对白等待。跳过、失败和外部切换都按当前场次清理。
+`NpcActionRegistry` 在服务端重载[动作包](npc-actions.md)，`NpcStage` 建场时保存不可变动作表。`NpcBlock.plan` 按实际路长和每轮时长排期，`NpcChoreography.bind` 检查部位冲突、物件触点和双人握点。`NpcFlight` 复核在途路线与接触。改道时普通指令裁成余段，动作包轨道保留块内时间，按 `elapsed` 下发当前持物快照。
+
+`NpcFrame` 带场次 UUID、稳定的 `blockId` 和递增网络序号。一个块内按动作 ID 和每轮时长共享动作数据。`FHNetwork.protocolVersion` 含 `npc-actions-1`，联机双方需要相同协议。`NpcPlayback` 按原步骤、轮次和事件序号去重声音。播完后以 `NpcFrame.Response` 回执。同步播放或尚未完成的 `@npcWait` 进入 `WAITNETWORK`。异步回执只结清对应块，不解除对白等待。跳过、失败和外部切换都按当前场次清理。
 
 ## 客户端图层与资源
 

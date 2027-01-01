@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "duration": 18,
+  "events": [
+    {
+      "at": 7,
+      "sound": "minecraft:block.stone_button.click_on",
+      "source": "target"
+    }
+  ],
+  "tracks": {
+    "who.right_arm": {
+      "reach": "target",
+      "weight": [
+        [0, 0],
+        [7, 1],
+        [9, 1],
+        [18, 0]
+      ]
+    }
+  }
+}

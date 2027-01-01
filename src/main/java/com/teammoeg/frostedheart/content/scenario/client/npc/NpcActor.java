@@ -19,13 +19,18 @@
 
 package com.teammoeg.frostedheart.content.scenario.client.npc;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
+import com.teammoeg.frostedheart.content.scenario.client.npc.NpcRig.Arm;
+import com.teammoeg.frostedheart.content.scenario.npc.NpcAction;
 import com.teammoeg.frostedheart.content.scenario.npc.NpcFrame;
 import com.teammoeg.frostedheart.content.scenario.npc.NpcFrame.Cue;
+import com.teammoeg.frostedheart.content.scenario.npc.NpcFrame.Motion;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.PlayerModel;
@@ -34,13 +39,10 @@ import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.Sheets;
-import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
-import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
@@ -49,18 +51,21 @@ import net.minecraftforge.registries.ForgeRegistries;
 
 /** Scene-local player rig. Angles are in degrees until applied to vanilla model parts. */
 final class NpcActor {
-    private record Arm(float pitch, float yaw, float length, float lean) {
-        Arm towards(Arm other, float t) {
-            return new Arm(Mth.lerp(t, pitch, other.pitch), Mth.rotLerp(t, yaw, other.yaw),
-                    Mth.lerp(t, length, other.length), Mth.lerp(t, lean, other.lean));
-        }
-    }
-
     private record Pose(Vec3 feet, float body, float head, float pitch, float stride, Arm arm) {}
+
+    /** Bind strings once per received plan. A repeated track needs only one copy of its keys. */
+    private record Layer(Motion motion, NpcAction action, String part, NpcAction.Track track,
+                         NpcActor partner, boolean other) {}
+
+    /** The item follows a shared rigid grip while the actors exchange it. */
+    private record Grip(boolean left, Vec3 local, float angle, float weight) {}
 
     private final PlayerModel<LivingEntity> model;
     private final ResourceLocation skin;
-    private final ItemStack hand;
+    private final String rightSlot, leftSlot;
+    private final List<Layer> layers = new ArrayList<>();
+    private ItemStack hand, offhand;
+    private String rightItem, leftItem;
     private Pose previous, current;
     private Vec3 feet;
     private Cue move, look, pose;
@@ -72,11 +77,32 @@ final class NpcActor {
         model = new PlayerModel<>(Minecraft.getInstance().getEntityModels().bakeLayer(ModelLayers.PLAYER), false);
         model.young = false;
         skin = new ResourceLocation("textures/entity/player/wide/" + actor.skin() + ".png");
-        hand = actor.hand().isEmpty() ? ItemStack.EMPTY
-                : new ItemStack(ForgeRegistries.ITEMS.getValue(new ResourceLocation(actor.hand())));
+        rightSlot = actor.id() + ".right_arm";
+        leftSlot = actor.id() + ".left_arm";
+        hand = item(rightItem = actor.hand());
+        offhand = item(leftItem = actor.offhand());
         feet = actor.position();
         Vec3 delta = actor.facing().subtract(eyes());
         previous = current = new Pose(feet, yaw(delta), yaw(delta), pitch(delta), 0, idle(0));
+    }
+
+    private static ItemStack item(String id) {
+        return id.isEmpty() ? ItemStack.EMPTY : new ItemStack(ForgeRegistries.ITEMS.getValue(new ResourceLocation(id)));
+    }
+
+    void hands(Map<String, String> snapshot) {
+        String right = snapshot.getOrDefault(rightSlot, ""), left = snapshot.getOrDefault(leftSlot, "");
+        if (!right.equals(rightItem)) hand = item(rightItem = right);
+        if (!left.equals(leftItem)) offhand = item(leftItem = left);
+    }
+
+    void beginBlock() {
+        freeze();
+        layers.clear();
+    }
+
+    void bind(Motion motion, NpcAction action, String part, NpcAction.Track track, NpcActor partner, boolean other) {
+        layers.add(new Layer(motion, action, part, track, partner, other));
     }
 
     Vec3 eyes() {
@@ -173,7 +199,7 @@ final class NpcActor {
             boolean press = pose.value().equals("press");
             if (move == null && (press || look == null))
                 body = Mth.rotLerp(t, body, yaw(aim));
-            arm = reach(aim, body, press);
+            arm = NpcRig.solve(aim.yRot(body * Mth.DEG_TO_RAD), false, press);
         }
         current = new Pose(feet, body, head, pitch, stride, previous.arm.towards(arm, t));
     }
@@ -182,56 +208,57 @@ final class NpcActor {
         return new Arm(hand.isEmpty() ? -stride : -18 - stride * .45f, 0, 1, 0);
     }
 
-    /**
-     * Transform the contact into shoulder space. The wide arm pivots 5 pixels to
-     * the right, with its palm another pixel off axis and 10 pixels below the pivot.
-     */
-    private static Arm reach(Vec3 target, float body, boolean press) {
-        Vec3 aim = target.yRot(body * Mth.DEG_TO_RAD).add(5 / 16d, -1.375, 0);
-        // Lean around the hips before extending the arm towards a distant surface.
-        float lean = press ? Mth.clamp((float) (aim.length() - .625) * 60, 0, 22) : 0;
-        float radians = lean * Mth.DEG_TO_RAD;
-        aim = aim.add(0, .625 * (1 - Mth.cos(radians)), -.625 * Mth.sin(radians));
-        double horizontal = Math.max(1 / 16d, aim.horizontalDistance());
-        float angle = yaw(aim) - (float) Math.toDegrees(Math.asin(1 / (16 * horizontal)));
-        double forward = Math.sqrt(horizontal * horizontal - 1 / 256d);
-        float extension = (float) Math.toDegrees(Math.atan2(forward, -aim.y));
-        if (!press)
-            return new Arm(-Mth.clamp(extension, 110, 135), angle, 1, 0);
-        float scale = (float) Math.hypot(forward, aim.y) / .625f;
-        return new Arm(-extension, angle, Mth.clamp(scale, .5f, 1.6f), lean);
-    }
-
     /** Render a vanilla wide skin and its clothing layers in the entity pass. */
-    void render(RenderLevelStageEvent event, float alpha) {
+    void render(RenderLevelStageEvent event, float alpha, double clock) {
         Minecraft mc = Minecraft.getInstance();
         float t = event.getPartialTick();
         Vec3 pos = previous.feet.lerp(current.feet, t);
         Vec3 offset = pos.subtract(event.getCamera().getPosition());
         float body = Mth.rotLerp(t, previous.body, current.body);
         float head = Mth.rotLerp(t, previous.head, current.head);
-        float stride = Mth.lerp(t, previous.stride, current.stride) * Mth.DEG_TO_RAD;
+        float pitch = Mth.lerp(t, previous.pitch, current.pitch);
+        float stride = Mth.lerp(t, previous.stride, current.stride);
         Arm arm = previous.arm.towards(current.arm, t);
-        float lean = arm.lean * Mth.DEG_TO_RAD;
-        float sin = Mth.sin(lean), cos = Mth.cos(lean);
-        model.body.xRot = lean;
-        model.body.setPos(0, 12 * (1 - cos), -12 * sin);
-        model.jacket.copyFrom(model.body);
-        model.head.setPos(0, model.body.y, model.body.z);
-        model.rightArm.setPos(-5, 12 - 10 * cos, -10 * sin);
-        model.leftArm.setPos(5, 12 - 10 * cos, -10 * sin);
-        model.head.setRotation(Mth.lerp(t, previous.pitch, current.pitch) * Mth.DEG_TO_RAD,
-                Mth.clamp(Mth.wrapDegrees(head - body), -85, 85) * Mth.DEG_TO_RAD, 0);
-        model.rightArm.setRotation(arm.pitch * Mth.DEG_TO_RAD, arm.yaw * Mth.DEG_TO_RAD, 0);
-        model.rightArm.yScale = arm.length;
-        model.leftArm.xRot = stride;
-        model.rightLeg.xRot = stride;
-        model.leftLeg.xRot = -stride;
-        model.hat.copyFrom(model.head);
-        model.rightSleeve.copyFrom(model.rightArm);
-        model.leftSleeve.copyFrom(model.leftArm);
-        model.rightPants.copyFrom(model.rightLeg);
-        model.leftPants.copyFrom(model.leftLeg);
+        NpcRig.reset(model);
+        NpcRig.lean(model, arm.lean() * Mth.DEG_TO_RAD);
+        model.rightArm.setRotation(arm.pitch() * Mth.DEG_TO_RAD, arm.yaw() * Mth.DEG_TO_RAD, 0);
+        model.rightArm.yScale = arm.length();
+        model.leftArm.xRot = (offhand.isEmpty() ? stride : -18 + stride * .45f) * Mth.DEG_TO_RAD;
+        model.rightLeg.xRot = stride * Mth.DEG_TO_RAD;
+        model.leftLeg.xRot = -model.rightLeg.xRot;
+
+        Vec3 torso = Vec3.ZERO;
+        Grip grip = null;
+        for (Layer layer : layers) {
+            Motion motion = layer.motion;
+            double age = clock - motion.at();
+            if (age < 0) break; // The server sends motions ordered by start tick.
+            int cycle = layer.action.duration();
+            if (age >= (long) cycle * motion.repeat()) continue;
+            Vec3 value = layer.track.sample((float) (age % cycle), layer.action.smooth());
+            if (layer.track.reach().isEmpty()) {
+                if (layer.part.equals("body")) torso = value;
+                else NpcRig.rotate(model, layer.part, value);
+                continue;
+            }
+            boolean passing = layer.track.reach().equals("grip");
+            float weight = (float) value.x;
+            float heading = yaw((passing ? layer.partner.feet : motion.target()).subtract(pos));
+            body = Mth.rotLerp(weight, body, heading);
+            Vec3 point = passing ? motion.grip() : motion.target();
+            Vec3 aim = point.subtract(pos.add(0, 1.62, 0));
+            head = Mth.rotLerp(weight, head, yaw(aim));
+            pitch = Mth.lerp(weight, pitch, pitch(aim));
+            Vec3 contact = point.subtract(pos).yRot(body * Mth.DEG_TO_RAD);
+            NpcRig.reach(model, layer.part, contact, weight);
+            if (passing) {
+                // Both actors use the same world orientation, including the frame where ownership changes.
+                float angle = body - heading + (layer.other ? 180 : 0);
+                grip = new Grip(layer.part.equals("left_arm"), contact, angle, weight);
+            }
+        }
+        model.head.xRot += pitch * Mth.DEG_TO_RAD;
+        model.head.yRot += Mth.clamp(Mth.wrapDegrees(head - body), -85, 85) * Mth.DEG_TO_RAD;
 
         PoseStack stack = event.getPoseStack();
         MultiBufferSource buffers = mc.renderBuffers().bufferSource();
@@ -242,20 +269,21 @@ final class NpcActor {
             stack.mulPose(Axis.YP.rotationDegrees(180 - body));
             stack.scale(-1, -1, 1);
             stack.translate(0, -1.5, 0);
-            model.renderToBuffer(stack, buffers.getBuffer(RenderType.entityTranslucent(skin)), light,
-                    OverlayTexture.NO_OVERLAY, 1, 1, 1, alpha);
-            if (!hand.isEmpty()) {
-                model.translateToHand(HumanoidArm.RIGHT, stack);
-                stack.mulPose(Axis.XP.rotationDegrees(-90));
-                stack.mulPose(Axis.YP.rotationDegrees(180));
-                stack.translate(1 / 16f, .125f, -.625f);
-                stack.scale(1, 1, 1 / arm.length);
-                mc.getItemRenderer().renderStatic(hand, ItemDisplayContext.THIRD_PERSON_RIGHT_HAND, light,
-                        OverlayTexture.NO_OVERLAY, stack, alpha < 1 ? faded(buffers, alpha) : buffers, mc.level, 0);
-            }
+            NpcRig.draw(model, stack, buffers.getBuffer(RenderType.entityTranslucent(skin)), light, alpha, torso);
+            NpcRig.torso(stack, torso);
+            if (alpha < 1) buffers = faded(buffers, alpha);
+            if (!hand.isEmpty()) held(stack, buffers, light, hand, false, grip);
+            if (!offhand.isEmpty()) held(stack, buffers, light, offhand, true, grip);
         } finally {
             stack.popPose();
         }
+    }
+
+    private void held(PoseStack stack, MultiBufferSource buffers, int light, ItemStack item, boolean left, Grip grip) {
+        if (grip != null && grip.left == left)
+            NpcRig.held(model, stack, buffers, light, item, left, grip.local, grip.angle, grip.weight);
+        else
+            NpcRig.held(model, stack, buffers, light, item, left, Vec3.ZERO, 0, 0);
     }
 
     private static MultiBufferSource faded(MultiBufferSource buffers, float opacity) {

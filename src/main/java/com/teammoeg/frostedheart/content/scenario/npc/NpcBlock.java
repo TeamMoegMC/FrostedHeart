@@ -7,12 +7,21 @@ import java.util.function.Function;
 
 /** Builds an atomic action block. A track advances by actual durations, including measured walking time. */
 public final class NpcBlock {
-    public static final List<String> ACTIONS = List.of("npctrack", "npcmove", "npclook", "npcpose", "npcsound");
+    public static final List<String> ACTIONS = List.of("npctrack", "npcmove", "npclook", "npcpose", "npcsound", "npcaction");
     private final List<Step> steps = new ArrayList<>();
+    private final Map<String, NpcAction> catalog;
+    private final Map<Integer, Invocation> calls = new LinkedHashMap<>();
     private String actor;
     private int track;
     private int start;
     private boolean emptyTrack;
+
+    /** Script parsing checks literal structure before a world or its action registry exists. */
+    public NpcBlock() { this(null); }
+    NpcBlock(Map<String, NpcAction> catalog) { this.catalog = catalog; }
+
+    record Invocation(String id, NpcAction action, String other, int repeat) {}
+    Map<Integer, Invocation> calls() { return calls; }
 
     /** A negative start continues the preceding step on this track. */
     record Step(String kind, String who, String value, String target, int start, int time, double speed, int track) {}
@@ -56,6 +65,29 @@ public final class NpcBlock {
                 duration = ticks(args, "max", 80);
                 if (!Double.isFinite(speed) || speed <= 0 || duration == 0)
                     throw new IllegalArgumentException("Move requires positive speed and max");
+            }
+            case "action" -> {
+                value = required(args, "id");
+                if (value.indexOf(':') <= 0 || value.endsWith(":") || net.minecraft.resources.ResourceLocation.tryParse(value) == null)
+                    throw new IllegalArgumentException("Expected namespace:path for action " + value);
+                String other = args.containsKey("other") ? required(args, "other") : "";
+                target = args.containsKey("target") ? required(args, "target") : "";
+                int repeat = ticks(args, "repeat", 1);
+                if (repeat == 0 || args.containsKey("t") && ticks(args, "t", 0) == 0)
+                    throw new IllegalArgumentException("Expected positive t and repeat for " + value);
+                if (!other.isEmpty() && (other.equals(who) || actor != null))
+                    throw new IllegalArgumentException("A paired action needs distinct actors in a parallel block");
+                if (catalog != null) {
+                    NpcAction clip = catalog.get(value);
+                    if (clip == null) throw new IllegalArgumentException("Unknown NPC action " + value);
+                    if (clip.usesOther() != args.containsKey("other") || clip.usesTarget() != args.containsKey("target"))
+                        throw new IllegalArgumentException(value + " requires other=" + clip.usesOther() + ", target=" + clip.usesTarget());
+                    if (repeat > 1 && !clip.repeatable()) throw new IllegalArgumentException("Cannot repeat " + value);
+                    int time = ticks(args, "t", clip.duration());
+                    if (time != clip.duration()) clip = clip.scaled(time);
+                    duration = Math.multiplyExact(time, repeat);
+                    calls.put(steps.size(), new Invocation(value + "@" + time, clip, other, repeat));
+                }
             }
             case "sound" -> {
                 value = required(args, "n");
@@ -101,7 +133,13 @@ public final class NpcBlock {
             int time = step.time;
             String target = "";
             List<Vec3> path = List.of();
-            if (step.kind.equals("move")) {
+            if (step.kind.equals("action")) {
+                var call = calls.get(i);
+                if (call == null) throw new IllegalStateException("Unbound NPC action " + step.value);
+                if (!call.other.isEmpty() && !actors.contains(call.other))
+                    throw new IllegalArgumentException("Unknown partner " + call.other);
+                if (!step.target.isEmpty()) path = List.of(point.apply(step.target));
+            } else if (step.kind.equals("move")) {
                 path = routes.get(i);
                 if (path == null || path.isEmpty()) throw new IllegalStateException("No route to " + step.target);
                 time = (int) Math.ceil(length(path) * 20 / step.speed - 1e-8);
@@ -112,7 +150,7 @@ public final class NpcBlock {
             for (var other : cues) {
                 if (step.kind.equals("move") && other.kind().equals("move") && step.who.equals(other.who()) && other.at() > at)
                     throw new IllegalArgumentException("List consecutive moves in playback order for " + step.who);
-                if (time > 0 && other.duration() > 0 && other.kind().equals(step.kind) && other.who().equals(step.who)
+                if (!step.kind.equals("action") && time > 0 && other.duration() > 0 && other.kind().equals(step.kind) && other.who().equals(step.who)
                         && at < other.at() + other.duration() && other.at() < cursor)
                     throw new IllegalArgumentException("Overlapping " + step.kind + " for " + step.who);
             }

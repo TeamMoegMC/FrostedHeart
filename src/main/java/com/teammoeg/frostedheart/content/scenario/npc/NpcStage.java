@@ -17,7 +17,7 @@ import static com.teammoeg.frostedheart.content.scenario.npc.NpcBlock.ticks;
 /** Server-side performance owned by exactly one act. No actors or transient waits are saved. */
 public final class NpcStage {
     private static final Set<String> SKINS = Set.of("steve", "alex", "ari", "efe", "kai", "makena", "noor", "sunny", "zuri");
-    private record Cast(String skin, String hand, String spawn, String face) {}
+    private record Cast(String skin, String hand, String offhand, String spawn, String face) {}
 
     private final UUID scene = UUID.randomUUID();
     private final Act act;
@@ -30,7 +30,10 @@ public final class NpcStage {
     private final Map<String, Vec3> positions = new HashMap<>();
     private final Set<String> points = new HashSet<>();
     private NpcBlock block;
-    private int sequence;
+    private final Map<String, NpcAction> catalog = NpcActionRegistry.snapshot();
+    private Map<String, String> hands = new HashMap<>();
+    private Set<String> raised = Set.of();
+    private int sequence, blockId;
     private NpcFlight flight;
     private boolean asynchronous, waiting;
 
@@ -84,17 +87,15 @@ public final class NpcStage {
                 String id = required(args, "id");
                 if (sequence > 0 || points.contains(id) || cast.containsKey(id))
                     throw new IllegalArgumentException("Invalid actor " + id);
-                String hand = args.getOrDefault("hand", "");
-                var item = ResourceLocation.tryParse(hand);
-                if (!hand.isEmpty() && (item == null || !ForgeRegistries.ITEMS.containsKey(item)))
-                    throw new IllegalArgumentException("Unknown item " + hand);
+                String hand = equipment(id, args.getOrDefault("hand", ""), ".right_arm");
+                String offhand = equipment(id, args.getOrDefault("offhand", ""), ".left_arm");
                 String skin = args.getOrDefault("skin", "steve");
                 if (!SKINS.contains(skin)) throw new IllegalArgumentException("Unknown skin " + skin);
-                cast.put(id, new Cast(skin, hand, required(args, "spawn"), required(args, "face")));
+                cast.put(id, new Cast(skin, hand, offhand, required(args, "spawn"), required(args, "face")));
             }
             case "npcblock" -> {
                 if (block != null || asynchronous || flight != null) throw new IllegalStateException("Unfinished NPC block");
-                block = new NpcBlock();
+                block = new NpcBlock(catalog);
             }
             case "npcplay" -> play(args);
             case "npcwait" -> {
@@ -112,6 +113,15 @@ public final class NpcStage {
                 block.add(name, args);
             }
         }
+    }
+
+    private String equipment(String actor, String id, String slot) {
+        if (id.isEmpty()) return "";
+        var item = ResourceLocation.tryParse(id);
+        if (item == null || !ForgeRegistries.ITEMS.containsKey(item))
+            throw new IllegalArgumentException("Unknown item " + id);
+        hands.put(actor + slot, item.toString());
+        return item.toString();
     }
 
     /** Bind the whole cast before exposing any actor. A missing entrance may share the destination. */
@@ -153,9 +163,10 @@ public final class NpcStage {
         var actors = new ArrayList<NpcFrame.Actor>();
         if (first) cast.forEach((id, actor) -> {
             var facing = positions.containsKey(actor.face()) ? positions.get(actor.face()).add(0, 1.62, 0) : site.position(actor.face());
-            actors.add(new NpcFrame.Actor(id, actor.skin(), actor.hand(), positions.get(id), facing));
+            actors.add(new NpcFrame.Actor(id, actor.skin(), actor.hand(), actor.offhand(), positions.get(id), facing));
         });
-        flight = new NpcFlight(block, ticks(args, "min", 0), cast.keySet(), site, routes);
+        flight = new NpcFlight(block, ticks(args, "min", 0), cast.keySet(), site, routes, positions, raised);
+        ++blockId;
         block = null;
         positions.putAll(next);
         asynchronous = ticks(args, "wait", 1) == 0;
@@ -164,8 +175,7 @@ public final class NpcStage {
     }
 
     private void publish(List<NpcFrame.Actor> actors) {
-        var plan = flight.plan();
-        FHNetwork.INSTANCE.sendPlayer(player, new NpcFrame(scene, ++sequence, plan.duration(), 0, actors, plan.cues()));
+        FHNetwork.INSTANCE.sendPlayer(player, flight.frame(scene, ++sequence, blockId, actors, hands));
     }
 
     private void await() {
@@ -179,6 +189,8 @@ public final class NpcStage {
         if (response.skip()) {
             finish(skip);
         } else if (response.sequence() == sequence && flight != null) {
+            hands = flight.finalHands();
+            raised = flight.finalPoses();
             flight = null;
             if (waiting) {
                 waiting = false;
@@ -201,7 +213,7 @@ public final class NpcStage {
     }
 
     private void unavailable(String reason) {
-        FHMain.LOGGER.debug("NPC scene {} unavailable: {}", scene, reason);
+        FHMain.LOGGER.debug("NPC scene {} block {} unavailable: {}", scene, blockId, reason);
         finish(fail);
     }
 

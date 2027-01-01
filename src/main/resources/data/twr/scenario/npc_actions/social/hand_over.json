@@ -1,0 +1,36 @@
+{
+  "format": 1,
+  "duration": 26,
+  "handoff": {
+    "at": 13,
+    "from": "who.right_arm",
+    "to": "other.left_arm"
+  },
+  "events": [
+    {
+      "at": 13,
+      "sound": "minecraft:item.armor.equip_leather",
+      "source": "grip"
+    }
+  ],
+  "tracks": {
+    "who.right_arm": {
+      "reach": "grip",
+      "weight": [
+        [0, 0],
+        [10, 1],
+        [15, 1],
+        [26, 0]
+      ]
+    },
+    "other.left_arm": {
+      "reach": "grip",
+      "weight": [
+        [0, 0],
+        [11, 1],
+        [16, 1],
+        [26, 0]
+      ]
+    }
+  }
+}

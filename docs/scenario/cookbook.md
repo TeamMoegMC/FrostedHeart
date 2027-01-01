@@ -1,6 +1,6 @@
 # Scenario Cookbook · 剧情任务创作手册
 
-> 版本　Current · 2026-12-31 补充方块交互筛选与生物图层。七号站示例已在开发客户端验证，其他示例未逐一实测。
+> 版本　Current · 2026-12-31 补充方块交互筛选、生物图层与 NPC 动作包。七号站示例已在开发客户端验证，其他示例未逐一实测。
 >
 > 范围　Frosted Heart 的个人任务、团队剧情、KS 语言、演出与 FTB Quests 联动。`Scripts/town_scenarios` 属于独立的城镇模拟系统。
 >
@@ -773,6 +773,10 @@ for (let i = 0; i < ticket.rows.length; i++) {
 ## 第九章 指令集与参数
 
 下表使用实际的脚本参数名。尖括号表示待填参数，方括号在参数列表示可选。无参数指令可独占一行，如 `@er`，也可夹在正文中写成 `[er]`。变量、分支和循环语法见[第八章](#第八章-ks-语言特性)。
+
+### 现场演出与动作包
+
+用 `@npcBegin` 建场，`@npcPoint` 和 `@npcCast` 声明站位与演员。在 `@npcBlock` 与 `@npcPlay` 之间写 `@npcAction id=twr:gesture/wave who=lin` 即可挥手。场次结束用 `@npcEnd` 释放演员。站位、走位和等待见[演出手册](npc-performance.md)，制作动作、分轨、变速、触键与递物见[动作包手册](npc-actions.md)。
 
 ### 文本、链接与等待
 

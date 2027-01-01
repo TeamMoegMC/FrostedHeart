@@ -1,0 +1,166 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FrostedHeart · Scenario NPC 动作包 v1",
+  "description": "校验单文件结构。跨字段、排期和现场约束见 npc-actions.md。",
+  "type": "object",
+  "properties": {
+    "format": {
+      "const": 1
+    },
+    "duration": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "repeatable": {
+      "type": "boolean",
+      "default": false
+    },
+    "curve": {
+      "enum": [
+        "linear",
+        "smooth"
+      ],
+      "default": "smooth"
+    },
+    "tracks": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^(who|other)\\.(head|body|right_arm|left_arm|right_leg|left_leg)$"
+      },
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "rotate": {
+                "type": "array",
+                "minItems": 2,
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 4
+                }
+              }
+            },
+            "required": [
+              "rotate"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "reach": {
+                "enum": [
+                  "target",
+                  "grip"
+                ]
+              },
+              "weight": {
+                "type": "array",
+                "minItems": 2,
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2
+                }
+              }
+            },
+            "required": [
+              "reach",
+              "weight"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "handoff": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "from": {
+          "type": "string",
+          "pattern": "^(who|other)\\.(left_arm|right_arm)$"
+        },
+        "to": {
+          "type": "string",
+          "pattern": "^(who|other)\\.(left_arm|right_arm)$"
+        }
+      },
+      "required": [
+        "at",
+        "from",
+        "to"
+      ],
+      "additionalProperties": false
+    },
+    "events": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sound": {
+            "type": "string",
+            "pattern": "^[a-z0-9_.-]+:[a-z0-9_./-]+$"
+          },
+          "source": {
+            "enum": [
+              "who",
+              "other",
+              "target",
+              "grip"
+            ]
+          }
+        },
+        "required": [
+          "at",
+          "sound",
+          "source"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "format",
+    "duration",
+    "tracks"
+  ],
+  "additionalProperties": false
+}

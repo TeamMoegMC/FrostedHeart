@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import net.minecraft.nbt.CompoundTag;
+import com.teammoeg.frostedheart.content.scenario.npc.NpcActionRegistry;
 import com.teammoeg.frostedheart.content.scenario.npc.NpcOrigin;
 import com.teammoeg.frostedheart.content.scenario.objectives.ObjectiveRegistry;
 import com.teammoeg.frostedheart.content.scenario.objectives.TeamObjectives;
@@ -159,7 +160,11 @@ public final class PlayerTriggers extends SimpleJsonResourceReloadListener {
     private PlayerTriggers() { super(new Gson(), "player_triggers"); }
 
     @SubscribeEvent
-    public static void register(AddReloadListenerEvent event) { event.addListener(new PlayerTriggers()); event.addListener(new ObjectiveRegistry()); }
+    public static void register(AddReloadListenerEvent event) {
+        event.addListener(new PlayerTriggers());
+        event.addListener(new NpcActionRegistry());
+        event.addListener(new ObjectiveRegistry());
+    }
 
     @Override
     protected void apply(Map<ResourceLocation, JsonElement> files, ResourceManager resources, ProfilerFiller profiler) {

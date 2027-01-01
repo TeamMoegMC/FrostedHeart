@@ -84,7 +84,7 @@ import com.teammoeg.frostedheart.item.snowsack.network.ToggleDeleteOverflowMessa
 
 public class FHNetwork extends CBaseNetwork {
     @Override
-    protected String protocolVersion(String modVersion) { return modVersion + ":town-view-1:building-data-3:town-ui-7:infrared-stream-1:citizen-road-1:soil-thermometer-4:stratadrill-work-1:stratadrill-materials-1:station-supplies-2:station-plan-2:firearms-9" + (WeaponPrototypes.CHARGE_PROTOTYPE ? ":charge-prototype-1" : ""); }
+    protected String protocolVersion(String modVersion) { return modVersion + ":town-view-1:building-data-3:town-ui-7:infrared-stream-1:citizen-road-1:soil-thermometer-4:stratadrill-work-1:stratadrill-materials-1:station-supplies-2:station-plan-2:firearms-9:npc-actions-1" + (WeaponPrototypes.CHARGE_PROTOTYPE ? ":charge-prototype-1" : ""); }
 	private FHNetwork() {
 		super(FHMain.MODID);
 	}
