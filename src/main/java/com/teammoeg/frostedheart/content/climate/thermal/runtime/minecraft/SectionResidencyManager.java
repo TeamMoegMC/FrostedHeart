@@ -43,6 +43,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.Arrays;
+import java.util.function.LongConsumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
@@ -82,6 +83,14 @@ public final class SectionResidencyManager implements AutoCloseable {
     private final LongOpenHashSet pendingRetireSections = new LongOpenHashSet();
     private final LongOpenHashSet dirtyMixingSections = new LongOpenHashSet();
     private final LongArrayList activeSectionsScratch = new LongArrayList();
+    // A stopped chunk has no wake time until its first live block entity pass.
+    private final Long2LongOpenHashMap frozenChunks = new Long2LongOpenHashMap();
+    private final LongArrayList wakingChunks = new LongArrayList();
+    private final LongConsumer checkTicking = this::checkTicking;
+    private final LongConsumer freezeSection;
+    private final LongConsumer resumeSection = this::resumeSection;
+    private long resumeTick;
+    private boolean tickingChanged;
     private final int[] capturedSignatures = new int[4096];
     private final AirMixingRegion mixingScratch = new AirMixingRegion();
     private final BlockPos.MutableBlockPos scratchPos = new BlockPos.MutableBlockPos();
@@ -109,6 +118,8 @@ public final class SectionResidencyManager implements AutoCloseable {
         this.input = input;
         this.profiles = profiles;
         this.field = field;
+        this.freezeSection = field::freeze;
+        frozenChunks.defaultReturnValue(Long.MIN_VALUE);
         this.budget = budget;
         this.maximumSections = maximumSections;
         this.environment = environment;
@@ -195,6 +206,7 @@ public final class SectionResidencyManager implements AutoCloseable {
 
     /** Detaches trackers for an unloading chunk (only if the chunk instance matches) and queues field retirement. */
     public void onChunkUnload(LevelChunk chunk) {
+        frozenChunks.remove(chunk.getPos().toLong());
         int minY = chunk.getMinSection();
         int count = chunk.getSections().length;
         int cx = chunk.getPos().x;
@@ -213,6 +225,54 @@ public final class SectionResidencyManager implements AutoCloseable {
 
     public boolean hasPendingRetirements() {
         return !pendingRetireSections.isEmpty();
+    }
+
+    /**
+     * Switch ownership only between worker steps. A returning chunk joins the first accepted
+     * boundary at or after its return, so no pre-return time is replayed. If the entire field
+     * was stopped, start a new clock immediately instead of simulating the inactive interval.
+     */
+    boolean syncTickingChunks(long gameTick) {
+        tickingChanged = false;
+        wakingChunks.clear();
+        field.forEachResidentChunk(checkTicking);
+        if (!wakingChunks.isEmpty()) {
+            resumeTick = field.hasAdvancingSections() ? field.acceptedTick() : gameTick;
+            for (int i = 0; i < wakingChunks.size(); i++) {
+                long key = wakingChunks.getLong(i);
+                if (resumeTick < frozenChunks.get(key)) continue;
+                field.forEachSectionInChunk(key, resumeSection);
+                frozenChunks.remove(key);
+                tickingChanged = true;
+            }
+        }
+        return tickingChanged;
+    }
+
+    private void checkTicking(long key) {
+        long wake = frozenChunks.get(key);
+        if (input.chunkTicks(key)) {
+            if (wake == Long.MIN_VALUE) return;
+            if (wake == Long.MAX_VALUE) frozenChunks.put(key, level.getGameTime());
+            wakingChunks.add(key);
+        } else if (wake != Long.MAX_VALUE) {
+            frozenChunks.put(key, Long.MAX_VALUE);
+            if (wake == Long.MIN_VALUE) {
+                field.forEachSectionInChunk(key, freezeSection);
+                tickingChanged = true;
+            }
+        }
+    }
+
+    private void resumeSection(long section) {
+        field.resumeFrozen(section, resumeTick);
+        dirtyMixingSections.add(section);
+    }
+
+    /** Includes the interval while an already submitted step is finishing. */
+    public boolean canTickSection(long section) {
+        long key = ChunkPos.asLong(SectionPos.x(section), SectionPos.z(section));
+        return !frozenChunks.containsKey(key) && input.chunkTicks(key);
     }
 
     /** Retires queued unloaded sections on an idle field without running full cut residency maintenance. */
@@ -430,16 +490,16 @@ public final class SectionResidencyManager implements AutoCloseable {
 
     private long resolveAdmitTick(long gameTick) {
         if (!inMaintain) {
-            return field.tileCount() > 0 ? field.acceptedTick() : gameTick;
+            return field.hasAdvancingSections() ? field.acceptedTick() : gameTick;
         }
         if (maintainAdmitTick == Long.MIN_VALUE) {
-            maintainAdmitTick = field.tileCount() > 0 ? field.acceptedTick() : gameTick;
+            maintainAdmitTick = field.hasAdvancingSections() ? field.acceptedTick() : gameTick;
         }
         return maintainAdmitTick;
     }
 
     boolean ensureBricksResident(long sectionKey, long neededBricks, long gameTick, boolean allowEviction) {
-        if (neededBricks == 0L || closed || !field.idle()) {
+        if (neededBricks == 0L || closed || !field.idle() || !canTickSection(sectionKey)) {
             return false;
         }
         if (pendingRetireSections.remove(sectionKey)) {
@@ -545,6 +605,7 @@ public final class SectionResidencyManager implements AutoCloseable {
         for (int i = 0; i < activeSectionsScratch.size(); i++) {
             long sec = activeSectionsScratch.getLong(i);
             if (sec == excludedSection
+                    || field.frozen(sec)
                     || protectedBricks.get(sec) != 0L
                     || seedBricks.get(sec) != 0L
                     || field.hasPendingGeometryChange(sec)
@@ -746,6 +807,8 @@ public final class SectionResidencyManager implements AutoCloseable {
             tracker.invalidate();
         }
         trackers.clear();
+        frozenChunks.clear();
+        wakingChunks.clear();
         brickCooldowns.clear();
         seedBricks.clear();
         protectedBricks.clear();

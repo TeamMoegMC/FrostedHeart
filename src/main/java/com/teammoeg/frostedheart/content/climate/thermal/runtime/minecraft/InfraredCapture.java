@@ -202,7 +202,7 @@ final class InfraredCapture implements AutoCloseable {
                 long liveBricks = 0L;
                 if (readable && field.hasPublishedSection(sectionKey)) {
                     long age = tick - field.sectionSampleTick(sectionKey);
-                    if (age >= 0L && age <= MAX_PUBLICATION_AGE_TICKS) {
+                    if (age >= 0L && (age <= MAX_PUBLICATION_AGE_TICKS || field.frozen(sectionKey))) {
                         liveBricks = field.activeBricks(sectionKey);
                     }
                 }

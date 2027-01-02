@@ -110,6 +110,7 @@ public final class TiledThermalField implements AutoCloseable {
         private boolean waiting;
         private boolean vetoed;
         private boolean ambientPassive;
+        private boolean frozen;
 
         public double temperatureC() {
             return temperatureC;
@@ -129,6 +130,11 @@ public final class TiledThermalField implements AutoCloseable {
 
         public long sampleTick() {
             return sampleTick;
+        }
+
+        /** A deliberately paused sample stays readable even when its clock stops advancing. */
+        public boolean frozen() {
+            return frozen;
         }
 
         public long requestSequence() {
@@ -447,6 +453,7 @@ public final class TiledThermalField implements AutoCloseable {
     private final int[] fallbackNeighborOrder = new int[6];
     private final double[] fallbackNeighborDist = new double[6];
     private final Long2IntOpenHashMap sectionCountByChunk = new Long2IntOpenHashMap();
+    private int frozenSectionCount;
 
     public static final class Domain {
         private final LongSet sections;
@@ -1032,6 +1039,9 @@ public final class TiledThermalField implements AutoCloseable {
         Tile tile = bySection.remove(section);
         if (tile == null) {
             return false;
+        }
+        if (tile.frozen) {
+            frozenSectionCount--;
         }
         long chunkKey = ChunkPos.asLong(SectionPos.x(section), SectionPos.z(section));
         int prevCount = sectionCountByChunk.addTo(chunkKey, -1);
@@ -2593,6 +2603,7 @@ public final class TiledThermalField implements AutoCloseable {
         out.temperatureC = cellLaw.temperatureC(frame.h[cell], out.branch);
         out.naturalC = tile.natural[cell];
         out.sampleTick = tile.sampleTick;
+        out.frozen = tile.frozen;
         out.requestSequence = tile.requestAt(cell);
         out.materialStateId = material ? signatures.materialStateId(signature) : -1;
         out.materialGeneration = material ? tile.materialGenerations[cell] : 0;
@@ -2621,6 +2632,7 @@ public final class TiledThermalField implements AutoCloseable {
                 out.temperatureC = sampleAirCell(tile, cell, fx, fy, fz);
                 out.naturalC = tile.natural[cell];
                 out.sampleTick = tile.sampleTick;
+                out.frozen = tile.frozen;
                 out.enthalpyJ = tile.current().h[cell];
                 out.law = airLaw;
                 out.branch = 0;
@@ -2653,6 +2665,7 @@ public final class TiledThermalField implements AutoCloseable {
         out.temperatureC = sampleAirCell(tile, cell, fx, fy, fz);
         out.naturalC = tile.natural[cell];
         out.sampleTick = tile.sampleTick;
+        out.frozen = tile.frozen;
         out.enthalpyJ = tile.current().h[cell];
         out.law = airLaw;
         out.branch = 0;
@@ -3161,7 +3174,7 @@ public final class TiledThermalField implements AutoCloseable {
                 outActions[i] = CUT_RECORD_KEEP_PENDING;
                 continue;
             }
-            if (faces[i] >= 0) {
+            if (faces[i] >= 0 && !tile.frozen) {
                 outGenerations[i] = -1;
                 outActions[i] = CUT_RECORD_DISPATCH;
                 continue;
@@ -3173,6 +3186,12 @@ public final class TiledThermalField implements AutoCloseable {
             }
             Frame frame = tile.geometryChanged ? tile.working() : tile.current();
             int signature = frame.signatures[cell];
+            if (faces[i] >= 0) {
+                // A paused air outlet can still be replaced while its chunk is loaded.
+                outActions[i] = !signatures.valid(signature) || law(signature) == airLaw
+                        ? CUT_RECORD_KEEP_PENDING : CUT_RECORD_DROP_STALE;
+                continue;
+            }
             if (!material(signature)) {
                 outActions[i] = signatures.valid(signature) ? CUT_RECORD_DROP_STALE : CUT_RECORD_KEEP_PENDING;
                 continue;
@@ -3187,7 +3206,7 @@ public final class TiledThermalField implements AutoCloseable {
                 }
             }
             outGenerations[i] = gen;
-            outActions[i] = CUT_RECORD_DISPATCH;
+            outActions[i] = tile.frozen ? CUT_RECORD_KEEP_PENDING : CUT_RECORD_DISPATCH;
         }
     }
 
@@ -3638,6 +3657,18 @@ public final class TiledThermalField implements AutoCloseable {
         }
     }
 
+    /** Visits each resident chunk once, including frozen chunks. The visitor must not add or retire sections. */
+    public synchronized void forEachResidentChunk(LongConsumer visitor) {
+        if (!closed) {
+            sectionCountByChunk.keySet().forEach(visitor);
+        }
+    }
+
+    /** Whether a live solver clock exists, independently of retained frozen sections. */
+    public synchronized boolean hasAdvancingSections() {
+        return !closed && frozenSectionCount < ordered.size();
+    }
+
     public synchronized void forEachSectionInChunk(long chunk, LongConsumer consumer) {
         if (closed || sectionCountByChunk.get(chunk) <= 0) {
             return;
@@ -3703,7 +3734,10 @@ public final class TiledThermalField implements AutoCloseable {
             tile.geometryPrepared = false;
             tile.mutationRevision++;
         }
-        tile.frozen = true;
+        if (!tile.frozen) {
+            frozenSectionCount++;
+            tile.frozen = true;
+        }
         tile.activateAt = Long.MIN_VALUE;
         domainsDirty = true;
         invalidateQueries();
@@ -3806,7 +3840,29 @@ public final class TiledThermalField implements AutoCloseable {
             setWaiting(frame, cell, edge != null && edge.complete(frame.h[cell]));
             acceptedExternalJ += old - frame.h[cell];
         }
-        tile.sampleTick = tile.activeSince = tile.activateAt;
+        finishActivation(tile, tile.activateAt);
+        return true;
+    }
+
+    /**
+     * Rejoins the caller's solver boundary after block ticking resumes. Both stored enthalpy and
+     * phase progress survive the pause without a per-cell projection or any elapsed-time catch-up.
+     */
+    public synchronized boolean resumeFrozen(long section, long tick) {
+        if (closed || stage != IDLE) {
+            return false;
+        }
+        Tile tile = bySection.get(section);
+        if (tile == null || !tile.frozen || tick < tile.sampleTick) {
+            return false;
+        }
+        finishActivation(tile, tick);
+        return true;
+    }
+
+    private void finishActivation(Tile tile, long tick) {
+        tile.sampleTick = tile.activeSince = tick;
+        frozenSectionCount--;
         tile.frozen = false;
         tile.mutationRevision++;
         latestLifetimeStart = Math.max(latestLifetimeStart, tile.activeSince);
@@ -3815,7 +3871,6 @@ public final class TiledThermalField implements AutoCloseable {
         domainsDirty = true;
         invalidateQueries();
         notifyResidency(tile);
-        return true;
     }
 
     public synchronized boolean frozen(long section) {
@@ -3922,7 +3977,8 @@ public final class TiledThermalField implements AutoCloseable {
         }
         for (Tile tile : ordered) {
             long age = gameTick - tile.sampleTick;
-            if (tile.published && tile.activeBricks != 0L && tile.sampleTick >= 0L && age >= 0L && age <= maximumAgeTicks) {
+            if (tile.published && tile.activeBricks != 0L && tile.sampleTick >= 0L && age >= 0L
+                    && (tile.frozen || age <= maximumAgeTicks)) {
                 return true;
             }
         }
@@ -4064,6 +4120,7 @@ public final class TiledThermalField implements AutoCloseable {
         bySection.clear();
         bySection.trim(0);
         sectionCountByChunk.clear();
+        frozenSectionCount = 0;
         directory.close();
         queryCells = null;
         queryKeys = null;

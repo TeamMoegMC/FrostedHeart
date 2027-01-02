@@ -1,7 +1,7 @@
 # Thermal Runtime Control: Consolidated Double-Buffered Field, Residency, And Persistence
 
 - Status: `Current for the consolidated double-buffered TiledThermalField runtime`
-- Last verified: `2026-12-22`
+- Last verified: `2027-01-02` (block-ticking pause and resume)
 - Scope: production single-worker double-buffered `TiledThermalField` execution, anti-thrash `SectionResidencyManager`, `ThermalSourceRegistry` and 4-tier spill, open-sky and lateral far-field cooling, directional phase vetoes, direct queries, and non-blocking v7 chunk saves with a 64 KiB compaction budget
 - Code anchors: `MinecraftThermalInput`, `ThermalDimensionWorker`, `TiledThermalField`, `SectionResidencyManager`, `ThermalSourceRegistry`, `RadiantSurfaceCache`, `ThermalSectionTracker`, `MinecraftEnvironmentCapture`, `MinecraftPhaseController`, `VetoedPhaseMap`, `NaturalProfile`, `NaturalProfiles`, `DormantChunkThermalState`, `AirFieldCheckpoint`, `MaterialSectionState`, `PendingHeatCheckpoint`
 
@@ -14,6 +14,16 @@
 - **Single-worker cut cadence:** `CUT_INTERVAL_TICKS = 20` (1 logical second). Each `TickPacket` carries immutable emitter snapshots (`ThermalHeatStep`), `PhaseIntent[]` for analytic-floor melting across walls, budgeted dirty sections (`<= 16/cut`), and dirty sky columns (`<= 64/cut`).
 - **Lag clamping without energy loss:** when a worker falls more than `60` ticks behind, simulated `dt` is clamped while queued emitter joules remain conserved.
 - **Non-blocking shutdown and fault recovery:** `close()` never waits on the worker thread; uncommitted joules return to pending (`CutStep.cancel()` / `PendingHeatCheckpoint`), and an abandoned worker cleans up via `TiledThermalField.closeAbandoned()`. `/reload` flushes live heat to dormant, refreshes profiles, and warm-restarts active runtimes.
+
+### Pausing resident chunks when block ticking stops
+
+`ServerLevelMixin_TemperatureUpdate` reports completion of the dimension's block entity pass. At level tick end, `MinecraftThermalInput.chunkTicks` shares one result per requested chunk across resident sections, source chunks and admissions. It checks `shouldTickBlocksAt`, entity loading, `FullChunkStatus.BLOCK_TICKING` and intersection with the world border. `getChunkNow` never adds a ticket. Removing a force ticket alone does not imply a pause.
+
+`SectionResidencyManager.syncTickingChunks` waits for the next idle boundary without blocking the server thread. A step already submitted can still commit. `TiledThermalField.freeze` retains the accepted frame and original sample time. Air, material and infrared queries can read that frame beyond the usual 100-tick freshness window. Two adjacent resident bricks exchange no energy across a paused boundary. A paused neighbour does not become a fixed-temperature reservoir. Missing bricks still use the usual boundary rules. Paused sections retain their memory allocation, skip normal retirement and do not admit new bricks.
+
+`ThermalSourceRegistry.syncTickingChunks` closes active intervals at pause, preserving previously paid heat. Continuous sources restart from the time ticking returns. A returning section uses `resumeFrozen` at the first accepted boundary at or after its return. With all sections frozen there are no worker steps and the first returning chunk starts a fresh clock at the current game tick. The pause itself applies no half-life projection. Actual `ChunkEvent.Unload` still transfers ownership to the existing v7 store and retires the sections. After retirement, queries do not load the chunk or retain a separate border cache.
+
+The `frostedheart_stove_chunk_ticking` GameTest uses a ticking sensor across a chunk boundary and an independently running stove. `validateThermalInvariants` covers solver isolation and restarting a fully frozen field.
 
 ### Open-Sky Ceiling, Lateral Far-Field, and Wind Scaling
 

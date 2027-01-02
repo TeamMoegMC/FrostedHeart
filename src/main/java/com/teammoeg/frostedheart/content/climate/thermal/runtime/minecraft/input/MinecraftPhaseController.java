@@ -741,6 +741,10 @@ public final class MinecraftPhaseController {
             probes++;
             long worldPos = vetoed.worldPosition(slot);
             long sectionKey = vetoed.sectionKey(slot);
+            if (field.frozen(sectionKey)) {
+                vetoed.advanceProbeCursor();
+                continue;
+            }
             int generation = vetoed.materialGeneration(slot);
             int profileId = vetoed.profileId(slot);
             int stateId = vetoed.stateId(slot);
@@ -814,6 +818,7 @@ public final class MinecraftPhaseController {
     }
 
     private boolean apply(TiledThermalField field, SectionResidencyManager residency, PhaseRequest request) {
+        if (!residency.canTickSection(request.sectionKey())) return false;
         BlockPos position = BlockPos.of(request.worldPosition());
         LevelChunk chunk = level.getChunkSource().getChunkNow(
                 SectionPos.blockToSectionCoord(position.getX()),

@@ -54,6 +54,7 @@ import com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.BlockS
 import com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.MinecraftPhysicalSourceProfile;
 import com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.ThermalSourceRegistry;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
+import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -67,10 +68,12 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.IntToDoubleFunction;
+import java.util.function.LongPredicate;
 import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.FullChunkStatus;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -221,6 +224,10 @@ public final class MinecraftThermalInput implements AutoCloseable {
     private final LongLinkedOpenHashSet pendingSourceChunks = new LongLinkedOpenHashSet();
     private final LongLinkedOpenHashSet pendingDormantAdmissions = new LongLinkedOpenHashSet();
     private final LongLinkedOpenHashSet deferredDormantAdmissions = new LongLinkedOpenHashSet();
+    private final Long2ByteOpenHashMap tickingChunks = new Long2ByteOpenHashMap();
+    private final LongPredicate ticking = this::chunkTicks;
+    private long lastBlockEntityPass = Long.MIN_VALUE;
+    private boolean inThermalTick;
     private long nextDormantRetryTick;
 
     private TiledThermalField field;
@@ -323,8 +330,10 @@ public final class MinecraftThermalInput implements AutoCloseable {
             }
             long started = System.nanoTime();
             try {
+                inThermalTick = true;
                 tickOpen();
             } finally {
+                inThermalTick = false;
                 lastMainTickNanos = System.nanoTime() - started;
             }
         } finally {
@@ -340,6 +349,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
             diagnostics.mainTick(level);
         }
         long gameTick = level.getGameTime();
+        tickingChunks.clear();
         drainOffThreadResyncOwners(gameTick);
 
         if (worker.failure() != null) {
@@ -349,20 +359,23 @@ public final class MinecraftThermalInput implements AutoCloseable {
             }
         }
 
-        if (worker.consumeReady()) {
-            if (field.commit()) {
-                infraredEpoch++;
-                inFlightCut = null;
+        boolean committed = worker.consumeReady() && field.commit();
+        if (committed) {
+            infraredEpoch++;
+            inFlightCut = null;
+        }
+        if (field.idle() && !worker.isStepInFlight()) {
+            if (residency.hasPendingRetirements()) residency.flushPendingRetirements();
+            if (residency.syncTickingChunks(gameTick)) infraredEpoch++;
+            if (committed) {
                 phaseController.syncFieldVetoes(field);
                 phaseController.collectFromField(field, residency);
             }
         }
-        if (field.idle() && !worker.isStepInFlight() && residency.hasPendingRetirements()) {
-            residency.flushPendingRetirements();
-        }
 
         physicalSources.drainDeferredBlockResyncs(gameTick);
         drainPendingSources(gameTick);
+        physicalSources.syncTickingChunks(ticking, gameTick);
         admitPendingDormantChunks(gameTick);
 
         if (field.idle() && !worker.isStepInFlight()) {
@@ -382,7 +395,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
     private void maybeStartNextCut(long gameTick) {
         boolean needsBootstrap = field.tileCount() == 0 && physicalSources.hasSeedWork();
         boolean needsInitialCommit = lastCutTick == Long.MIN_VALUE;
-        long fromTick = field.tileCount() == 0 ? gameTick : field.acceptedTick();
+        long fromTick = field.hasAdvancingSections() ? field.acceptedTick() : gameTick;
         boolean cutDue = needsBootstrap
                 || needsInitialCommit
                 || gameTick >= lastCutTick + CUT_INTERVAL_TICKS
@@ -395,12 +408,13 @@ public final class MinecraftThermalInput implements AutoCloseable {
         }
         unloadFlushedChunks.clear();
         if (needsBootstrap || needsInitialCommit || field.tileCount() == 0 || gameTick > fromTick) {
-            physicalSources.refreshOutletRoutes(gameTick);
+            physicalSources.refreshOutletRoutes(gameTick, ticking);
             physicalSources.maintainRadiantSurfaces();
         }
         residency.maintain(physicalSources, gameTick);
-        if (field.tileCount() == 0) {
-            lastCutTick = Long.MIN_VALUE;
+        if (!field.hasAdvancingSections()) {
+            // Retained frames have no running clock. Never submit empty catch-up steps.
+            lastCutTick = field.tileCount() == 0 ? Long.MIN_VALUE : gameTick;
             return;
         }
         fromTick = field.acceptedTick();
@@ -581,7 +595,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
     private AirReadSource sampleAir(double x, double y, double z, long gameTick, int maximumAgeTicks, ThermalEnvironmentSample out) {
         if (field.sampleAir(x, y, z, airSampleScratch)) {
             long age = gameTick - airSampleScratch.sampleTick();
-            if (age >= 0L && age <= maximumAgeTicks) {
+            if (age >= 0L && (age <= maximumAgeTicks || airSampleScratch.frozen())) {
                 out.setAir(airSampleScratch.temperatureC(), airSampleScratch.sampleTick(), 8, false);
                 return AirReadSource.CURRENT;
             }
@@ -1593,6 +1607,31 @@ public final class MinecraftThermalInput implements AutoCloseable {
         if (input.radiationOcclusion != null) {
             input.radiationOcclusion.onChunkUnload(chunk);
         }
+    }
+
+    /** Called after the dimension actually ran its block entity pass, including newly started runtimes. */
+    public static void onBlockEntitiesTicked(ServerLevel level) {
+        MinecraftThermalInput input = active(level);
+        if (input != null) input.lastBlockEntityPass = level.getGameTime();
+    }
+
+    /** Shared by resident sections, physical sources and new admissions during this main-thread tick. */
+    boolean chunkTicks(long key) {
+        // Admissions can also be requested before the level's end-of-tick pass.
+        if (!inThermalTick) return blockTickingNow(key);
+        if (lastBlockEntityPass != level.getGameTime()) return false;
+        byte cached = tickingChunks.get(key);
+        if (cached != 0) return cached > 0;
+        boolean allowed = blockTickingNow(key);
+        tickingChunks.put(key, (byte) (allowed ? 1 : -1));
+        return allowed;
+    }
+
+    private boolean blockTickingNow(long key) {
+        if (!level.shouldTickBlocksAt(key) || !level.areEntitiesLoaded(key)) return false;
+        LevelChunk chunk = level.getChunkSource().getChunkNow(ChunkPos.getX(key), ChunkPos.getZ(key));
+        return chunk != null && chunk.getFullStatus().isOrAfter(FullChunkStatus.BLOCK_TICKING)
+                && level.getWorldBorder().isWithinBounds(chunk.getPos());
     }
 
     public static void tickLevel(ServerLevel level) {

@@ -231,6 +231,43 @@ public final class ThermalPhaseAndPersistenceBehaviorGameTests {
         helper.succeed();
     }
 
+    /** A paid stove and a continuous machine share a chunk but have different production intervals. */
+    @GameTest(template = "phase0a_empty", batch = "behavior_paused_sources", timeoutTicks = 100)
+    public static void pausingSourceChunksPreservesOnlyEarnedHeat(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var profiles = MinecraftThermalProfiles.prepare();
+        var body = MinecraftPhysicalSourceProfile.Port.sourceMaterial(0, 0.5D);
+        var radiant = MinecraftPhysicalSourceProfile.Port.radiationLoss(1, 0.5D);
+        var machine = new MinecraftPhysicalSourceProfile(72, 100,
+                new MinecraftPhysicalSourceProfile.Port[]{body, radiant}, 0.5, 0.5, 0.5, 1);
+        var pos = helper.absolutePos(new BlockPos(1, 1, 1));
+        long key = level.getChunkAt(pos).getPos().toLong();
+        long start = level.getGameTime();
+        try (var field = new TiledThermalField(new ThermalMemoryBudget(1L << 20), profiles.signatures(),
+                profiles.materials(), 1200, 1, 0, 1, start);
+             var sources = new ThermalSourceRegistry(level, profiles, machine, false)) {
+            sources.observeMachine(pos, pos, machine, 1, true, start);
+            sources.observeStoveOutput(pos.above(), MinecraftPhysicalSourceProfile.STOVE, 10_000, start + 19);
+            int[] visits = {0};
+            sources.syncTickingChunks(chunk -> { visits[0]++; return false; }, start + 20);
+            helper.assertTrue(visits[0] == 1 && sources.enabledCount() == 0,
+                    "All sources pause together after one chunk check");
+            sources.syncTickingChunks(chunk -> false, start + 200);
+            sources.prepareCut(1, start, start + 200, field).commit();
+            helper.assertTrue(sources.pendingTotalJoulesForChunk(key) == 550,
+                    "Only 50 J of machine heat and the final paid stove tick survive");
+            sources.observeMachine(pos, pos, machine, 2, true, start + 300);
+            sources.syncTickingChunks(chunk -> true, start + 2000);
+            sources.syncTickingChunks(chunk -> false, start + 2020);
+            sources.onChunkUnload(key, start + 4000);
+            helper.assertTrue(sources.pendingTotalJoulesForChunk(key) == 650,
+                    "Resume adds one second of new output and unload cannot replay it");
+            helper.assertTrue(sources.throttledSpillJoules() == 150,
+                    "Only radiation earned during the two active seconds is retired on unload");
+        }
+        helper.succeed();
+    }
+
     /** A newly queued emitter keeps its budget, and an invalidated emitter cannot use stale visibility. */
     @GameTest(template = "phase0a_empty", batch = "behavior_radiant_backlog", timeoutTicks = 100)
     public static void radiationBacklogAccountsForPendingEnergy(GameTestHelper helper) {

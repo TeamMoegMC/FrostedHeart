@@ -21,6 +21,8 @@ package com.teammoeg.frostedheart.mixin.minecraft.thermal;
 
 import com.teammoeg.frostedheart.content.climate.ClimateBlockUpdates;
 import com.teammoeg.frostedheart.content.climate.ClimatePassContext;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput;
+import java.util.function.BooleanSupplier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.chunk.LevelChunk;
 import org.spongepowered.asm.mixin.Mixin;
@@ -34,6 +36,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class ServerLevelMixin_TemperatureUpdate {
     @Unique
     private final ClimatePassContext frostedheart$climatePass = new ClimatePassContext();
+
+    /** An empty dimension can skip the entire block entity pass even when chunks retain tickets. */
+    @Inject(method = "tick", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/server/level/ServerLevel;tickBlockEntities()V", shift = At.Shift.AFTER))
+    private void frostedheart$afterBlockEntities(BooleanSupplier hasTimeLeft, CallbackInfo callback) {
+        MinecraftThermalInput.onBlockEntitiesTicked((ServerLevel) (Object) this);
+    }
 
     @Inject(method = "tickChunk", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/util/profiling/ProfilerFiller;popPush(Ljava/lang/String;)V",

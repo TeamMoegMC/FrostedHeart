@@ -72,6 +72,7 @@ public final class ThermalHeadlessValidationMain {
         runCheck("phasePlateauConservation", ThermalHeadlessValidationMain::checkPhasePlateauConservation, failures);
         runCheck("extremeConductanceStability", ThermalHeadlessValidationMain::checkExtremeConductanceStability, failures);
         runCheck("climateBoundary", ThermalHeadlessValidationMain::checkClimateBoundary, failures);
+        runCheck("pausedChunkClockAndBoundary", ThermalHeadlessValidationMain::checkPausedChunkClockAndBoundary, failures);
         runCheck("dormantWaterCoolingProbe", ThermalHeadlessValidationMain::checkDormantWaterCoolingProbe, failures);
         runCheck("analyticFieldSpatialBucketParity", ThermalHeadlessValidationMain::checkAnalyticFieldSpatialBucketParity, failures);
         runCheck("sealedFixtureNumericalDigest", ThermalHeadlessValidationMain::checkSealedFixtureNumericalDigest, failures);
@@ -267,6 +268,71 @@ public final class ThermalHeadlessValidationMain {
                         || !field.ambient(adjacent, -30)) throw new AssertionError("Sealed pair setup");
                 stepFixedHeat(field, 1, 0, 20, 0, 0);
                 if (field.sectionMaxDepartureC(0L) > 1e-8) throw new AssertionError("Spurious climate gradient");
+            }
+        }
+    }
+
+    /** A loaded chunk can stop block ticking while an adjacent chunk continues its normal solver steps. */
+    private static void checkPausedChunkClockAndBoundary() {
+        MaterialBoundaryRegistry materials = new MaterialBoundaryRegistry(List.of(
+                new MaterialBoundaryRegistry.Profile(1, 1.4D, 10.0D, MaterialThermalLaw.sensible(5400.0D))));
+        ThermalSignatureTable.Builder builder = ThermalSignatureTable.builder();
+        int air = builder.intern(new ResolvedThermalSignature(100, 0, 0, 0, true, -1, 0, 100, 100));
+        int solid = builder.intern(new ResolvedThermalSignature(0, 1, 77, 63, false, 1,
+                ResolvedThermalSignature.patchesForFullFaces(63), 0, 100));
+        int[] cells = new int[4096];
+        Arrays.fill(cells, air);
+        cells[13 | 1 << 4 | 1 << 8] = solid;
+        long hot = SectionPos.asLong(0, 0, 0), cold = SectionPos.asLong(1, 0, 0);
+        long stove = BlockPos.asLong(13, 1, 1), outlet = BlockPos.asLong(15, 1, 1);
+        try (TiledThermalField field = new TiledThermalField(new ThermalMemoryBudget(16L << 20),
+                builder.build(), materials, 1200, 96, 0.25, 8, 0L)) {
+            if (field.hasAdvancingSections() || !field.admit(hot, cells, 8L, 30) || !field.admit(cold, cells, 1L, -10)) {
+                throw new AssertionError("Adjacent chunk setup failed");
+            }
+            stepFixedHeat(field, 1, 0, 0, 0, 0);
+            double initial = field.totalEnthalpyJ();
+            if (!field.freeze(hot) || !field.freeze(hot) || !field.hasAdvancingSections() || !field.ambient(hot, -40)) {
+                throw new AssertionError("Repeated freeze changed the active section count");
+            }
+            LongOpenHashSet chunks = new LongOpenHashSet();
+            field.forEachResidentChunk(chunks::add);
+            if (chunks.size() != 2 || !chunks.contains(0L) || !chunks.contains(1L)) {
+                throw new AssertionError("Frozen chunk missing from resident directory");
+            }
+            byte[] actions = new byte[4];
+            field.resolveCutRecords(new long[]{stove, outlet, stove, stove}, new int[]{-1, 0, -1, 0},
+                    new int[]{77, -1, 78, -1}, 4, new int[4], actions);
+            if (!Arrays.equals(actions, new byte[]{TiledThermalField.CUT_RECORD_KEEP_PENDING,
+                    TiledThermalField.CUT_RECORD_KEEP_PENDING, TiledThermalField.CUT_RECORD_DROP_STALE,
+                    TiledThermalField.CUT_RECORD_DROP_STALE})) throw new AssertionError("Frozen input ownership");
+            var step = new ConstantHeatStep(2, 0, 20, 0, 0, 0);
+            if (!field.begin(step) || field.freeze(cold) || field.resumeFrozen(hot, 20)) {
+                throw new AssertionError("In-flight step allowed a participating section to change clocks");
+            }
+            while (!field.advance(Long.MAX_VALUE)) { }
+            if (!field.commit() || field.sectionSampleTick(hot) != 0 || field.acceptedTick() != 20
+                    || initial != field.totalEnthalpyJ()) throw new AssertionError("Heat crossed the frozen boundary");
+            var sample = new TiledThermalField.Sample();
+            if (!field.read(stove, true, sample) || !sample.frozen()) throw new AssertionError("Frozen stove");
+            assertNear(30, sample.temperatureC(), 1e-9, "Frozen stove temperature");
+            if (!field.sampleAir(15.5, 1.5, 1.5, sample) || !sample.frozen()) throw new AssertionError("Frozen air");
+            assertNear(30, sample.temperatureC(), 1e-9, "Frozen air temperature");
+            if (!field.sampleAir(16.5, 1.5, 1.5, sample) || sample.frozen()) throw new AssertionError("Active air");
+            assertNear(-10, sample.temperatureC(), 1e-9, "Active air temperature");
+            if (!field.sampleAir(13.5, 1.5, 1.5, sample) || !sample.frozen()) throw new AssertionError("Frozen fallback");
+            assertNear(30, sample.temperatureC(), 1e-9, "Frozen fallback temperature");
+            if (!field.hasFreshSample(10000, 100)) throw new AssertionError("Published frozen sample expired");
+            if (!field.freeze(cold) || field.hasAdvancingSections() || !field.resumeFrozen(hot, 10000)
+                    || !field.resumeFrozen(cold, 10000) || field.acceptedTick() != 10000
+                    || field.totalEnthalpyJ() != initial || !field.read(stove, true, sample) || sample.frozen()
+                    || sample.sampleTick() != 10000 || sample.temperatureC() != 30) {
+                throw new AssertionError("Resume projected elapsed time onto the saved heat");
+            }
+            stepFixedHeat(field, 3, 10000, 10020, 0, 0);
+            if (!field.read(BlockPos.asLong(16, 1, 1), false, sample) || sample.temperatureC() <= -10
+                    || !field.freeze(hot) || !field.retire(hot) || !field.hasAdvancingSections()) {
+                throw new AssertionError("Cross-chunk conduction or frozen retirement failed");
             }
         }
     }
